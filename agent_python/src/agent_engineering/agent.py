@@ -208,7 +208,6 @@ class Agent:
             )
             raise
 
-
     def _save_checkpoint(
         self,
         previous: AgentRunState | None,
@@ -222,7 +221,6 @@ class Agent:
     ) -> AgentRunState | None:
         if self.checkpoint_store is None:
             return None
-        initial = previous
         state = AgentRunState(
             run_id=run_id,
             status=status,
