@@ -97,4 +97,4 @@ Responses API 的工具调用流程：
 - 当前实现为同步 HTTP 请求，不包含流式输出、自动重试、指数退避、速率限制处理和 Token 用量统计。
 - 尚未进行真实 API 在线联调；Mock Provider 测试不能替代真实账号、模型权限和网络环境验证。
 - Runtime 目前是教学用最小实现，工具执行尚无沙箱、权限审批、超时隔离或持久化恢复能力。
-- 若后续使用需要保留推理上下文的模型，应扩展统一消息模型以保留 Responses API 的完整输出 items；当前版本仅映射文本消息与 function call。
+- 对于包含 reasoning 与 function call 的模型响应，Provider 会在同一进程内缓存并在下一轮工具调用时原样带回 Responses API output items；该缓存不具备跨进程持久化能力。
