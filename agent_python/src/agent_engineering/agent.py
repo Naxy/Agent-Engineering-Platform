@@ -9,6 +9,7 @@ from collections.abc import Callable, Collection
 from typing import Any
 from uuid import uuid4
 
+from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
@@ -28,6 +29,7 @@ class Agent:
         max_turns: int = 8,
         event_handler: EventHandler | None = None,
         allowed_tools: Collection[str] | None = None,
+        checkpoint_store: CheckpointStore | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -37,6 +39,7 @@ class Agent:
         self.max_turns = max_turns
         self.event_handler = event_handler
         self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
+        self.checkpoint_store = checkpoint_store
         # Validate the policy at construction time, not after a model requests a tool.
         self.tools.schemas(self.allowed_tools)
 
@@ -55,6 +58,15 @@ class Agent:
             Message(role="system", content=self.system_prompt),
             Message(role="user", content=user_input),
         ]
+        checkpoint: AgentRunState | None = None
+        if self.checkpoint_store is not None:
+            checkpoint = self.checkpoint_store.save(
+                AgentRunState(
+                    run_id=run_id,
+                    status=RunStatus.RUNNING,
+                    messages=tuple(messages),
+                )
+            )
         self._emit(run_id, AgentEventType.RUN_STARTED)
 
         try:
@@ -73,9 +85,26 @@ class Agent:
                     duration_ms=model_duration,
                 )
                 messages.append(response)
+                checkpoint = self._save_checkpoint(
+                    checkpoint,
+                    run_id=run_id,
+                    messages=messages,
+                    status=RunStatus.RUNNING,
+                    current_turn=turn,
+                    tool_call_count=tool_call_count,
+                )
 
                 if not response.tool_calls:
                     output = response.content or ""
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.COMPLETED,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                        output=output,
+                    )
                     self._emit(
                         run_id,
                         AgentEventType.RUN_COMPLETED,
@@ -153,15 +182,62 @@ class Agent:
                             content=content,
                         )
                     )
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                    )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
         except Exception as exc:
+            self._save_checkpoint(
+                checkpoint,
+                run_id=run_id,
+                messages=messages,
+                status=RunStatus.FAILED,
+                current_turn=turn if "turn" in locals() else 0,
+                tool_call_count=tool_call_count,
+            )
             self._emit(
                 run_id,
                 AgentEventType.RUN_FAILED,
                 error_type=type(exc).__name__,
             )
             raise
+
+
+    def _save_checkpoint(
+        self,
+        previous: AgentRunState | None,
+        *,
+        run_id: str,
+        messages: list[Message],
+        status: RunStatus,
+        current_turn: int,
+        tool_call_count: int,
+        output: str | None = None,
+    ) -> AgentRunState | None:
+        if self.checkpoint_store is None:
+            return None
+        initial = previous
+        state = AgentRunState(
+            run_id=run_id,
+            status=status,
+            messages=tuple(messages),
+            current_turn=current_turn,
+            tool_call_count=tool_call_count,
+            output=output,
+            version=previous.version if previous else 0,
+            created_at=previous.created_at if previous else AgentRunState(
+                run_id=run_id,
+                status=status,
+                messages=tuple(messages),
+            ).created_at,
+        )
+        return self.checkpoint_store.save(state)
 
     def _emit(
         self,
