@@ -7,7 +7,7 @@ import pytest
 from agent_engineering.agent import Agent
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.runtime import AgentEventType
-from agent_engineering.tools import FunctionTool, ToolRegistry
+from agent_engineering.tools import FunctionTool, ToolError, ToolRegistry
 
 
 class FakeProvider:
@@ -180,12 +180,12 @@ def test_agent_tool_allowlist_filters_schemas_and_enforces_execution() -> None:
     assert [schema["function"]["name"] for schema in provider.schemas_seen] == [
         "lookup"
     ]
-    assert events[-2].event_type == AgentEventType.TOOL_EXECUTION_FAILED
-    assert events[-2].error_type == "ToolError"
+    assert events[5].event_type == AgentEventType.TOOL_EXECUTION_FAILED
+    assert events[5].error_type == "ToolError"
 
 
 def test_agent_rejects_unknown_tool_in_allowlist() -> None:
-    with pytest.raises(Exception, match="unknown tools in allowlist"):
+    with pytest.raises(ToolError, match="unknown tools in allowlist"):
         Agent(provider=FakeProvider(), tools=make_registry(), allowed_tools={"missing"})
 
 
