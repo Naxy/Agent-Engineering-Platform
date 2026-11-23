@@ -162,6 +162,7 @@ class SQLiteCheckpointStore:
 
     def save(self, state: AgentRunState, *, expected_version: int | None = None) -> AgentRunState:
         with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT version, state_json FROM agent_checkpoints WHERE run_id = ?",
                 (state.run_id,),
