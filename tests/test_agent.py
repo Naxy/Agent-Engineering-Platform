@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from typing import Any
 
@@ -44,6 +45,7 @@ def make_registry() -> ToolRegistry:
 
 
 def test_agent_executes_tool_then_returns_final_answer(caplog: Any) -> None:
+    caplog.set_level(logging.INFO)
     provider = FakeProvider()
     agent = Agent(provider=provider, tools=make_registry())
 
