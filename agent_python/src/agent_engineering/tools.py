@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,6 +35,11 @@ class ToolRegistry:
     def __init__(self) -> None:
         self._tools: dict[str, FunctionTool] = {}
 
+    @property
+    def names(self) -> frozenset[str]:
+        """Return the names of all registered tools."""
+        return frozenset(self._tools)
+
     def register(self, tool: FunctionTool) -> None:
         if not tool.name or not tool.name.replace("_", "").isalnum():
             raise ValueError("tool name must contain only letters, digits, and underscores")
@@ -42,10 +47,27 @@ class ToolRegistry:
             raise ValueError(f"tool already registered: {tool.name}")
         self._tools[tool.name] = tool
 
-    def schemas(self) -> list[dict[str, Any]]:
-        return [tool.to_provider_schema() for tool in self._tools.values()]
+    def schemas(self, allowed_names: Collection[str] | None = None) -> list[dict[str, Any]]:
+        """Return provider schemas, optionally restricted to an explicit allowlist."""
+        if allowed_names is None:
+            selected = self._tools.keys()
+        else:
+            unknown = set(allowed_names) - self._tools.keys()
+            if unknown:
+                raise ToolError(f"unknown tools in allowlist: {', '.join(sorted(unknown))}")
+            selected = (name for name in self._tools if name in allowed_names)
+        return [self._tools[name].to_provider_schema() for name in selected]
 
-    def execute(self, name: str, arguments: dict[str, Any]) -> Any:
+    def execute(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        *,
+        allowed_names: Collection[str] | None = None,
+    ) -> Any:
+        if allowed_names is not None and name not in allowed_names:
+            raise ToolError(f"tool not allowed by run policy: {name}")
+
         tool = self._tools.get(name)
         if tool is None:
             raise ToolError(f"unknown tool: {name}")
