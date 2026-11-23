@@ -7,7 +7,11 @@ from typing import Any
 import pytest
 
 from agent_engineering.models import Message, ToolCall
-from agent_engineering.provider import OpenAIResponsesClient, ProviderError
+from agent_engineering.provider import (
+    OpenAICompatibleChatClient,
+    OpenAIResponsesClient,
+    ProviderError,
+)
 
 
 class FakeHTTPResponse:
@@ -146,3 +150,37 @@ def test_responses_client_rejects_invalid_response(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(ProviderError, match="unsupported Responses API shape"):
         client.complete([Message(role="user", content="Hello")])
+
+
+def test_chat_client_reads_llm_variables_with_openai_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://open.bigmodel.cn/api/paas/v4")
+    monkeypatch.setenv("OPENAI_MODEL", "test-model")
+
+    client = OpenAICompatibleChatClient()
+
+    assert client.api_key == "openai-key"
+    assert client.base_url == "https://open.bigmodel.cn/api/paas/v4"
+    assert client.model == "test-model"
+
+
+def test_chat_client_prefers_llm_variables_over_openai_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LLM_API_KEY", "llm-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    monkeypatch.setenv("LLM_MODEL", "llm-model")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://open.bigmodel.cn/api/paas/v4")
+    monkeypatch.setenv("OPENAI_MODEL", "openai-model")
+
+    client = OpenAICompatibleChatClient()
+
+    assert client.api_key == "llm-key"
+    assert client.base_url == "https://api.openai.com/v1"
+    assert client.model == "llm-model"

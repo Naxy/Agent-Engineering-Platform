@@ -1,12 +1,13 @@
-"""Run a minimal tool-calling Agent against the OpenAI Responses API.
+"""Run a minimal tool-calling Agent against an OpenAI-style Chat Completions API.
 
 Configure OPENAI_BASE_URL, OPENAI_MODEL, and OPENAI_API_KEY in the repository-root .env file.
+LLM_* variables take priority when both are set.
 """
 
 from dotenv import load_dotenv
 
 from agent_engineering.agent import Agent
-from agent_engineering.provider import OpenAIResponsesClient
+from agent_engineering.provider import OpenAICompatibleChatClient
 from agent_engineering.tools import FunctionTool, ToolRegistry
 
 
@@ -36,7 +37,7 @@ def main() -> None:
     )
 
     agent = Agent(
-        provider=OpenAIResponsesClient(),
+        provider=OpenAICompatibleChatClient(),
         tools=registry,
         system_prompt=(
             "You are a concise math assistant. Use the multiply tool for multiplication "

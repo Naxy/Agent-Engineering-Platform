@@ -158,6 +158,11 @@ class OpenAICompatibleChatClient:
     """Chat Completions client for providers exposing OpenAI-style endpoints.
 
     For new OpenAI integrations, prefer OpenAIResponsesClient.
+
+    Environment variables: LLM_API_KEY / LLM_BASE_URL / LLM_MODEL take priority;
+    OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL are accepted as fallbacks so
+    that OpenAI-style providers without a Responses API (for example BigModel)
+    can share the same .env file.
     """
 
     def __init__(
@@ -168,11 +173,14 @@ class OpenAICompatibleChatClient:
         model: str | None = None,
         timeout: float = 30.0,
     ) -> None:
-        self.api_key = api_key or os.getenv("LLM_API_KEY")
+        self.api_key = api_key or os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")
         self.base_url = (
-            base_url or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
+            base_url
+            or os.getenv("LLM_BASE_URL")
+            or os.getenv("OPENAI_BASE_URL")
+            or "https://api.openai.com/v1"
         ).rstrip("/")
-        self.model = model or os.getenv("LLM_MODEL")
+        self.model = model or os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL")
         self.timeout = timeout
         if not self.api_key:
             raise ValueError("LLM_API_KEY is required")
