@@ -17,7 +17,7 @@ The Agent loop currently keeps its conversation messages only in local process m
 
 ## Recovery semantics and limitations
 
-- This increment establishes the state and persistence primitives; it does not yet wire automatic checkpointing or a public Agent resume API.
+- The state and persistence primitives are wired into Agent execution boundaries for automatic checkpointing. A public Agent resume API is not implemented yet.
 - A checkpoint taken around a side-effecting tool cannot guarantee exactly-once execution. A crash after the side effect but before recording its result may cause the tool to execute again after recovery.
 - The intended initial delivery guarantee is at-least-once. Side-effecting tools should be idempotent or accept an idempotency key before automatic retry is enabled.
 - OpenAI Responses API continuation currently retains raw output items in provider-instance memory. That state is not included in this generic checkpoint format; a process-independent resume path needs an explicit provider state export/import contract.
