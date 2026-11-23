@@ -26,35 +26,65 @@
 
 **Phase 1 / M1：LLM Engineering + Agent 基础原理**
 
-当前首个迭代聚焦：
-- Python 项目骨架与质量基线
-- 统一 Message 数据结构
-- 可替换的 LLM Provider 接口
-- OpenAI-compatible Chat Completions Client（配置驱动，不提交密钥）
-- Tool Schema / Tool Registry / Tool Executor
-- Mock Provider 单元测试，确保无需真实 API Key 也能验证核心流程
+当前实现：
+- Python 3.11+ 工程骨架、pytest / Ruff 配置。
+- Provider-independent Message / ToolCall 数据模型。
+- LLMProvider Protocol 与 OpenAI-compatible Chat Completions Client。
+- FunctionTool / ToolRegistry：工具 Schema、基础参数校验与执行。
+- 有最大轮数限制的 Single Agent Tool Calling Loop。
+- Fake Provider 自动化测试，无需 API Key 即可验证核心流程。
 
-## 目录规划
+## 快速开始
+
+```bash
+python -m venv .venv
+# Windows PowerShell
+.venv\\Scripts\\Activate.ps1
+# macOS / Linux
+source .venv/bin/activate
+
+python -m pip install -e ".[dev]"
+python -m pytest
+python -m ruff check .
+```
+
+配置真实模型时使用环境变量，不要将密钥提交到仓库：
+
+```powershell
+$env:LLM_API_KEY = "your-api-key"
+$env:LLM_BASE_URL = "https://api.openai.com/v1"
+$env:LLM_MODEL = "your-model-name"
+```
+
+```bash
+export LLM_API_KEY="your-api-key"
+export LLM_BASE_URL="https://api.openai.com/v1"
+export LLM_MODEL="your-model-name"
+```
+
+客户端使用 Chat Completions 协议并请求 `/chat/completions`。不同厂商的兼容实现可能存在差异，接入具体服务时应增加契约测试。
+
+## 目录结构
 
 ```text
 agent-engineering-platform/
+├── agent_python/src/agent_engineering/
+│   ├── agent.py
+│   ├── models.py
+│   ├── provider.py
+│   └── tools.py
 ├── docs/
-│   ├── architecture/
 │   ├── decisions/
 │   └── phase-1/
-├── agent_python/
-│   └── src/agent_engineering/
 ├── tests/
-└── pyproject.toml
+├── pyproject.toml
+└── README.md
 ```
 
-## 开发环境
+## 文档
 
-- Python 3.11+
-- 推荐使用虚拟环境
-- 安装开发依赖：`python -m pip install -e ".[dev]"`
-- 运行测试：`python -m pytest`
-- 代码检查：`python -m ruff check .`
+- [Phase 1 · Week 1 实施说明](docs/phase-1/week-1.md)
+- [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
 
 ## 安全说明
 
