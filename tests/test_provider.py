@@ -107,11 +107,23 @@ def test_responses_client_serializes_tool_round_trip() -> None:
         Message(role="tool", tool_call_id="call_1", name="lookup", content='"ready"'),
     ]
 
-    serialized = OpenAIResponsesClient._serialize_input(messages)
+    client = OpenAIResponsesClient(api_key="test-key", model="test-model")
+    client._response_items_by_call_id["call_1"] = [
+        {"type": "reasoning", "id": "rs_1", "summary": []},
+        {
+            "type": "function_call",
+            "call_id": "call_1",
+            "name": "lookup",
+            "arguments": '{"key": "status"}',
+        },
+    ]
+
+    serialized = client._serialize_input(messages)
 
     assert serialized[0] == {"role": "system", "content": "Be helpful"}
-    assert serialized[2]["type"] == "function_call"
-    assert serialized[3] == {
+    assert serialized[2]["type"] == "reasoning"
+    assert serialized[3]["type"] == "function_call"
+    assert serialized[4] == {
         "type": "function_call_output",
         "call_id": "call_1",
         "output": '"ready"',
