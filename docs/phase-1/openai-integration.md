@@ -12,16 +12,24 @@
 
 ## 2. 配置凭据
 
-不要把 API Key 写入代码、提交到 Git 或粘贴到聊天中。只在本地终端设置环境变量。
+不要把 API Key 写入代码、提交到 Git 或粘贴到聊天中。仓库根目录提供了 `.env.example` 模板；复制为 `.env`，再填写网关、模型和 Key。真实的 `.env` 已被 `.gitignore` 排除，不会进入 Git 提交。
 
-Windows PowerShell（仅当前终端窗口有效）：
+```dotenv
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_MODEL=your-model-name
+OPENAI_API_KEY=your-api-key
+```
+
+程序示例通过 `python-dotenv` 自动加载仓库根目录的 `.env`。安装依赖后可直接运行，无需手动 export。
+
+Windows PowerShell（仅当前终端窗口有效；不使用 `.env` 时才需要）：
 
 ```powershell
 $env:OPENAI_API_KEY = "your-api-key"
 $env:OPENAI_MODEL = "your-model-name"
 ```
 
-macOS / Linux：
+macOS / Linux（不使用 `.env` 时）：
 
 ```bash
 export OPENAI_API_KEY="your-api-key"
