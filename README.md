@@ -29,7 +29,7 @@
 当前实现：
 - Python 3.11+ 工程骨架、pytest / Ruff 配置。
 - Provider-independent Message / ToolCall 数据模型。
-- LLMProvider Protocol 与 OpenAI-compatible Chat Completions Client。
+- LLMProvider Protocol、OpenAI Responses API Client（主接入）与 OpenAI-compatible Chat Completions Client（兼容接入）。
 - FunctionTool / ToolRegistry：工具 Schema、基础参数校验与执行。
 - 有最大轮数限制的 Single Agent Tool Calling Loop。
 - Fake Provider 自动化测试，无需 API Key 即可验证核心流程。
@@ -48,21 +48,19 @@ python -m pytest
 python -m ruff check .
 ```
 
-配置真实模型时使用环境变量，不要将密钥提交到仓库：
+配置 OpenAI Responses API 时使用环境变量，不要将密钥提交到仓库：
 
 ```powershell
-$env:LLM_API_KEY = "your-api-key"
-$env:LLM_BASE_URL = "https://api.openai.com/v1"
-$env:LLM_MODEL = "your-model-name"
+$env:OPENAI_API_KEY = "your-api-key"
+$env:OPENAI_MODEL = "your-model-name"
 ```
 
 ```bash
-export LLM_API_KEY="your-api-key"
-export LLM_BASE_URL="https://api.openai.com/v1"
-export LLM_MODEL="your-model-name"
+export OPENAI_API_KEY="your-api-key"
+export OPENAI_MODEL="your-model-name"
 ```
 
-客户端使用 Chat Completions 协议并请求 `/chat/completions`。不同厂商的兼容实现可能存在差异，接入具体服务时应增加契约测试。
+默认 OpenAI 接入使用 Responses API（`/responses`）；原有 Chat Completions 客户端仍保留，用于兼容其他 OpenAI-style 服务。详见 [OpenAI API 本地接入](docs/phase-1/openai-integration.md)。
 
 ## 目录结构
 
@@ -76,6 +74,7 @@ agent-engineering-platform/
 ├── docs/
 │   ├── decisions/
 │   └── phase-1/
+├── examples/
 ├── tests/
 ├── pyproject.toml
 └── README.md
@@ -84,6 +83,7 @@ agent-engineering-platform/
 ## 文档
 
 - [Phase 1 · Week 1 实施说明](docs/phase-1/week-1.md)
+- [OpenAI API 本地接入](docs/phase-1/openai-integration.md)
 - [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
 
 ## 安全说明
