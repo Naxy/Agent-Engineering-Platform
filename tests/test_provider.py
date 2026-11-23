@@ -1,0 +1,109 @@
+import json
+from collections.abc import Sequence
+from typing import Any
+
+import pytest
+
+from agent_engineering.models import Message, ToolCall
+from agent_engineering.provider import OpenAIResponsesClient, ProviderError
+
+
+class FakeHTTPResponse:
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self.payload = payload
+
+    def __enter__(self) -> FakeHTTPResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return json.dumps(self.payload).encode("utf-8")
+
+
+def test_responses_client_parses_function_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_urlopen(request: Any, timeout: float) -> FakeHTTPResponse:
+        captured["url"] = request.full_url
+        captured["headers"] = request.headers
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return FakeHTTPResponse(
+            {
+                "output": [
+                    {
+                        "type": "function_call",
+                        "call_id": "call_123",
+                        "name": "lookup",
+                        "arguments": '{"key": "status"}',
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = OpenAIResponsesClient(api_key="test-key", model="test-model")
+    response = client.complete(
+        [Message(role="user", content="Check status")],
+        [
+            {
+                "type": "function",
+                "function": {
+                    "name": "lookup",
+                    "description": "Look up a value",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        ],
+    )
+
+    assert captured["url"] == "https://api.openai.com/v1/responses"
+    assert captured["headers"]["Authorization"] == "Bearer test-key"
+    assert captured["payload"]["store"] is False
+    assert captured["payload"]["input"] == [{"role": "user", "content": "Check status"}]
+    assert captured["payload"]["tools"][0]["name"] == "lookup"
+    assert response.tool_calls == (
+        ToolCall(id="call_123", name="lookup", arguments={"key": "status"}),
+    )
+
+
+def test_responses_client_serializes_tool_round_trip() -> None:
+    messages: Sequence[Message] = [
+        Message(role="system", content="Be helpful"),
+        Message(role="user", content="Find status"),
+        Message(
+            role="assistant",
+            tool_calls=(ToolCall(id="call_1", name="lookup", arguments={"key": "status"}),),
+        ),
+        Message(role="tool", tool_call_id="call_1", name="lookup", content='"ready"'),
+    ]
+
+    serialized = OpenAIResponsesClient._serialize_input(messages)
+
+    assert serialized[0] == {"role": "system", "content": "Be helpful"}
+    assert serialized[2]["type"] == "function_call"
+    assert serialized[3] == {
+        "type": "function_call_output",
+        "call_id": "call_1",
+        "output": '"ready"',
+    }
+
+
+def test_responses_client_requires_credentials_and_model() -> None:
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        OpenAIResponsesClient(api_key="", model="test-model")
+    with pytest.raises(ValueError, match="OPENAI_MODEL"):
+        OpenAIResponsesClient(api_key="test-key", model="")
+
+
+def test_responses_client_rejects_invalid_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_urlopen(request: Any, timeout: float) -> FakeHTTPResponse:
+        return FakeHTTPResponse({"unexpected": []})
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = OpenAIResponsesClient(api_key="test-key", model="test-model")
+
+    with pytest.raises(ProviderError, match="unsupported Responses API shape"):
+        client.complete([Message(role="user", content="Hello")])
