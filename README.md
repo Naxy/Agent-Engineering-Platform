@@ -1,0 +1,61 @@
+# Agent Engineering Platform
+
+面向 Agent 工程学习、研发自动化与平台化实践的渐进式工程项目。
+
+## 项目目标
+
+通过可运行、可测试、可演进的代码，逐步建设：
+
+1. Agent 基础能力：LLM Client、Message、Tool Calling、Agent Loop。
+2. Agent Runtime：任务状态、持久化、Checkpoint、恢复与调度。
+3. AI Coding Agent：代码仓库理解、代码修改、测试与审查。
+4. Multi-Agent：任务分解、协作、并行执行与结果汇总。
+5. Agent Platform：模型网关、工具注册、上下文、评估、可观测性与治理。
+
+## 技术原则
+
+- 平台业务能力优先采用 Java / Spring Boot；Agent 原理验证和 Worker 先采用 Python。
+- 先实现最小可理解的核心机制，再引入框架；不把框架当作黑盒。
+- 初期采用模块化结构，不提前拆分微服务。
+- 默认中文文档与沟通；技术术语、代码标识符保留英文。
+- 保持最小依赖，优先标准库；新增依赖必须说明必要性。
+- 所有工具执行都必须有明确的输入边界、超时和权限控制；高风险操作需要人工审批。
+- 每个阶段都必须有自动化测试、运行说明、设计记录和可验收成果。
+
+## 当前阶段
+
+**Phase 1 / M1：LLM Engineering + Agent 基础原理**
+
+当前首个迭代聚焦：
+- Python 项目骨架与质量基线
+- 统一 Message 数据结构
+- 可替换的 LLM Provider 接口
+- OpenAI-compatible Chat Completions Client（配置驱动，不提交密钥）
+- Tool Schema / Tool Registry / Tool Executor
+- Mock Provider 单元测试，确保无需真实 API Key 也能验证核心流程
+
+## 目录规划
+
+```text
+agent-engineering-platform/
+├── docs/
+│   ├── architecture/
+│   ├── decisions/
+│   └── phase-1/
+├── agent_python/
+│   └── src/agent_engineering/
+├── tests/
+└── pyproject.toml
+```
+
+## 开发环境
+
+- Python 3.11+
+- 推荐使用虚拟环境
+- 安装开发依赖：`python -m pip install -e ".[dev]"`
+- 运行测试：`python -m pytest`
+- 代码检查：`python -m ruff check .`
+
+## 安全说明
+
+不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。
