@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from collections.abc import Sequence
 from typing import Any
@@ -67,6 +69,31 @@ def test_responses_client_parses_function_call(monkeypatch: pytest.MonkeyPatch) 
     assert response.tool_calls == (
         ToolCall(id="call_123", name="lookup", arguments={"key": "status"}),
     )
+
+
+def test_responses_client_parses_final_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_urlopen(request: Any, timeout: float) -> FakeHTTPResponse:
+        return FakeHTTPResponse(
+            {
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {"type": "output_text", "text": "Hello"},
+                            {"type": "output_text", "text": " from OpenAI"},
+                        ],
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = OpenAIResponsesClient(api_key="test-key", model="test-model")
+
+    response = client.complete([Message(role="user", content="Say hello")])
+
+    assert response.content == "Hello from OpenAI"
+    assert response.tool_calls == ()
 
 
 def test_responses_client_serializes_tool_round_trip() -> None:
