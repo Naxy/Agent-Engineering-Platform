@@ -6,7 +6,8 @@ import json
 import os
 import urllib.error
 import urllib.request
-from typing import Any, Protocol, Sequence
+from collections.abc import Sequence
+from typing import Any, Protocol
 
 from agent_engineering.models import Message, ToolCall
 
@@ -41,7 +42,9 @@ class OpenAICompatibleChatClient:
         timeout: float = 30.0,
     ) -> None:
         self.api_key = api_key or os.getenv("LLM_API_KEY")
-        self.base_url = (base_url or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
+        self.base_url = (
+            base_url or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
+        ).rstrip("/")
         self.model = model or os.getenv("LLM_MODEL")
         self.timeout = timeout
         if not self.api_key:
