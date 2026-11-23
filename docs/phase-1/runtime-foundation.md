@@ -2,7 +2,7 @@
 
 ## 目标
 
-在基础 Agent Loop 之上建立可追踪的运行生命周期，为后续 State、Checkpoint、恢复、调度和治理能力提供稳定边界。本迭代保持轻量，不引入 Web 框架、数据库或任务队列。
+在基础 Agent Loop 之上建立可追踪的运行生命周期和工具授权边界，为后续 State、Checkpoint、恢复、调度和治理能力提供稳定边界。本迭代保持轻量，不引入 Web 框架、数据库或任务队列。
 
 ## 当前设计
 
@@ -29,6 +29,13 @@
 
 每个事件包含 UTC 时间戳和同一运行的 `run_id`；适用时还包含轮次、工具名、耗时或错误类型。可使用 `AgentEventType` 做类型安全的事件分发。
 
+### 工具授权边界
+
+- `Agent(allowed_tools=None)` 默认保持兼容，允许调用当前 Registry 中全部已注册工具。
+- 显式传入 `allowed_tools={"lookup", ...}` 后，Provider 只会收到 allowlist 中工具的 Schema。
+- 即使模型自行构造了未授权工具调用，执行阶段仍会再次校验并拒绝，不能只依赖模型遵循提示词。
+- allowlist 中出现未注册工具时，Agent 初始化立即失败，避免配置拼写错误造成隐性权限缺失。
+
 ### 可观测性与故障隔离
 
 - 事件不默认携带用户输入、工具参数或工具结果，避免把业务敏感数据无意扩散到日志/Tracing 系统。
@@ -48,6 +55,7 @@ agent = Agent(
     provider=provider,
     tools=tool_registry,
     event_handler=events.append,
+    allowed_tools={"lookup", "read_file"},
 )
 
 # 兼容原有接口
@@ -71,7 +79,8 @@ for event in events:
 - 没有并发调度、队列、取消信号或幂等执行协议。
 - 没有强制工具超时。不能用线程 Future 的等待超时冒充真正终止执行；Python 线程中的任意同步函数无法被安全强杀。
 - 没有进程/容器沙箱、网络与文件系统权限隔离。
-- 没有工具级审批策略、租户隔离或持久化审计。
+- allowlist 是工具名称级别的基础控制，不等于参数级授权、用户/租户 RBAC 或高风险操作人工审批。
+- 没有持久化审计。
 - Provider 请求仍为同步 HTTP 调用，重试、熔断、流式响应和 Token 统计尚未实现。
 
 ## 验收标准
@@ -83,4 +92,5 @@ for event in events:
 5. 事件默认不包含原始用户输入、工具参数和工具结果。
 6. 事件处理器故障不会导致 Agent 业务执行失败。
 7. 超过最大轮数或 Provider 异常时发出 run.failed 事件并向调用方抛出异常。
-8. pytest 与 Ruff 检查通过。
+8. 显式工具 allowlist 同时约束 Provider Schema 暴露和本地执行。
+9. pytest 与 Ruff 检查通过。
