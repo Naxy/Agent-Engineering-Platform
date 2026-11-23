@@ -88,9 +88,17 @@ python -m ruff check .
 
 Provider 测试使用 Mock HTTP 响应验证请求路径、认证头、Schema 转换、工具调用往返序列化、配置优先级和异常响应处理。
 
-**真实模型联调已由项目维护者在本地完成一次成功验证**：通过当前 Chat Completions 示例请求模型完成 23 × 19，得到 437 的回答。此结果确认了当前配置下的模型请求和响应链路可用。要将真实 Function Calling 闭环也纳入验收，请同时确认日志出现模型发出的 multiply ToolCall、本地工具执行结果 437，以及工具结果返回模型后的最终回答。
+**真实模型驱动的 Function Calling 闭环已由项目维护者在本地完成端到端验证（2026-11-23）。** 运行 `python examples/openai_tool_calling.py` 后，日志明确显示：
 
-真实联调记录是一次手动冒烟验证，不代表所有网关、模型或网络环境均已兼容，也不替代持续集成测试。
+~~~text
+Tool call requested: name=multiply arguments={'left': 23, 'right': 19}
+Tool execution completed: name=multiply result=437 duration_ms=0.56
+Final answer: 23 × 19 = **437**
+~~~
+
+因此，本次验证不仅确认模型请求和响应链路可用，也确认模型确实请求了本地 multiply 工具、Agent 执行并返回了结果，随后模型基于工具结果生成最终回答。
+
+真实联调记录是一次手动端到端冒烟验证，不代表所有网关、模型或网络环境均已兼容，也不替代持续集成测试。
 
 ## 6. 当前限制与安全边界
 
