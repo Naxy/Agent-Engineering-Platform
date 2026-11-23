@@ -1,7 +1,9 @@
 """Run a minimal tool-calling Agent against the OpenAI Responses API.
 
-Set OPENAI_API_KEY and OPENAI_MODEL before running this example.
+Configure OPENAI_BASE_URL, OPENAI_MODEL, and OPENAI_API_KEY in the repository-root .env file.
 """
+
+from dotenv import load_dotenv
 
 from agent_engineering.agent import Agent
 from agent_engineering.provider import OpenAIResponsesClient
@@ -14,6 +16,7 @@ def multiply(left: int, right: int) -> int:
 
 
 def main() -> None:
+    load_dotenv()
     registry = ToolRegistry()
     registry.register(
         FunctionTool(
