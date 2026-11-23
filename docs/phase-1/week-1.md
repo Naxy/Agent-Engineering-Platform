@@ -39,7 +39,23 @@ Chat Completions 客户端也支持 LLM_API_KEY、LLM_BASE_URL 和 LLM_MODEL，�
 
 ## 联调状态
 
-项目维护者已在本地完成一次真实模型请求冒烟测试，模型对 23 × 19 返回 437。此结果确认当前 Chat Completions 配置可完成模型请求与响应。真实工具调用闭环的验收还需检查日志，确认模型请求本地 multiply(23, 19)、工具执行返回 437，并将工具结果交回模型后得到最终文本。
+**真实模型驱动的本地工具调用闭环已验证通过（2026-11-23）。**
+
+项目维护者运行 `python examples/openai_tool_calling.py`，观察到完整日志：
+
+~~~text
+Tool call requested: name=multiply arguments={'left': 23, 'right': 19}
+Tool execution completed: name=multiply result=437 duration_ms=0.56
+Final answer: 23 × 19 = **437**
+~~~
+
+该结果验证了完整链路：
+
+1. 模型发出 `multiply(23, 19)` Function Calling 请求。
+2. Agent 在本地执行注册的 multiply 工具，得到 `437`。
+3. 工具结果被交回模型，模型生成最终回答。
+
+这是一轮真实模型与当前网关配置下的手动端到端冒烟验证，不代表所有模型和网关均已验证兼容，也不替代自动化测试。
 
 ## 当前边界
 
@@ -58,3 +74,5 @@ Chat Completions 客户端也支持 LLM_API_KEY、LLM_BASE_URL 和 LLM_MODEL，�
 4. Agent 有最大轮数限制，不会无限循环。
 5. 真实模型凭据仅通过环境变量或本地未跟踪的 .env 提供。
 6. 真实联调时能通过日志辨认 ToolCall、工具执行结果和最终回答。
+
+**Week 1 真实模型工具调用闭环：验收通过。**
