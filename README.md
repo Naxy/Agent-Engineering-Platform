@@ -27,13 +27,15 @@
 **Phase 1 / M1：LLM Engineering + Agent 基础原理**
 
 当前实现：
+
 - Python 3.11+ 工程骨架、pytest / Ruff 配置。
 - Provider-independent Message / ToolCall 数据模型与 LLMProvider Protocol。
 - OpenAIResponsesClient（Responses API）和 OpenAICompatibleChatClient（Chat Completions）两种 Provider。
 - 当前真实模型示例使用 OpenAI-compatible Chat Completions，支持 LLM_* 和 OPENAI_* 环境变量。
 - FunctionTool / ToolRegistry：工具 Schema、基础参数校验与本地执行。
 - 有最大轮数限制的 Single Agent Tool Calling Loop。
-- 工具调用请求、参数、执行结果和耗时通过 Python logging 输出。
+- Agent Runtime 基础：run_id、运行结果模型、生命周期事件和结构化事件回调。
+- 事件默认不携带原始工具参数或结果，降低可观测性数据泄露风险。
 - Fake Provider 自动化测试，无需 API Key 即可验证核心流程。
 
 ## 快速开始
@@ -68,6 +70,7 @@ agent-engineering-platform/
 │   ├── agent.py
 │   ├── models.py
 │   ├── provider.py
+│   ├── runtime.py
 │   └── tools.py
 ├── docs/
 │   ├── decisions/
@@ -81,9 +84,10 @@ agent-engineering-platform/
 ## 文档
 
 - [Phase 1 · Week 1 实施说明](docs/phase-1/week-1.md)
+- [Agent Runtime Foundation](docs/phase-1/runtime-foundation.md)
 - [模型网关接入与本地联调](docs/phase-1/openai-integration.md)
 - [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
 
 ## 安全说明
 
-不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。当前示例日志会输出工具参数和结果，仅适用于无敏感数据的本地演示；生产环境必须按数据分级脱敏或关闭相关日志。
+不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。Agent Runtime 生命周期事件默认只包含 run_id、事件类型、轮次、工具名、耗时和错误类型，不包含原始工具参数、工具结果或用户输入。事件接收器应避免记录敏感上下文。当前工具仍在同一 Python 进程内同步执行，尚不具备强制超时和沙箱隔离能力。
