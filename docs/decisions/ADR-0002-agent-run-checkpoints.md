@@ -1,0 +1,28 @@
+# ADR-0002: Agent Run State and Checkpoint Store
+
+- Status: Accepted for the Phase 1 runtime prototype
+- Date: 2026-11-23
+
+## Context
+
+The Agent loop currently keeps its conversation messages only in local process memory. A process restart loses the run context. The next runtime increment needs a provider-neutral state representation and a storage boundary without committing the project to a database server or task queue.
+
+## Decision
+
+1. Represent a run snapshot as an immutable `AgentRunState`: run ID, lifecycle status, normalized messages, turn/tool counters, optional final output, timestamps, and optimistic version.
+2. Define a small `CheckpointStore` Protocol with `save` and `load`.
+3. Provide an in-memory implementation for tests and a SQLite implementation using the Python standard library.
+4. Use optimistic version checks. A writer must save against the version it previously loaded; stale writes fail with `CheckpointConflict`.
+5. Serialize only normalized provider-independent messages. Provider-specific continuation data must be added through an explicit versioned extension before claiming portable recovery.
+
+## Recovery semantics and limitations
+
+- This increment establishes the state and persistence primitives; it does not yet wire automatic checkpointing or a public Agent resume API.
+- A checkpoint taken around a side-effecting tool cannot guarantee exactly-once execution. A crash after the side effect but before recording its result may cause the tool to execute again after recovery.
+- The intended initial delivery guarantee is at-least-once. Side-effecting tools should be idempotent or accept an idempotency key before automatic retry is enabled.
+- OpenAI Responses API continuation currently retains raw output items in provider-instance memory. That state is not included in this generic checkpoint format; a process-independent resume path needs an explicit provider state export/import contract.
+- SQLite is a local single-node persistence option, not a distributed coordination or high-availability store.
+
+## Consequences
+
+The storage contract is testable independently and can be replaced by a durable backend later. The next increment must integrate save points into Agent transitions, define resume behavior, and test crash windows before describing the Runtime as recoverable.
