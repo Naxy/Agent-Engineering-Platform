@@ -36,8 +36,12 @@
 - 有最大轮数限制的 Single Agent Tool Calling Loop。
 - Agent Runtime 基础：run_id、运行结果模型、生命周期事件和结构化事件回调。
 - 显式 `allowed_tools` allowlist 同时限制模型可见的工具 Schema 和本地工具执行。
+- Checkpoint 基础：不可变 AgentRunState、CheckpointStore Protocol、InMemoryCheckpointStore 和 SQLiteCheckpointStore。
+- Checkpoint 写入使用乐观版本校验，检测并拒绝 stale writes。
 - 事件默认不携带原始工具参数或结果，降低可观测性数据泄露风险。
-- Fake Provider 自动化测试，无需 API Key 即可验证核心流程。
+- Fake Provider 与 Checkpoint 自动化测试，无需 API Key 即可验证核心流程。
+
+> 当前 Checkpoint Store 是独立的状态持久化基础设施，尚未接入 Agent 自动保存和恢复入口；不应将其描述为已具备崩溃恢复能力。
 
 ## 快速开始
 
@@ -69,6 +73,7 @@ python examples/openai_tool_calling.py
 agent-engineering-platform/
 ├── agent_python/src/agent_engineering/
 │   ├── agent.py
+│   ├── checkpoint.py
 │   ├── models.py
 │   ├── provider.py
 │   ├── runtime.py
@@ -88,6 +93,7 @@ agent-engineering-platform/
 - [Agent Runtime Foundation](docs/phase-1/runtime-foundation.md)
 - [模型网关接入与本地联调](docs/phase-1/openai-integration.md)
 - [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
+- [ADR-0002：Agent Run State 与 Checkpoint](docs/decisions/ADR-0002-agent-run-checkpoints.md)
 
 ## 安全说明
 
