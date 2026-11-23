@@ -36,12 +36,12 @@
 - 有最大轮数限制的 Single Agent Tool Calling Loop。
 - Agent Runtime 基础：run_id、运行结果模型、生命周期事件和结构化事件回调。
 - 显式 `allowed_tools` allowlist 同时限制模型可见的工具 Schema 和本地工具执行。
-- Checkpoint 基础：不可变 AgentRunState、CheckpointStore Protocol、InMemoryCheckpointStore 和 SQLiteCheckpointStore。
+- Checkpoint：不可变 AgentRunState、CheckpointStore Protocol、InMemoryCheckpointStore 和 SQLiteCheckpointStore；Agent 可在模型响应、工具结果、完成/失败边界自动保存状态。
 - Checkpoint 写入使用乐观版本校验，检测并拒绝 stale writes。
 - 事件默认不携带原始工具参数或结果，降低可观测性数据泄露风险。
 - Fake Provider 与 Checkpoint 自动化测试，无需 API Key 即可验证核心流程。
 
-> 当前 Checkpoint Store 是独立的状态持久化基础设施，尚未接入 Agent 自动保存和恢复入口；不应将其描述为已具备崩溃恢复能力。
+> 当前已接入 Agent 自动 checkpoint，但尚未提供 resume API；不应将其描述为已具备崩溃恢复能力。
 
 ## 快速开始
 
