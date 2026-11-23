@@ -52,7 +52,7 @@ restored = store.load(saved.run_id)
 assert restored == saved
 ~~~
 
-当前该 Store 已可独立保存与读取状态，但尚未接入 Agent 自动 checkpoint，也没有公开 resume API。它是持久化基础，不是完整恢复功能。
+Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应、每个工具结果、运行完成和运行失败都会保存快照。当前尚未提供公开 resume API；自动 checkpoint 是持久化基础，不是完整恢复功能。
 
 ### 可观测性与故障隔离
 
@@ -66,7 +66,7 @@ assert restored == saved
 
 这仍不是生产级任务执行平台：
 
-- Checkpoint Store 尚未与 Agent Loop 集成，暂不支持自动保存、resume 或崩溃恢复。
+- Agent Loop 已支持自动保存 checkpoint，但暂不支持 resume 或崩溃恢复。
 - 当前状态只包含 provider-neutral messages。Responses API 的原始 output items 仍缓存在 Provider 实例内；跨进程恢复前必须设计 provider state export/import。
 - 不承诺 exactly-once。副作用工具在执行成功、结果 checkpoint 持久化之前发生进程崩溃，恢复后可能重复执行。
 - 初期恢复语义应按 at-least-once 设计；副作用工具需幂等或使用 idempotency key。
