@@ -225,16 +225,17 @@ def test_agent_persists_failed_run_checkpoint() -> None:
             raise RuntimeError("provider unavailable")
 
     store = InMemoryCheckpointStore()
+    events = []
     agent = Agent(
         provider=BrokenProvider(),
         tools=ToolRegistry(),
         checkpoint_store=store,
+        event_handler=events.append,
     )
 
     with pytest.raises(RuntimeError, match="provider unavailable"):
         agent.run("Trigger provider error")
 
-    states = [store.load(run_id) for run_id in store._states]
-    assert len(states) == 1
-    assert states[0] is not None
-    assert states[0].status == RunStatus.FAILED
+    state = store.load(events[0].run_id)
+    assert state is not None
+    assert state.status == RunStatus.FAILED
