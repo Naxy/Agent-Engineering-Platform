@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from agent_engineering.agent import Agent
+from agent_engineering.checkpoint import InMemoryCheckpointStore, RunStatus
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.runtime import AgentEventType
 from agent_engineering.tools import FunctionTool, ToolError, ToolRegistry
@@ -193,3 +194,47 @@ def test_agent_rejects_empty_input() -> None:
     agent = Agent(provider=FakeProvider(), tools=ToolRegistry())
     with pytest.raises(ValueError, match="must not be empty"):
         agent.run("  ")
+
+
+
+def test_agent_persists_completed_run_checkpoints() -> None:
+    store = InMemoryCheckpointStore()
+    agent = Agent(
+        provider=FakeProvider(),
+        tools=make_registry(),
+        checkpoint_store=store,
+    )
+
+    result = agent.run_with_result("Check the status")
+    state = store.load(result.run_id)
+
+    assert state is not None
+    assert state.status == RunStatus.COMPLETED
+    assert state.output == "The status is ready."
+    assert state.current_turn == 2
+    assert state.tool_call_count == 1
+    assert state.version >= 4
+    assert state.messages[-1].role == "assistant"
+
+
+def test_agent_persists_failed_run_checkpoint() -> None:
+    class BrokenProvider:
+        def complete(
+            self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        ) -> Message:
+            raise RuntimeError("provider unavailable")
+
+    store = InMemoryCheckpointStore()
+    agent = Agent(
+        provider=BrokenProvider(),
+        tools=ToolRegistry(),
+        checkpoint_store=store,
+    )
+
+    with pytest.raises(RuntimeError, match="provider unavailable"):
+        agent.run("Trigger provider error")
+
+    states = [store.load(run_id) for run_id in store._states]
+    assert len(states) == 1
+    assert states[0] is not None
+    assert states[0].status == RunStatus.FAILED
