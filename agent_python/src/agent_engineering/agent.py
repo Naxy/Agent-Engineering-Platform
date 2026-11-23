@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 from uuid import uuid4
 
@@ -27,6 +27,7 @@ class Agent:
         system_prompt: str = "You are a helpful assistant. Use tools when needed.",
         max_turns: int = 8,
         event_handler: EventHandler | None = None,
+        allowed_tools: Collection[str] | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -35,6 +36,9 @@ class Agent:
         self.system_prompt = system_prompt
         self.max_turns = max_turns
         self.event_handler = event_handler
+        self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
+        # Validate the policy at construction time, not after a model requests a tool.
+        self.tools.schemas(self.allowed_tools)
 
     def run(self, user_input: str) -> str:
         """Run the Agent and return only its final text, preserving the original API."""
@@ -57,7 +61,10 @@ class Agent:
             for turn in range(1, self.max_turns + 1):
                 started_at = time.perf_counter()
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
-                response = self.provider.complete(messages, self.tools.schemas())
+                response = self.provider.complete(
+                    messages,
+                    self.tools.schemas(self.allowed_tools),
+                )
                 model_duration = (time.perf_counter() - started_at) * 1000
                 self._emit(
                     run_id,
@@ -97,7 +104,11 @@ class Agent:
                         tool_name=call.name,
                     )
                     try:
-                        result: Any = self.tools.execute(call.name, call.arguments)
+                        result: Any = self.tools.execute(
+                            call.name,
+                            call.arguments,
+                            allowed_names=self.allowed_tools,
+                        )
                         content = json.dumps(result, ensure_ascii=False, default=str)
                         duration_ms = (time.perf_counter() - tool_started_at) * 1000
                         logger.info(
