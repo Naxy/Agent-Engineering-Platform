@@ -42,6 +42,7 @@ class OpenAIResponsesClient:
         ).rstrip("/")
         self.model = model or os.getenv("OPENAI_MODEL") or os.getenv("LLM_MODEL")
         self.timeout = timeout
+        self._response_items_by_call_id: dict[str, list[dict[str, Any]]] = {}
         if not self.api_key:
             raise ValueError("OPENAI_API_KEY (or LLM_API_KEY) is required")
         if not self.model:
@@ -84,9 +85,11 @@ class OpenAIResponsesClient:
             tool_calls: list[ToolCall] = []
             for item in output:
                 if item.get("type") == "function_call":
+                    call_id = item["call_id"]
+                    self._response_items_by_call_id[call_id] = output
                     tool_calls.append(
                         ToolCall(
-                            id=item["call_id"],
+                            id=call_id,
                             name=item["name"],
                             arguments=json.loads(item["arguments"]),
                         )
@@ -103,8 +106,7 @@ class OpenAIResponsesClient:
         except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             raise ProviderError("OpenAI API returned an unsupported Responses API shape") from exc
 
-    @staticmethod
-    def _serialize_input(messages: Sequence[Message]) -> list[dict[str, Any]]:
+    def _serialize_input(self, messages: Sequence[Message]) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         for message in messages:
             if message.role == "tool":
@@ -116,6 +118,16 @@ class OpenAIResponsesClient:
                     }
                 )
                 continue
+
+            if message.role == "assistant" and message.tool_calls:
+                original_output = self._response_items_by_call_id.get(
+                    message.tool_calls[0].id
+                )
+                if original_output is not None:
+                    # Preserve reasoning and other provider output items required
+                    # to continue a Responses API tool-calling turn.
+                    items.extend(original_output)
+                    continue
 
             if message.content is not None:
                 items.append({"role": message.role, "content": message.content})
