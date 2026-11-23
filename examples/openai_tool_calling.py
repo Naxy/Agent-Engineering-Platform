@@ -4,6 +4,8 @@ Configure OPENAI_BASE_URL, OPENAI_MODEL, and OPENAI_API_KEY in the repository-ro
 LLM_* variables take priority when both are set.
 """
 
+import logging
+
 from dotenv import load_dotenv
 
 from agent_engineering.agent import Agent
@@ -18,6 +20,10 @@ def multiply(left: int, right: int) -> int:
 
 def main() -> None:
     load_dotenv()
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+    )
     registry = ToolRegistry()
     registry.register(
         FunctionTool(
@@ -44,7 +50,7 @@ def main() -> None:
             "instead of calculating the product yourself."
         ),
     )
-    print(agent.run("What is 23 multiplied by 19? Show the calculation briefly."))
+    print("Final answer:", agent.run("What is 23 multiplied by 19? Show the calculation briefly."))
 
 
 if __name__ == "__main__":
