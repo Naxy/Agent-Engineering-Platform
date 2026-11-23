@@ -1,4 +1,4 @@
-"""LLM provider abstraction and a standard-library OpenAI-compatible client."""
+"""LLM provider abstractions and HTTP clients for OpenAI APIs."""
 
 from __future__ import annotations
 
@@ -25,12 +25,127 @@ class ProviderError(RuntimeError):
     """Raised when a provider request or response is invalid."""
 
 
-class OpenAICompatibleChatClient:
-    """Chat Completions client compatible with OpenAI-style endpoints.
+class OpenAIResponsesClient:
+    """OpenAI Responses API client using only the Python standard library."""
 
-    Credentials are read at runtime and must never be committed to the repository.
-    The client intentionally uses urllib so the first milestone has no runtime
-    third-party dependencies.
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        model: str | None = None,
+        timeout: float = 60.0,
+    ) -> None:
+        self.api_key = api_key or os.getenv("OPENAI_API_KEY") or os.getenv("LLM_API_KEY")
+        self.base_url = (
+            base_url or os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+        ).rstrip("/")
+        self.model = model or os.getenv("OPENAI_MODEL") or os.getenv("LLM_MODEL")
+        self.timeout = timeout
+        if not self.api_key:
+            raise ValueError("OPENAI_API_KEY (or LLM_API_KEY) is required")
+        if not self.model:
+            raise ValueError("OPENAI_MODEL (or LLM_MODEL) is required")
+        if timeout <= 0:
+            raise ValueError("timeout must be positive")
+
+    def complete(
+        self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+    ) -> Message:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "input": self._serialize_input(messages),
+            "store": False,
+        }
+        if tools:
+            payload["tools"] = [self._serialize_tool(tool) for tool in tools]
+
+        request = urllib.request.Request(
+            f"{self.base_url}/responses",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise ProviderError(f"OpenAI API returned HTTP {exc.code}: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise ProviderError(f"OpenAI API request failed: {exc}") from exc
+
+        try:
+            output = body["output"]
+            text_parts: list[str] = []
+            tool_calls: list[ToolCall] = []
+            for item in output:
+                if item.get("type") == "function_call":
+                    tool_calls.append(
+                        ToolCall(
+                            id=item["call_id"],
+                            name=item["name"],
+                            arguments=json.loads(item["arguments"]),
+                        )
+                    )
+                elif item.get("type") == "message":
+                    for part in item.get("content", []):
+                        if part.get("type") == "output_text":
+                            text_parts.append(part["text"])
+            return Message(
+                role="assistant",
+                content="".join(text_parts) or None,
+                tool_calls=tuple(tool_calls),
+            )
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as exc:
+            raise ProviderError("OpenAI API returned an unsupported Responses API shape") from exc
+
+    @staticmethod
+    def _serialize_input(messages: Sequence[Message]) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for message in messages:
+            if message.role == "tool":
+                items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": message.tool_call_id,
+                        "output": message.content or "",
+                    }
+                )
+                continue
+
+            if message.content is not None:
+                items.append({"role": message.role, "content": message.content})
+            if message.role == "assistant":
+                for call in message.tool_calls:
+                    items.append(
+                        {
+                            "type": "function_call",
+                            "call_id": call.id,
+                            "name": call.name,
+                            "arguments": json.dumps(call.arguments, ensure_ascii=False),
+                        }
+                    )
+        return items
+
+    @staticmethod
+    def _serialize_tool(tool: dict[str, Any]) -> dict[str, Any]:
+        function = tool.get("function", tool)
+        return {
+            "type": "function",
+            "name": function["name"],
+            "description": function.get("description", ""),
+            "parameters": function["parameters"],
+        }
+
+
+class OpenAICompatibleChatClient:
+    """Chat Completions client for providers exposing OpenAI-style endpoints.
+
+    For new OpenAI integrations, prefer OpenAIResponsesClient.
     """
 
     def __init__(
@@ -67,7 +182,7 @@ class OpenAICompatibleChatClient:
 
         request = urllib.request.Request(
             f"{self.base_url}/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
