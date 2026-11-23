@@ -28,15 +28,17 @@
 
 当前实现：
 - Python 3.11+ 工程骨架、pytest / Ruff 配置。
-- Provider-independent Message / ToolCall 数据模型。
-- LLMProvider Protocol、OpenAI Responses API Client（主接入）与 OpenAI-compatible Chat Completions Client（兼容接入）。
-- FunctionTool / ToolRegistry：工具 Schema、基础参数校验与执行。
+- Provider-independent Message / ToolCall 数据模型与 LLMProvider Protocol。
+- OpenAIResponsesClient（Responses API）和 OpenAICompatibleChatClient（Chat Completions）两种 Provider。
+- 当前真实模型示例使用 OpenAI-compatible Chat Completions，支持 LLM_* 和 OPENAI_* 环境变量。
+- FunctionTool / ToolRegistry：工具 Schema、基础参数校验与本地执行。
 - 有最大轮数限制的 Single Agent Tool Calling Loop。
+- 工具调用请求、参数、执行结果和耗时通过 Python logging 输出。
 - Fake Provider 自动化测试，无需 API Key 即可验证核心流程。
 
 ## 快速开始
 
-```bash
+~~~bash
 python -m venv .venv
 # Windows PowerShell
 .venv\\Scripts\\Activate.ps1
@@ -46,25 +48,21 @@ source .venv/bin/activate
 python -m pip install -e ".[dev]"
 python -m pytest
 python -m ruff check .
-```
+~~~
 
-配置 OpenAI Responses API 时使用环境变量，不要将密钥提交到仓库：
+复制仓库根目录的 .env.example 为 .env，填写网关、模型和 API Key。示例会通过 python-dotenv 自动加载该文件。真实 .env 已被 Git 忽略，不要提交或分享 API Key。
 
-```powershell
-$env:OPENAI_API_KEY = "your-api-key"
-$env:OPENAI_MODEL = "your-model-name"
-```
+运行真实模型 + 本地工具调用示例：
 
-```bash
-export OPENAI_API_KEY="your-api-key"
-export OPENAI_MODEL="your-model-name"
-```
+~~~bash
+python examples/openai_tool_calling.py
+~~~
 
-默认 OpenAI 接入使用 Responses API（`/responses`）；原有 Chat Completions 客户端仍保留，用于兼容其他 OpenAI-style 服务。详见 [OpenAI API 本地接入](docs/phase-1/openai-integration.md)。
+当前示例通过 OpenAICompatibleChatClient 请求 /chat/completions。如果你的网关支持 Responses API，也可以直接使用 OpenAIResponsesClient；两种 Provider 均实现相同的 LLMProvider Protocol。
 
 ## 目录结构
 
-```text
+~~~text
 agent-engineering-platform/
 ├── agent_python/src/agent_engineering/
 │   ├── agent.py
@@ -78,14 +76,14 @@ agent-engineering-platform/
 ├── tests/
 ├── pyproject.toml
 └── README.md
-```
+~~~
 
 ## 文档
 
 - [Phase 1 · Week 1 实施说明](docs/phase-1/week-1.md)
-- [OpenAI API 本地接入](docs/phase-1/openai-integration.md)
+- [模型网关接入与本地联调](docs/phase-1/openai-integration.md)
 - [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
 
 ## 安全说明
 
-不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。
+不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。当前示例日志会输出工具参数和结果，仅适用于无敏感数据的本地演示；生产环境必须按数据分级脱敏或关闭相关日志。
