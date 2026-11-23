@@ -62,7 +62,7 @@ macOS / Linux 激活虚拟环境：
 source .venv/bin/activate
 ~~~
 
-当前示例注册了本地 multiply(left, right) 工具，并要求模型通过 Function Calling 请求执行乘法。运行时日志会展示工具调用名称、参数、执行结果和耗时，最后打印模型生成的回答。
+当前示例注册了本地 multiply(left, right) 工具，并要求模型通过 Function Calling 请求执行乘法。当前日志记录工具名称、耗时和错误类型，不默认打印原始参数或执行结果。真实模型调用和工具执行闭环已在 2026-11-23 完成一次端到端验证，历史验收日志见下文。
 
 ## 4. 工具调用闭环
 
@@ -71,11 +71,25 @@ source .venv/bin/activate
 1. Agent 将 system / user 消息和已注册工具的 Schema 交给 Provider。
 2. Provider 将请求转换为对应协议并调用模型网关。
 3. 模型返回 ToolCall（例如 multiply，参数为 left=23, right=19）。
-4. Agent 在本地 ToolRegistry 中查找工具，校验参数并执行 Python 函数。
+4. Agent 在本地 ToolRegistry 中查找工具，校验参数与授权策略并执行 Python 函数。
 5. Agent 将工具执行结果作为 tool output 发回 Provider。
 6. 模型读取工具结果并生成最终回答。
 
-仅看到模型回答 23 × 19 = 437 不能单独证明发生过本地工具调用；应同时检查日志中的 ToolCall 参数和工具执行结果。
+仅看到模型回答 23 × 19 = 437 不能单独证明发生过本地工具调用；应结合模型 ToolCall 和本地工具执行的日志或事件验证。
+
+### 工具 allowlist
+
+Agent 可通过 `allowed_tools` 参数限制本次 Agent 可使用的工具：
+
+~~~python
+agent = Agent(
+    provider=provider,
+    tools=tool_registry,
+    allowed_tools={"lookup", "read_file"},
+)
+~~~
+
+allowlist 同时控制发送给模型的工具 Schema，以及本地实际执行时的二次校验。模型即使主动请求未授权工具，也会被拒绝。未传入 allowlist 时，默认允许 Registry 中所有已注册工具，以保持旧调用方式兼容。
 
 ## 5. 自动化测试与真实联调状态
 
@@ -86,9 +100,9 @@ python -m pytest
 python -m ruff check .
 ~~~
 
-Provider 测试使用 Mock HTTP 响应验证请求路径、认证头、Schema 转换、工具调用往返序列化、配置优先级和异常响应处理。
+Provider 测试使用 Mock HTTP 响应验证请求路径、认证头、Schema 转换、工具调用往返序列化、配置优先级和异常响应处理。Runtime 测试覆盖事件顺序、run_id 关联、事件处理器故障隔离、最大轮数限制和工具 allowlist 强制执行。
 
-**真实模型驱动的 Function Calling 闭环已由项目维护者在本地完成端到端验证（2026-11-23）。** 运行 `python examples/openai_tool_calling.py` 后，日志明确显示：
+**真实模型驱动的 Function Calling 闭环已由项目维护者在本地完成端到端验证（2026-11-23）。** 当时运行 `python examples/openai_tool_calling.py` 后，日志明确显示：
 
 ~~~text
 Tool call requested: name=multiply arguments={'left': 23, 'right': 19}
@@ -96,7 +110,7 @@ Tool execution completed: name=multiply result=437 duration_ms=0.56
 Final answer: 23 × 19 = **437**
 ~~~
 
-因此，本次验证不仅确认模型请求和响应链路可用，也确认模型确实请求了本地 multiply 工具、Agent 执行并返回了结果，随后模型基于工具结果生成最终回答。
+因此，本次验证不仅确认模型请求和响应链路可用，也确认模型确实请求了本地 multiply 工具、Agent 执行并返回了结果，随后模型基于工具结果生成最终回答。此后为降低日志泄露风险，工具日志已调整为只输出工具名、耗时和错误类型；上面的原始日志仅作为历史验收证据。
 
 真实联调记录是一次手动端到端冒烟验证，不代表所有网关、模型或网络环境均已兼容，也不替代持续集成测试。
 
@@ -104,6 +118,7 @@ Final answer: 23 × 19 = **437**
 
 - HTTP 请求为同步调用，尚未实现流式输出、自动重试、指数退避、限流处理和 Token 用量统计。
 - Tool Schema 校验仅覆盖常见类型、required 和 additionalProperties，不是完整 JSON Schema 实现。
-- 工具在当前 Python 进程内同步执行，尚无沙箱、权限审批、资源隔离、独立执行超时或持久化恢复。
-- 当前演示日志包含工具参数和结果。生产环境不得默认记录敏感参数或业务结果，应增加脱敏策略、日志级别控制和访问权限。
+- 工具在当前 Python 进程内同步执行，尚无沙箱、权限审批、资源隔离、强制执行超时或持久化恢复。
+- 工具 allowlist 是工具名称级别的基础控制，不等同参数级授权、用户/租户 RBAC 或高风险操作人工审批。
+- 生命周期事件默认不携带用户输入、工具参数或工具结果；事件接收器仍需遵守数据分级、脱敏和访问控制要求。
 - Responses API 客户端会在同一进程缓存并复用工具调用回合的原始 output items；该缓存不具备跨进程持久化能力。
