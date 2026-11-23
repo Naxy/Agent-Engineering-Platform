@@ -25,7 +25,7 @@ class FakeProvider:
         return Message(role="assistant", content="The status is ready.")
 
 
-def test_agent_executes_tool_then_returns_final_answer() -> None:
+def make_registry() -> ToolRegistry:
     registry = ToolRegistry()
     registry.register(
         FunctionTool(
@@ -40,11 +40,17 @@ def test_agent_executes_tool_then_returns_final_answer() -> None:
             handler=lambda key: "ready" if key == "status" else "unknown",
         )
     )
+    return registry
+
+
+def test_agent_executes_tool_then_returns_final_answer(caplog: Any) -> None:
     provider = FakeProvider()
-    agent = Agent(provider=provider, tools=registry)
+    agent = Agent(provider=provider, tools=make_registry())
 
     assert agent.run("Check the status") == "The status is ready."
     assert provider.calls == 2
+    assert "Tool call requested: name=lookup arguments={'key': 'status'}" in caplog.text
+    assert "Tool execution completed: name=lookup result=ready" in caplog.text
 
 
 def test_agent_rejects_empty_input() -> None:
