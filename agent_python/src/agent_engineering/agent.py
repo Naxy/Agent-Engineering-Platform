@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
 from typing import Any
 
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
 from agent_engineering.tools import ToolRegistry
+
+logger = logging.getLogger(__name__)
 
 
 class Agent:
@@ -42,11 +46,30 @@ class Agent:
                 return response.content or ""
 
             for call in response.tool_calls:
+                started_at = time.perf_counter()
+                logger.info(
+                    "Tool call requested: name=%s arguments=%s",
+                    call.name,
+                    call.arguments,
+                )
                 try:
                     result: Any = self.tools.execute(call.name, call.arguments)
                     content = json.dumps(result, ensure_ascii=False, default=str)
+                    duration_ms = (time.perf_counter() - started_at) * 1000
+                    logger.info(
+                        "Tool execution completed: name=%s result=%s duration_ms=%.2f",
+                        call.name,
+                        result,
+                        duration_ms,
+                    )
                 except Exception as exc:
                     content = json.dumps({"error": str(exc)}, ensure_ascii=False)
+                    duration_ms = (time.perf_counter() - started_at) * 1000
+                    logger.exception(
+                        "Tool execution failed: name=%s duration_ms=%.2f",
+                        call.name,
+                        duration_ms,
+                    )
                 messages.append(
                     Message(role="tool", tool_call_id=call.id, name=call.name, content=content)
                 )
