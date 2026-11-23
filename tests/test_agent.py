@@ -13,11 +13,13 @@ from agent_engineering.tools import FunctionTool, ToolRegistry
 class FakeProvider:
     def __init__(self) -> None:
         self.calls = 0
+        self.schemas_seen: list[list[dict[str, Any]]] = []
 
     def complete(
         self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
     ) -> Message:
         self.calls += 1
+        self.schemas_seen.append(list(tools))
         if self.calls == 1:
             assert tools
             return Message(
@@ -42,6 +44,19 @@ def make_registry() -> ToolRegistry:
                 "additionalProperties": False,
             },
             handler=lambda key: "ready" if key == "status" else "unknown",
+        )
+    )
+    registry.register(
+        FunctionTool(
+            name="delete_record",
+            description="Delete a record",
+            parameters={
+                "type": "object",
+                "properties": {"record_id": {"type": "string"}},
+                "required": ["record_id"],
+                "additionalProperties": False,
+            },
+            handler=lambda record_id: f"deleted:{record_id}",
         )
     )
     return registry
@@ -127,6 +142,51 @@ def test_agent_emits_failed_event_when_turn_limit_is_exceeded() -> None:
 
     assert events[-1].event_type == AgentEventType.RUN_FAILED
     assert events[-1].error_type == "RuntimeError"
+
+
+def test_agent_tool_allowlist_filters_schemas_and_enforces_execution() -> None:
+    class UnauthorizedProvider:
+        def __init__(self) -> None:
+            self.schemas_seen: list[dict[str, Any]] = []
+
+        def complete(
+            self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        ) -> Message:
+            self.schemas_seen = list(tools)
+            if messages[-1].role != "tool":
+                return Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(
+                            id="call-delete",
+                            name="delete_record",
+                            arguments={"record_id": "sensitive"},
+                        ),
+                    ),
+                )
+            assert "tool not allowed by run policy" in (messages[-1].content or "")
+            return Message(role="assistant", content="The operation was denied.")
+
+    provider = UnauthorizedProvider()
+    events = []
+    agent = Agent(
+        provider=provider,
+        tools=make_registry(),
+        allowed_tools={"lookup"},
+        event_handler=events.append,
+    )
+
+    assert agent.run("Delete the record") == "The operation was denied."
+    assert [schema["function"]["name"] for schema in provider.schemas_seen] == [
+        "lookup"
+    ]
+    assert events[-2].event_type == AgentEventType.TOOL_EXECUTION_FAILED
+    assert events[-2].error_type == "ToolError"
+
+
+def test_agent_rejects_unknown_tool_in_allowlist() -> None:
+    with pytest.raises(Exception, match="unknown tools in allowlist"):
+        Agent(provider=FakeProvider(), tools=make_registry(), allowed_tools={"missing"})
 
 
 def test_agent_rejects_empty_input() -> None:
