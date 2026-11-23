@@ -5,6 +5,7 @@ __pycache__/
 .mypy_cache/
 .venv/
 venv/
+# Local secrets and environment overrides must never be committed.
 .env
 .env.*
 !.env.example
