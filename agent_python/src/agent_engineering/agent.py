@@ -1,17 +1,21 @@
-"""A small, framework-free Agent loop."""
+"""A small, framework-free Agent loop with observable run lifecycle."""
 
 from __future__ import annotations
 
 import json
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
+from uuid import uuid4
 
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
+from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
 from agent_engineering.tools import ToolRegistry
 
 logger = logging.getLogger(__name__)
+EventHandler = Callable[[AgentEvent], None]
 
 
 class Agent:
@@ -22,6 +26,7 @@ class Agent:
         tools: ToolRegistry,
         system_prompt: str = "You are a helpful assistant. Use tools when needed.",
         max_turns: int = 8,
+        event_handler: EventHandler | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -29,49 +34,146 @@ class Agent:
         self.tools = tools
         self.system_prompt = system_prompt
         self.max_turns = max_turns
+        self.event_handler = event_handler
 
     def run(self, user_input: str) -> str:
+        """Run the Agent and return only its final text, preserving the original API."""
+        return self.run_with_result(user_input).output
+
+    def run_with_result(self, user_input: str) -> AgentRunResult:
+        """Run the Agent and return its output, run ID, and execution counters."""
         if not user_input.strip():
             raise ValueError("user_input must not be empty")
 
+        run_id = str(uuid4())
+        tool_call_count = 0
         messages = [
             Message(role="system", content=self.system_prompt),
             Message(role="user", content=user_input),
         ]
-        for _ in range(self.max_turns):
-            response = self.provider.complete(messages, self.tools.schemas())
-            messages.append(response)
+        self._emit(run_id, AgentEventType.RUN_STARTED)
 
-            if not response.tool_calls:
-                return response.content or ""
-
-            for call in response.tool_calls:
+        try:
+            for turn in range(1, self.max_turns + 1):
                 started_at = time.perf_counter()
-                logger.info(
-                    "Tool call requested: name=%s arguments=%s",
-                    call.name,
-                    call.arguments,
+                self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
+                response = self.provider.complete(messages, self.tools.schemas())
+                model_duration = (time.perf_counter() - started_at) * 1000
+                self._emit(
+                    run_id,
+                    AgentEventType.MODEL_RESPONSE_RECEIVED,
+                    turn=turn,
+                    duration_ms=model_duration,
                 )
-                try:
-                    result: Any = self.tools.execute(call.name, call.arguments)
-                    content = json.dumps(result, ensure_ascii=False, default=str)
-                    duration_ms = (time.perf_counter() - started_at) * 1000
-                    logger.info(
-                        "Tool execution completed: name=%s result=%s duration_ms=%.2f",
-                        call.name,
-                        result,
-                        duration_ms,
-                    )
-                except Exception as exc:
-                    content = json.dumps({"error": str(exc)}, ensure_ascii=False)
-                    duration_ms = (time.perf_counter() - started_at) * 1000
-                    logger.exception(
-                        "Tool execution failed: name=%s duration_ms=%.2f",
-                        call.name,
-                        duration_ms,
-                    )
-                messages.append(
-                    Message(role="tool", tool_call_id=call.id, name=call.name, content=content)
-                )
+                messages.append(response)
 
-        raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
+                if not response.tool_calls:
+                    output = response.content or ""
+                    self._emit(
+                        run_id,
+                        AgentEventType.RUN_COMPLETED,
+                        turn=turn,
+                    )
+                    return AgentRunResult(
+                        run_id=run_id,
+                        output=output,
+                        turns=turn,
+                        tool_calls=tool_call_count,
+                    )
+
+                for call in response.tool_calls:
+                    tool_call_count += 1
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_CALL_REQUESTED,
+                        turn=turn,
+                        tool_name=call.name,
+                    )
+                    tool_started_at = time.perf_counter()
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_EXECUTION_STARTED,
+                        turn=turn,
+                        tool_name=call.name,
+                    )
+                    try:
+                        result: Any = self.tools.execute(call.name, call.arguments)
+                        content = json.dumps(result, ensure_ascii=False, default=str)
+                        duration_ms = (time.perf_counter() - tool_started_at) * 1000
+                        logger.info(
+                            "Tool execution completed: run_id=%s turn=%s name=%s duration_ms=%.2f",
+                            run_id,
+                            turn,
+                            call.name,
+                            duration_ms,
+                        )
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_COMPLETED,
+                            turn=turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                        )
+                    except Exception as exc:
+                        content = json.dumps(
+                            {"error": str(exc)}, ensure_ascii=False
+                        )
+                        duration_ms = (time.perf_counter() - tool_started_at) * 1000
+                        logger.warning(
+                            "Tool execution failed: run_id=%s turn=%s name=%s error_type=%s",
+                            run_id,
+                            turn,
+                            call.name,
+                            type(exc).__name__,
+                        )
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_FAILED,
+                            turn=turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                            error_type=type(exc).__name__,
+                        )
+                    messages.append(
+                        Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                        )
+                    )
+
+            raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
+        except Exception as exc:
+            self._emit(
+                run_id,
+                AgentEventType.RUN_FAILED,
+                error_type=type(exc).__name__,
+            )
+            raise
+
+    def _emit(
+        self,
+        run_id: str,
+        event_type: AgentEventType,
+        *,
+        turn: int | None = None,
+        tool_name: str | None = None,
+        duration_ms: float | None = None,
+        error_type: str | None = None,
+    ) -> None:
+        if self.event_handler is None:
+            return
+        event = AgentEvent.create(
+            run_id=run_id,
+            event_type=event_type,
+            turn=turn,
+            tool_name=tool_name,
+            duration_ms=duration_ms,
+            error_type=error_type,
+        )
+        try:
+            self.event_handler(event)
+        except Exception as exc:
+            # Observability integrations must not change Agent execution semantics.
+            logger.warning("Agent event handler failed: error_type=%s", type(exc).__name__)
