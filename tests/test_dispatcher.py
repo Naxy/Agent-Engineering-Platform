@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import threading
+import time
 from dataclasses import replace
 from typing import Any
 
@@ -10,7 +12,7 @@ from agent_engineering.dispatcher import RunDispatcher
 from agent_engineering.models import Message
 from agent_engineering.queue import QueueTaskStatus, SQLiteRunQueue
 from agent_engineering.tools import ToolRegistry
-from agent_engineering.worker import AgentWorker, InMemoryWorkerLeaseStore, SQLiteWorkerLeaseStore
+from agent_engineering.worker import AgentWorker, SQLiteWorkerLeaseStore
 
 
 class FinalAnswerProvider:
@@ -142,3 +144,63 @@ def test_dispatcher_shutdown_stops_new_claims(tmp_path: Any) -> None:
 
     assert dispatcher.run_once() is None
     assert dispatcher.queue.load("run-shutdown").status == QueueTaskStatus.PENDING
+
+
+
+def test_dispatcher_heartbeats_queue_claim_during_long_agent_run(tmp_path: Any) -> None:
+    started = threading.Event()
+
+    class SlowProvider:
+        def complete(self, messages, tools=()):
+            started.set()
+            time.sleep(0.18)
+            return Message(role="assistant", content="finished")
+
+    database = tmp_path / "long-run.db"
+    checkpoints = SQLiteCheckpointStore(database)
+    agent = Agent(provider=SlowProvider(), tools=ToolRegistry(), checkpoint_store=checkpoints)
+    queue = SQLiteRunQueue(database)
+    worker_a = AgentWorker(
+        agent,
+        SQLiteWorkerLeaseStore(database),
+        owner_id="worker-a",
+        lease_seconds=2,
+        heartbeat_interval=0.2,
+    )
+    dispatcher_a = RunDispatcher(
+        queue=queue,
+        agent=agent,
+        worker=worker_a,
+        owner_id="dispatcher-a",
+        queue_lease_seconds=0.06,
+        retry_delay_seconds=0,
+    )
+    worker_b = AgentWorker(
+        agent,
+        SQLiteWorkerLeaseStore(database),
+        owner_id="worker-b",
+        lease_seconds=2,
+        heartbeat_interval=0.2,
+    )
+    dispatcher_b = RunDispatcher(
+        queue=queue,
+        agent=agent,
+        worker=worker_b,
+        owner_id="dispatcher-b",
+        queue_lease_seconds=0.06,
+        retry_delay_seconds=0,
+    )
+    dispatcher_a.submit("Long operation", run_id="run-long")
+
+    outcomes = []
+    thread = threading.Thread(target=lambda: outcomes.append(dispatcher_a.run_once()))
+    thread.start()
+    assert started.wait(timeout=1)
+    time.sleep(0.09)
+
+    # The original queue claim is still alive despite exceeding its initial TTL.
+    assert dispatcher_b.run_once() is None
+    thread.join(timeout=2)
+
+    assert not thread.is_alive()
+    assert outcomes[0].task.status == QueueTaskStatus.COMPLETED
