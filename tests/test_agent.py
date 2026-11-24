@@ -373,3 +373,45 @@ def test_agent_resume_rejects_missing_or_non_running_checkpoint() -> None:
     )
     with pytest.raises(ValueError, match="only RUNNING"):
         agent.resume("completed-run")
+
+
+
+def test_agent_resume_from_sqlite_after_store_recreation(tmp_path: Any) -> None:
+    from agent_engineering.checkpoint import AgentRunState, SQLiteCheckpointStore
+
+    database = tmp_path / "resume.db"
+    first_process_store = SQLiteCheckpointStore(database)
+    first_process_store.save(
+        AgentRunState(
+            run_id="sqlite-restart",
+            status=RunStatus.RUNNING,
+            messages=(
+                Message(role="system", content="Be helpful"),
+                Message(role="user", content="Continue after restart"),
+            ),
+            current_turn=0,
+            tool_call_count=0,
+        )
+    )
+
+    class RestartedProvider:
+        def complete(
+            self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        ) -> Message:
+            assert messages[-1].content == "Continue after restart"
+            return Message(role="assistant", content="Restored from SQLite.")
+
+    # A distinct Store instance models reopening the database in a new process.
+    second_process_store = SQLiteCheckpointStore(database)
+    agent = Agent(
+        provider=RestartedProvider(),
+        tools=ToolRegistry(),
+        checkpoint_store=second_process_store,
+    )
+
+    result = agent.resume("sqlite-restart")
+
+    assert result.output == "Restored from SQLite."
+    restored = second_process_store.load("sqlite-restart")
+    assert restored is not None
+    assert restored.status == RunStatus.COMPLETED
