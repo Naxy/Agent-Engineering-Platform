@@ -60,7 +60,7 @@ class InMemoryWorkerLeaseStore:
         self, run_id: str, owner_id: str, lease_seconds: float, *, now: float | None = None
     ) -> WorkerLease | None:
         _validate_request(run_id, owner_id, lease_seconds)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock:
             current = self._leases.get(run_id)
             if current is not None and current.expires_at > timestamp:
@@ -74,7 +74,7 @@ class InMemoryWorkerLeaseStore:
         self, lease: WorkerLease, lease_seconds: float, *, now: float | None = None
     ) -> WorkerLease | None:
         _validate_request(lease.run_id, lease.owner_id, lease_seconds)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock:
             current = self._leases.get(lease.run_id)
             if not _owns(current, lease) or current.expires_at <= timestamp:
@@ -127,7 +127,7 @@ class SQLiteWorkerLeaseStore:
         self, run_id: str, owner_id: str, lease_seconds: float, *, now: float | None = None
     ) -> WorkerLease | None:
         _validate_request(run_id, owner_id, lease_seconds)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
@@ -154,7 +154,7 @@ class SQLiteWorkerLeaseStore:
         self, lease: WorkerLease, lease_seconds: float, *, now: float | None = None
     ) -> WorkerLease | None:
         _validate_request(lease.run_id, lease.owner_id, lease_seconds)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         expires_at = timestamp + lease_seconds
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -300,3 +300,10 @@ def _owns(current: WorkerLease | None, requested: WorkerLease) -> bool:
         requested.owner_id,
         requested.fencing_token,
     )
+
+
+def _resolve_timestamp(now: float | None) -> float:
+    timestamp = time.time() if now is None else now
+    if not math.isfinite(timestamp):
+        raise ValueError("now must be finite")
+    return timestamp

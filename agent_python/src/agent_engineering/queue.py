@@ -85,7 +85,7 @@ class InMemoryRunQueue:
         now: float | None = None,
     ) -> QueueTask:
         _validate_submission(run_id, user_input, max_attempts)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock:
             existing = self._tasks.get(run_id)
             if existing is not None:
@@ -103,7 +103,7 @@ class InMemoryRunQueue:
         self, owner_id: str, lease_seconds: float, *, now: float | None = None
     ) -> QueueTask | None:
         _validate_claim(owner_id, lease_seconds)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock:
             candidates = sorted(
                 self._tasks.values(),
@@ -143,7 +143,7 @@ class InMemoryRunQueue:
         self, task: QueueTask, lease_seconds: float, *, now: float | None = None
     ) -> QueueTask | None:
         _validate_claim(task.lease_owner or "", lease_seconds)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock:
             current = self._tasks.get(task.run_id)
             if current is None or current.status != QueueTaskStatus.CLAIMED:
@@ -165,7 +165,7 @@ class InMemoryRunQueue:
             return renewed
 
     def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask:
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock:
             current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
             completed = QueueTask(
@@ -186,7 +186,7 @@ class InMemoryRunQueue:
     ) -> QueueTask:
         if not math.isfinite(delay_seconds) or delay_seconds < 0:
             raise ValueError("delay_seconds must be finite and not negative")
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock:
             current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
             if current.attempts >= current.max_attempts:
@@ -209,7 +209,7 @@ class InMemoryRunQueue:
     def dead_letter(
         self, task: QueueTask, error: str, *, now: float | None = None
     ) -> QueueTask:
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock:
             current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
             updated = _dead(current, error, timestamp)
@@ -273,7 +273,7 @@ class SQLiteRunQueue:
         now: float | None = None,
     ) -> QueueTask:
         _validate_submission(run_id, user_input, max_attempts)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
@@ -306,7 +306,7 @@ class SQLiteRunQueue:
         self, owner_id: str, lease_seconds: float, *, now: float | None = None
     ) -> QueueTask | None:
         _validate_claim(owner_id, lease_seconds)
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute(
@@ -366,7 +366,7 @@ class SQLiteRunQueue:
     ) -> QueueTask | None:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute(
@@ -389,7 +389,7 @@ class SQLiteRunQueue:
             return _from_row(row)
 
     def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask:
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         return self._finish_claim(
             task, QueueTaskStatus.COMPLETED, None, timestamp, None
         )
@@ -400,7 +400,7 @@ class SQLiteRunQueue:
     ) -> QueueTask:
         if not math.isfinite(delay_seconds) or delay_seconds < 0:
             raise ValueError("delay_seconds must be finite and not negative")
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         if task.attempts >= task.max_attempts:
             return self.dead_letter(task, error, now=timestamp)
         with self._lock, self._connect() as connection:
@@ -426,7 +426,7 @@ class SQLiteRunQueue:
     def dead_letter(
         self, task: QueueTask, error: str, *, now: float | None = None
     ) -> QueueTask:
-        timestamp = time.time() if now is None else now
+        timestamp = _resolve_timestamp(now)
         return self._finish_claim(
             task, QueueTaskStatus.DEAD, error, timestamp, error
         )
@@ -551,3 +551,10 @@ def _from_row(row: sqlite3.Row) -> QueueTask:
         lease_token=int(row["lease_token"]),
         last_error=row["last_error"],
     )
+
+
+def _resolve_timestamp(now: float | None) -> float:
+    timestamp = time.time() if now is None else now
+    if not math.isfinite(timestamp):
+        raise ValueError("now must be finite")
+    return timestamp
