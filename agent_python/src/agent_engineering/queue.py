@@ -104,7 +104,10 @@ class InMemoryRunQueue:
         _validate_claim(owner_id, lease_seconds)
         timestamp = time.time() if now is None else now
         with self._lock:
-            candidates = sorted(self._tasks.values(), key=lambda item: (item.created_at, item.run_id))
+            candidates = sorted(
+                self._tasks.values(),
+                key=lambda item: (item.created_at, item.run_id),
+            )
             for current in candidates:
                 reclaimable = (
                     current.status == QueueTaskStatus.PENDING
