@@ -7,7 +7,6 @@ tools must still honor the supplied idempotency key or expose reconciliation.
 from __future__ import annotations
 
 import hashlib
-import json
 import sqlite3
 from dataclasses import dataclass
 from enum import StrEnum
@@ -139,14 +138,19 @@ class SQLiteExecutionLedger:
     def start(self, record: ToolExecutionRecord) -> tuple[ToolExecutionRecord, bool]:
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            connection.execute(
+            cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO tool_executions
                 (idempotency_key, run_id, tool_call_id, tool_name, status)
                 VALUES (?, ?, ?, ?, ?)
                 """,
-                (record.idempotency_key, record.run_id, record.tool_call_id,
-                 record.tool_name, record.status.value),
+                (
+                    record.idempotency_key,
+                    record.run_id,
+                    record.tool_call_id,
+                    record.tool_name,
+                    record.status.value,
+                ),
             )
             row = connection.execute(
                 "SELECT * FROM tool_executions WHERE idempotency_key = ?",
@@ -154,7 +158,7 @@ class SQLiteExecutionLedger:
             ).fetchone()
             existing = _from_row(row)
             _validate_identity(existing, record)
-            return existing, bool(connection.execute("SELECT changes()").fetchone()[0])
+            return existing, cursor.rowcount == 1
 
     def succeed(self, idempotency_key: str, result_content: str) -> ToolExecutionRecord:
         return self._transition(idempotency_key, ToolExecutionStatus.SUCCEEDED, result_content, None)
