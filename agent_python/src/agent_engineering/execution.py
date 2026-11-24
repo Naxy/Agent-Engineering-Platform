@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from threading import RLock
-from typing import Any, Protocol
+from typing import Protocol
 
 
 class ToolExecutionStatus(StrEnum):
@@ -31,7 +31,7 @@ class ToolExecutionContext:
     def create(cls, run_id: str, tool_call_id: str) -> ToolExecutionContext:
         if not run_id or not tool_call_id:
             raise ValueError("run_id and tool_call_id must not be empty")
-        raw = f"{run_id}:{tool_call_id}".encode("utf-8")
+        raw = f"{run_id}:{tool_call_id}".encode()
         key = hashlib.sha256(raw).hexdigest()
         return cls(run_id=run_id, tool_call_id=tool_call_id, idempotency_key=key)
 
@@ -79,7 +79,9 @@ class InMemoryExecutionLedger:
             return record, True
 
     def succeed(self, idempotency_key: str, result_content: str) -> ToolExecutionRecord:
-        return self._transition(idempotency_key, ToolExecutionStatus.SUCCEEDED, result_content, None)
+        return self._transition(
+            idempotency_key, ToolExecutionStatus.SUCCEEDED, result_content, None
+        )
 
     def fail(self, idempotency_key: str, error: str) -> ToolExecutionRecord:
         return self._transition(idempotency_key, ToolExecutionStatus.FAILED, None, error)
@@ -96,7 +98,11 @@ class InMemoryExecutionLedger:
             if current is None:
                 raise LookupError(f"execution record not found: {key}")
             if current.status != ToolExecutionStatus.RUNNING:
-                if current.status == status and current.result_content == result and current.error == error:
+                if (
+                    current.status == status
+                    and current.result_content == result
+                    and current.error == error
+                ):
                     return current
                 raise RuntimeError(f"cannot transition execution from {current.status.value}")
             updated = ToolExecutionRecord(
