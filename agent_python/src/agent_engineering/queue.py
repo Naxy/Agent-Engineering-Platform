@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import threading
 import time
@@ -183,8 +184,8 @@ class InMemoryRunQueue:
         self, task: QueueTask, error: str, delay_seconds: float = 1.0,
         *, now: float | None = None,
     ) -> QueueTask:
-        if delay_seconds < 0:
-            raise ValueError("delay_seconds must not be negative")
+        if not math.isfinite(delay_seconds) or delay_seconds < 0:
+            raise ValueError("delay_seconds must be finite and not negative")
         timestamp = time.time() if now is None else now
         with self._lock:
             current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
@@ -495,8 +496,8 @@ def _validate_submission(run_id: str, user_input: str, max_attempts: int) -> Non
 
 
 def _validate_claim(owner_id: str, lease_seconds: float) -> None:
-    if not owner_id or lease_seconds <= 0:
-        raise ValueError("owner_id and positive lease_seconds are required")
+    if not owner_id or not math.isfinite(lease_seconds) or lease_seconds <= 0:
+        raise ValueError("owner_id and finite positive lease_seconds are required")
 
 
 def _require_claim(
