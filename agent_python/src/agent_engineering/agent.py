@@ -228,6 +228,7 @@ class Agent:
             current_turn=current_turn,
             tool_call_count=tool_call_count,
             output=output,
+            provider_state=self._export_provider_state(),
             version=previous.version if previous else 0,
             created_at=previous.created_at if previous else AgentRunState(
                 run_id=run_id,
@@ -236,6 +237,16 @@ class Agent:
             ).created_at,
         )
         return self.checkpoint_store.save(state)
+
+    def _export_provider_state(self) -> dict[str, Any]:
+        """Capture optional provider-specific continuation state in checkpoints."""
+        exporter = getattr(self.provider, "export_state", None)
+        if exporter is None:
+            return {}
+        state = exporter()
+        if not isinstance(state, dict):
+            raise TypeError("provider export_state() must return a dictionary")
+        return state
 
     def _emit(
         self,
