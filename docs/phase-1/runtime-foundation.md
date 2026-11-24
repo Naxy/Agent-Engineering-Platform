@@ -58,7 +58,7 @@ Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应�
 
 新增 `agent_engineering.execution`：
 
-- `ToolExecutionContext`：以 `SHA-256(run_id + ":" + tool_call_id)` 生成稳定幂等键；不同工具调用不会因参数相同而共享 key。
+- `ToolExecutionContext`：以规范化 JSON 编码的 `[run_id, tool_call_id]` 生成 SHA-256 稳定幂等键；不同工具调用不会因参数相同而共享 key。
 - `ToolExecutionRecord` / `ExecutionLedger`：记录工具名、run/tool-call 身份、状态和序列化结果。
 - `InMemoryExecutionLedger`：测试/单进程实现。
 - `SQLiteExecutionLedger`：持久化实现，支持跨 Agent 实例重建后复用已成功结果。
@@ -88,6 +88,40 @@ agent = Agent(
 
 只有通过 `context_handler` 接收幂等键的工具，才能把 key 传递给下游 API/数据库以实现外部幂等。旧 handler 仍受 Ledger 本地去重保护，但若发生外部副作用后进程崩溃，不能据此推断外部系统不会重复执行。
 
+### Worker Lease 与协作式恢复
+
+新增 `agent_engineering.worker`：
+
+- `WorkerLease`：包含 run_id、owner_id、expires_at 和单调递增的 fencing_token。
+- `WorkerLeaseStore`：定义 acquire / renew / release / load。
+- `InMemoryWorkerLeaseStore`：线程安全的单进程实现。
+- `SQLiteWorkerLeaseStore`：使用 `BEGIN IMMEDIATE` 原子获取/续租/释放；多个进程可共享同一个 SQLite 数据库文件。
+- `AgentWorker.resume(run_id)`：获取 Run Lease 后调用 Agent Resume，并在后台 heartbeat；正常结束或异常退出时释放租约。
+- `Agent.resume(..., run_guard=...)`：在模型请求、工具执行和每次 checkpoint 写入前检查 guard。租约丢失时抛出 `WorkerLeaseLost` / `RunGuardRejected`，不把 Run 错误标记为 FAILED。
+
+示例：
+
+~~~python
+from agent_engineering.worker import AgentWorker, SQLiteWorkerLeaseStore
+
+worker = AgentWorker(
+    agent,
+    SQLiteWorkerLeaseStore("agent-state.db"),
+    owner_id="worker-node-01",
+    lease_seconds=30,
+)
+result = worker.resume("run-001")
+~~~
+
+租约与限制：
+
+- 同一 run 在租约有效期内只能被一个 owner 获取；租约过期后允许其他 owner 接管，并递增 fencing_token。旧 owner 的 renew/release 会被拒绝。
+- Heartbeat 默认每个 lease TTL 的三分之一执行一次；Agent 在关键边界执行协作式 guard 检查。
+- 这是基于 SQLite 的本地/共享文件锁协调方案，不是多主机分布式协调服务。不要把 SQLite 数据库放在不保证文件锁语义的网络文件系统上。
+- fencing_token 已在 Lease API 暴露，但 Checkpoint Store 和外部业务系统尚未强制校验 token；它目前用于识别新旧 owner，不构成完整的端到端 fencing。
+- 同步 Provider 请求或工具 handler 正在执行时无法被强制中断。租约若在调用中丢失，Agent 会在下一个 guard 边界停止；调用本身可能已经产生费用或外部副作用。工具仍必须使用幂等键并提供对账能力。
+- Worker Lease 不能替代 Checkpoint 乐观版本校验和 Tool Execution Ledger；三者分别处理 run ownership、状态写入冲突和工具执行去重。
+
 ### 可观测性与故障隔离
 
 - 事件不默认携带用户输入、工具参数或工具结果。
@@ -100,7 +134,7 @@ agent = Agent(
 
 这仍不是生产级任务执行平台：
 
-- `Agent.resume(run_id)` 已提供基础恢复入口，但仍是单进程同步执行模型；尚未实现多 Worker 租约、运行所有权或分布式并发恢复。
+- `Agent.resume(run_id)` 提供基础恢复入口；`AgentWorker` 和 SQLite Worker Lease 提供共享数据库范围内的协作式单 owner 恢复。
 - Checkpoint 同时保存规范化 messages 与可选 provider_state。OpenAI Responses Provider 的 state schema 当前为版本 1；其他 Provider 如需恢复私有 continuation state，必须实现兼容的 export/import。
 - Tool Execution Ledger 会在执行前持久化 RUNNING，在得到结果后持久化 SUCCEEDED，再写入 Agent message/checkpoint。恢复时若 Ledger 已有 SUCCEEDED 记录，会复用结果而不再次执行工具。
 - 如果进程在工具执行期间崩溃，Ledger 留下 RUNNING；恢复会抛出 `ToolOutcomeUnknown` 并保持 Agent Run 为 RUNNING，不会盲目重放。操作者必须先向外部系统核对结果，再调用 Ledger 的状态转换能力完成对账。
@@ -111,7 +145,7 @@ agent = Agent(
 - allowlist 是工具名称级别的基础控制，不等于参数级授权、用户/租户 RBAC 或高风险操作人工审批。
 - 默认 InMemoryExecutionLedger 只在当前进程内有效。跨进程恢复必须显式注入 SQLiteExecutionLedger，并在运行和恢复时使用同一数据库文件。
 - SQLite Ledger 与 Checkpoint Store 可使用同一 SQLite 文件，但目前分别提交事务；外部副作用不可能纳入 SQLite 事务。
-- 尚无 Worker lease、租约过期、分布式并发所有权或自动对账；多个 Worker 同时恢复同一 run 仍不安全。
+- Worker Lease 目前依赖 SQLite 共享文件，不是多主机分布式协调；fencing_token 尚未由 Checkpoint Store 或外部资源强制验证。
 - Provider 请求仍为同步 HTTP 调用，重试、熔断、流式响应和 Token 统计尚未实现。
 
 ## 验收标准
@@ -123,6 +157,7 @@ agent = Agent(
 5. pytest 与 Ruff 检查通过。
 6. `Agent.resume(run_id)` 能恢复 RUNNING checkpoint，恢复 Provider state，并跳过已经持久化的工具结果。
 7. 故障注入测试覆盖模型响应后中断、部分工具结果已落盘，以及已完成/不存在运行的拒绝策略。
+8. Lease 测试覆盖互斥获取、续租、过期接管、fencing token 递增、SQLite 重建和 Agent heartbeat/guard。
 
 
 ## Provider continuation state
