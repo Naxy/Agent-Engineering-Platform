@@ -98,3 +98,8 @@ agent-engineering-platform/
 ## 安全说明
 
 不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。Agent Runtime 生命周期事件默认只包含 run_id、事件类型、轮次、工具名、耗时和错误类型，不包含原始工具参数、工具结果或用户输入。事件接收器应避免记录敏感上下文。工具 allowlist 是工具名称级别的基础防线，不能替代参数级授权、人工审批或执行沙箱。当前工具仍在同一 Python 进程内同步执行，尚不具备强制超时和沙箱隔离能力。
+
+
+### Runtime reliability
+
+The Agent runtime includes resumable checkpoints and a tool execution ledger. Configure `SQLiteExecutionLedger` with the same database path as `SQLiteCheckpointStore` for cross-process recovery; tools that perform external side effects should consume the supplied idempotency key through `FunctionTool.context_handler`.
