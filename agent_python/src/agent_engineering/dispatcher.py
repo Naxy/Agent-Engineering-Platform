@@ -108,7 +108,21 @@ class RunDispatcher:
             state = self.agent.checkpoint_store.load(task.run_id)
             if state is None:
                 self.agent.initialize_run(task.user_input, run_id=task.run_id)
-            elif state.status == RunStatus.COMPLETED:
+            else:
+                original_input = next(
+                    (
+                        message.content
+                        for message in state.messages
+                        if message.role == "user"
+                    ),
+                    None,
+                )
+                if original_input != task.user_input:
+                    dead = self.queue.dead_letter(
+                        task, "queue payload does not match the existing Agent checkpoint"
+                    )
+                    return DispatchResult(dead, error=dead.last_error)
+            if state is not None and state.status == RunStatus.COMPLETED:
                 result = AgentRunResult(
                     run_id=task.run_id,
                     output=state.output or "",
@@ -118,12 +132,12 @@ class RunDispatcher:
                 ensure_claim()
                 completed = self.queue.complete(task)
                 return DispatchResult(completed, result)
-            elif state.status == RunStatus.FAILED:
+            elif state is not None and state.status == RunStatus.FAILED:
                 dead = self.queue.dead_letter(
                     task, "Agent checkpoint is FAILED; manual review is required"
                 )
                 return DispatchResult(dead, error=dead.last_error)
-            elif state.status != RunStatus.RUNNING:
+            elif state is not None and state.status != RunStatus.RUNNING:
                 dead = self.queue.dead_letter(
                     task, f"unsupported checkpoint status: {state.status.value}"
                 )
