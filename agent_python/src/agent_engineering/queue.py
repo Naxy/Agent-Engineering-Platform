@@ -52,6 +52,10 @@ class RunQueue(Protocol):
         self, owner_id: str, lease_seconds: float, *, now: float | None = None
     ) -> QueueTask | None: ...
 
+    def renew(
+        self, task: QueueTask, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None: ...
+
     def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask: ...
 
     def retry(
@@ -128,6 +132,31 @@ class InMemoryRunQueue:
                 self._tasks[current.run_id] = claimed
                 return claimed
             return None
+
+    def renew(
+        self, task: QueueTask, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None:
+        _validate_claim(task.lease_owner or "", lease_seconds)
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            current = self._tasks.get(task.run_id)
+            if current is None or current.status != QueueTaskStatus.CLAIMED:
+                return None
+            if (
+                current.lease_owner != task.lease_owner
+                or current.lease_token != task.lease_token
+                or (current.lease_expires_at or 0) <= timestamp
+            ):
+                return None
+            renewed = QueueTask(
+                **{
+                    **_as_dict(current),
+                    "lease_expires_at": timestamp + lease_seconds,
+                    "updated_at": timestamp,
+                }
+            )
+            self._tasks[task.run_id] = renewed
+            return renewed
 
     def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask:
         timestamp = time.time() if now is None else now
@@ -325,6 +354,33 @@ class SQLiteRunQueue:
                 "SELECT * FROM agent_run_queue WHERE run_id = ?", (row["run_id"],)
             ).fetchone()
             return _from_row(claimed)
+
+    def renew(
+        self, task: QueueTask, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None:
+        if lease_seconds <= 0:
+            raise ValueError("lease_seconds must be positive")
+        timestamp = time.time() if now is None else now
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                """
+                UPDATE agent_run_queue SET lease_expires_at = ?, updated_at = ?
+                WHERE run_id = ? AND status = ? AND lease_owner = ?
+                    AND lease_token = ? AND lease_expires_at > ?
+                """,
+                (
+                    timestamp + lease_seconds, timestamp, task.run_id,
+                    QueueTaskStatus.CLAIMED.value, task.lease_owner,
+                    task.lease_token, timestamp,
+                ),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (task.run_id,)
+            ).fetchone()
+            return _from_row(row)
 
     def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask:
         timestamp = time.time() if now is None else now
