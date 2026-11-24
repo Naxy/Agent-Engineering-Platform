@@ -553,7 +553,6 @@ def _from_row(row: sqlite3.Row) -> QueueTask:
     )
 
 
-
 def _resolve_timestamp(now: float | None) -> float:
     timestamp = time.time() if now is None else now
     if not math.isfinite(timestamp):
