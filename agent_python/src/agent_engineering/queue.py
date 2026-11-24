@@ -166,7 +166,7 @@ class InMemoryRunQueue:
     def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask:
         timestamp = time.time() if now is None else now
         with self._lock:
-            current = _require_claim(self._tasks.get(task.run_id), task)
+            current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
             completed = QueueTask(
                 **{
                     **_as_dict(current),
@@ -187,7 +187,7 @@ class InMemoryRunQueue:
             raise ValueError("delay_seconds must not be negative")
         timestamp = time.time() if now is None else now
         with self._lock:
-            current = _require_claim(self._tasks.get(task.run_id), task)
+            current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
             if current.attempts >= current.max_attempts:
                 updated = _dead(current, error, timestamp)
             else:
@@ -210,7 +210,7 @@ class InMemoryRunQueue:
     ) -> QueueTask:
         timestamp = time.time() if now is None else now
         with self._lock:
-            current = _require_claim(self._tasks.get(task.run_id), task)
+            current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
             updated = _dead(current, error, timestamp)
             self._tasks[task.run_id] = updated
             return updated
@@ -404,7 +404,7 @@ class SQLiteRunQueue:
             return self.dead_letter(task, error, now=timestamp)
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            self._assert_claim(connection, task)
+            self._assert_claim(connection, task, timestamp)
             connection.execute(
                 """
                 UPDATE agent_run_queue
@@ -436,7 +436,7 @@ class SQLiteRunQueue:
     ) -> QueueTask:
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            self._assert_claim(connection, task)
+            self._assert_claim(connection, task, timestamp)
             connection.execute(
                 """
                 UPDATE agent_run_queue
@@ -452,7 +452,9 @@ class SQLiteRunQueue:
                 ).fetchone()
             )
 
-    def _assert_claim(self, connection: sqlite3.Connection, task: QueueTask) -> None:
+    def _assert_claim(
+        self, connection: sqlite3.Connection, task: QueueTask, now: float
+    ) -> None:
         row = connection.execute(
             "SELECT * FROM agent_run_queue WHERE run_id = ?", (task.run_id,)
         ).fetchone()
@@ -460,6 +462,7 @@ class SQLiteRunQueue:
             row["status"] != QueueTaskStatus.CLAIMED.value
             or row["lease_owner"] != task.lease_owner
             or int(row["lease_token"]) != task.lease_token
+            or float(row["lease_expires_at"] or 0) <= now
         ):
             raise QueueLeaseLost(f"queue claim lost for run: {task.run_id}")
 
@@ -496,11 +499,14 @@ def _validate_claim(owner_id: str, lease_seconds: float) -> None:
         raise ValueError("owner_id and positive lease_seconds are required")
 
 
-def _require_claim(current: QueueTask | None, requested: QueueTask) -> QueueTask:
+def _require_claim(
+    current: QueueTask | None, requested: QueueTask, now: float
+) -> QueueTask:
     if current is None or (
         current.status != QueueTaskStatus.CLAIMED
         or current.lease_owner != requested.lease_owner
         or current.lease_token != requested.lease_token
+        or (current.lease_expires_at or 0) <= now
     ):
         raise QueueLeaseLost(f"queue claim lost for run: {requested.run_id}")
     return current
