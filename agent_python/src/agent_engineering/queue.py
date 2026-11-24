@@ -116,7 +116,9 @@ class InMemoryRunQueue:
                 if not reclaimable:
                     continue
                 if current.attempts >= current.max_attempts:
-                    self._tasks[current.run_id] = _dead(current, "maximum claim attempts exceeded", timestamp)
+                    self._tasks[current.run_id] = _dead(
+                        current, "maximum claim attempts exceeded", timestamp
+                    )
                     continue
                 claimed = QueueTask(
                     **{
