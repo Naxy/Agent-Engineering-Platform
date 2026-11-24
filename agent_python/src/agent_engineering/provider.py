@@ -50,6 +50,27 @@ class OpenAIResponsesClient:
         if timeout <= 0:
             raise ValueError("timeout must be positive")
 
+    def export_state(self) -> dict[str, Any]:
+        """Return JSON-serializable continuation data needed after a process restart."""
+        return {
+            "version": 1,
+            "response_items_by_call_id": self._response_items_by_call_id,
+        }
+
+    def import_state(self, state: dict[str, Any]) -> None:
+        """Restore continuation data exported by this provider implementation."""
+        if state.get("version") != 1:
+            raise ProviderError("unsupported OpenAI Responses provider state version")
+        items = state.get("response_items_by_call_id")
+        if not isinstance(items, dict) or any(
+            not isinstance(key, str) or not isinstance(value, list)
+            for key, value in items.items()
+        ):
+            raise ProviderError("invalid OpenAI Responses provider state")
+        # Round-trip through JSON to detach caller-owned mutable structures and
+        # ensure the checkpoint contains only serializable API output items.
+        self._response_items_by_call_id = json.loads(json.dumps(items, ensure_ascii=False))
+
     def complete(
         self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
     ) -> Message:
