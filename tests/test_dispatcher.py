@@ -7,12 +7,24 @@ from dataclasses import replace
 from typing import Any
 
 from agent_engineering.agent import Agent
-from agent_engineering.checkpoint import RunStatus, SQLiteCheckpointStore
+from agent_engineering.checkpoint import (
+    InMemoryCheckpointStore,
+    RunStatus,
+    SQLiteCheckpointStore,
+)
 from agent_engineering.dispatcher import RunDispatcher
 from agent_engineering.models import Message
-from agent_engineering.queue import QueueTaskStatus, SQLiteRunQueue
+from agent_engineering.queue import (
+    InMemoryRunQueue,
+    QueueTaskStatus,
+    SQLiteRunQueue,
+)
 from agent_engineering.tools import ToolRegistry
-from agent_engineering.worker import AgentWorker, SQLiteWorkerLeaseStore
+from agent_engineering.worker import (
+    AgentWorker,
+    InMemoryWorkerLeaseStore,
+    SQLiteWorkerLeaseStore,
+)
 
 
 class FinalAnswerProvider:
@@ -220,3 +232,56 @@ def test_dispatcher_dead_letters_payload_conflicting_with_checkpoint(
     assert outcome.task.status == QueueTaskStatus.DEAD
     assert "does not match" in (outcome.error or "")
     assert provider.calls == 0
+
+
+
+def test_dispatcher_stops_when_queue_claim_heartbeat_is_lost() -> None:
+    started = threading.Event()
+
+    class LosingQueue(InMemoryRunQueue):
+        def renew(self, task, lease_seconds, *, now=None):
+            return None
+
+    class SlowProvider:
+        def complete(self, messages, tools=()):
+            started.set()
+            time.sleep(0.12)
+            return Message(role="assistant", content="provider finished")
+
+    checkpoints = InMemoryCheckpointStore()
+    agent = Agent(
+        provider=SlowProvider(),
+        tools=ToolRegistry(),
+        checkpoint_store=checkpoints,
+    )
+    queue = LosingQueue()
+    worker = AgentWorker(
+        agent,
+        InMemoryWorkerLeaseStore(),
+        owner_id="worker-guard",
+        lease_seconds=2,
+        heartbeat_interval=0.2,
+    )
+    dispatcher = RunDispatcher(
+        queue=queue,
+        agent=agent,
+        worker=worker,
+        owner_id="dispatcher-guard",
+        queue_lease_seconds=0.03,
+        retry_delay_seconds=0,
+    )
+    dispatcher.submit("Guard the queue claim", run_id="run-queue-guard")
+
+    outcomes = []
+    thread = threading.Thread(target=lambda: outcomes.append(dispatcher.run_once()))
+    thread.start()
+    assert started.wait(timeout=1)
+    thread.join(timeout=2)
+
+    assert not thread.is_alive()
+    assert outcomes[0] is not None
+    assert "queue claim" in (outcomes[0].error or "")
+    assert outcomes[0].task.status == QueueTaskStatus.CLAIMED
+    saved = checkpoints.load("run-queue-guard")
+    assert saved is not None
+    assert saved.status == RunStatus.RUNNING
