@@ -122,6 +122,65 @@ result = worker.resume("run-001")
 - 同步 Provider 请求或工具 handler 正在执行时无法被强制中断。租约若在调用中丢失，Agent 会在下一个 guard 边界停止；调用本身可能已经产生费用或外部副作用。工具仍必须使用幂等键并提供对账能力。
 - Worker Lease 不能替代 Checkpoint 乐观版本校验和 Tool Execution Ledger；三者分别处理 run ownership、状态写入冲突和工具执行去重。
 
+### Run Submission、Persistent Queue 与 Dispatcher
+
+新增 `agent_engineering.queue` 和 `agent_engineering.dispatcher`：
+
+- `RunQueue`：定义 submit / claim / renew / complete / retry / dead_letter / load / list_dead_letters。
+- `SQLiteRunQueue`：持久化用户输入、任务状态、attempts、可用时间、claim owner、租约到期时间和 fencing token；使用 `BEGIN IMMEDIATE` 原子领取任务。
+- `InMemoryRunQueue`：测试和单进程实验实现。
+- `Agent.initialize_run(user_input, run_id=...)`：为队列任务创建初始 RUNNING checkpoint；如果同一 run_id 已有 RUNNING checkpoint，则保持幂等。
+- `RunDispatcher.submit(...)`：提交任务并返回稳定 run_id。
+- `RunDispatcher.run_once()`：领取一条任务，初始化或恢复 checkpoint，调用 AgentWorker，成功后完成队列任务。
+- `RunDispatcher.run_forever()` / `shutdown()`：轮询处理任务；shutdown 停止领取新任务，不强制中断当前同步执行。
+- Queue claim 自身有 heartbeat；长时间 Agent 执行不会因为初始 queue visibility lease 到期而被其他 Dispatcher 重复领取。
+- Queue claim 与 Worker Run Lease 分开：前者保护队列任务领取，后者保护同一个 Agent Run 的执行所有权；两者各自 heartbeat。
+
+示例：
+
+~~~python
+from agent_engineering.dispatcher import RunDispatcher
+from agent_engineering.queue import SQLiteRunQueue
+from agent_engineering.worker import AgentWorker, SQLiteWorkerLeaseStore
+
+database = "agent-state.db"
+queue = SQLiteRunQueue(database)
+worker = AgentWorker(agent, SQLiteWorkerLeaseStore(database), owner_id="worker-01")
+dispatcher = RunDispatcher(
+    queue=queue,
+    agent=agent,
+    worker=worker,
+    owner_id="dispatcher-01",
+)
+task = dispatcher.submit("Summarize the latest order batch")
+outcome = dispatcher.run_once()
+~~~
+
+任务状态：
+
+| 状态 | 含义 |
+| --- | --- |
+| `pending` | 等待执行，或等待延迟重试 |
+| `claimed` | 已由 Dispatcher 领取，租约有效 |
+| `completed` | Agent 完成且队列状态已提交 |
+| `dead` | 超过领取次数，或遇到不可安全自动重试的错误；进入 Dead Letter Queue |
+
+恢复与重试策略：
+
+- Dispatcher 在领取任务后先检查 Agent Checkpoint。无 checkpoint 时初始化；RUNNING 时恢复；COMPLETED 时直接修复队列状态；FAILED 时进入 DLQ。
+- Dispatcher/Worker 的暂时租约冲突或租约丢失属于可安全重新排队的情况，按 retry delay 重试，并受 max_attempts 限制。
+- Provider、工具业务异常、ToolOutcomeUnknown 和 ToolExecutionPreviouslyFailed 不自动盲目重试，进入 DLQ 等待人工核对。Agent Checkpoint 可能已经是 FAILED，不能简单清空队列状态后重放。
+- 进程崩溃时，队列 claim 租约到期后任务可再次领取；若 Agent Checkpoint 仍为 RUNNING，则由 AgentWorker 恢复。若 checkpoint 已 COMPLETED，则 Dispatcher 将队列修复为 completed。
+- `list_dead_letters()` 提供 DLQ 查询入口；V1 不提供自动 redrive。人工处理前必须核对 Agent Checkpoint 与 Tool Execution Ledger，不能把外部副作用未知的任务直接重放。
+- Queue claim heartbeat 与 Worker Lease heartbeat 分别续租；Agent 执行期间通过 cooperative run guard 检查两种所有权。同步模型/工具调用无法被强制中断。
+
+安全和部署边界：
+
+- Queue 会持久化原始 user_input。生产使用前应评估数据分类、加密、访问控制、保留期限和清理策略；不要把敏感业务数据直接写入未加密 SQLite 文件。
+- SQLite Queue、Checkpoint、Execution Ledger 和 Worker Lease 建议使用同一个受支持的本地 SQLite 文件，以便在单机多进程范围内共享状态。
+- SQLite 不提供多主机高可用协调；网络文件系统锁语义未经验证时不得用于多机 Worker 集群。
+- V1 是同步单任务 Dispatcher；尚无异步并发执行、优先级、公平调度、队列分区、速率限制、自动 DLQ redrive、管理 API 或集群级监控。
+
 ### 可观测性与故障隔离
 
 - 事件不默认携带用户输入、工具参数或工具结果。
@@ -141,7 +200,7 @@ result = worker.resume("run-001")
 - 工具明确失败会记录 FAILED；恢复不会自动重试，避免把不确定的外部副作用当成安全重试。
 - 不承诺 exactly-once。Ledger 只能保证本地执行记录与 Agent 恢复行为；外部系统副作用必须由工具通过传入的稳定 idempotency key 实现幂等，或提供可查询/对账接口。
 - SQLite 适合本地持久化，不是分布式锁、集群协调或高可用存储。
-- 没有并发调度、队列、取消信号、强制工具超时或执行沙箱。
+- Queue/Dispatcher V1 仍为同步单任务轮询；没有优先级、公平调度、异步并发、取消信号、强制工具超时或执行沙箱。
 - allowlist 是工具名称级别的基础控制，不等于参数级授权、用户/租户 RBAC 或高风险操作人工审批。
 - 默认 InMemoryExecutionLedger 只在当前进程内有效。跨进程恢复必须显式注入 SQLiteExecutionLedger，并在运行和恢复时使用同一数据库文件。
 - SQLite Ledger 与 Checkpoint Store 可使用同一 SQLite 文件，但目前分别提交事务；外部副作用不可能纳入 SQLite 事务。
@@ -158,6 +217,8 @@ result = worker.resume("run-001")
 6. `Agent.resume(run_id)` 能恢复 RUNNING checkpoint，恢复 Provider state，并跳过已经持久化的工具结果。
 7. 故障注入测试覆盖模型响应后中断、部分工具结果已落盘，以及已完成/不存在运行的拒绝策略。
 8. Lease 测试覆盖互斥获取、续租、过期接管、fencing token 递增、SQLite 重建和 Agent heartbeat/guard。
+9. Queue 测试覆盖幂等提交、并发单一领取者、visibility lease heartbeat、过期接管、重试预算和 DLQ。
+10. Dispatcher 测试覆盖提交执行、从已完成 Checkpoint 修复队列状态、Worker 租约冲突重试、错误进入 DLQ、长任务 Queue heartbeat 和 graceful shutdown。
 
 
 ## Provider continuation state
