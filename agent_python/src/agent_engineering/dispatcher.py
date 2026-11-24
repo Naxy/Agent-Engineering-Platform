@@ -165,7 +165,9 @@ class RunDispatcher:
                 return DispatchResult(dead, error=dead.last_error)
             except QueueLeaseLost:
                 current = self.queue.load(task.run_id)
-                return DispatchResult(current or task, error="queue claim expired before dead-lettering")
+                return DispatchResult(
+                    current or task, error="queue claim expired before dead-lettering"
+                )
         except Exception as exc:
             # Do not automatically retry arbitrary Agent/provider/tool errors:
             # Agent may have persisted FAILED, or an external side effect may be uncertain.
