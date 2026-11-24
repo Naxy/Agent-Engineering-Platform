@@ -25,7 +25,7 @@
 
 新增 `agent_engineering.checkpoint`：
 
-- `AgentRunState`：不可变快照，包含 run_id、status、规范化 messages、current_turn、tool_call_count、output、version 和时间戳。
+- `AgentRunState`：不可变快照，包含 run_id、status、规范化 messages、current_turn、tool_call_count、output、provider_state、version 和时间戳。
 - `CheckpointStore`：定义 `save` / `load` 的存储 Protocol。
 - `InMemoryCheckpointStore`：线程安全的内存实现，适合测试和单进程实验。
 - `SQLiteCheckpointStore`：基于 Python 标准库 sqlite3 的本地持久化实现，不增加第三方依赖。
@@ -52,7 +52,7 @@ restored = store.load(saved.run_id)
 assert restored == saved
 ~~~
 
-Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应、每个工具结果、运行完成和运行失败都会保存快照。当前尚未提供公开 resume API；自动 checkpoint 是持久化基础，不是完整恢复功能。
+Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应、每个工具结果、运行完成和运行失败都会保存快照。`Agent.resume(run_id)` 可加载 RUNNING 状态，恢复 Provider continuation state，补齐尚未持久化的工具结果，并继续 Agent Loop。仅允许恢复 RUNNING 状态；不存在的 run_id 或已完成/失败的运行会被拒绝。
 
 ### 可观测性与故障隔离
 
@@ -66,9 +66,9 @@ Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应�
 
 这仍不是生产级任务执行平台：
 
-- Agent Loop 已支持自动保存 checkpoint，但暂不支持 resume 或崩溃恢复。
-- 当前状态只包含 provider-neutral messages。Responses API 的原始 output items 仍缓存在 Provider 实例内；跨进程恢复前必须设计 provider state export/import。
-- 不承诺 exactly-once。副作用工具在执行成功、结果 checkpoint 持久化之前发生进程崩溃，恢复后可能重复执行。
+- `Agent.resume(run_id)` 已提供基础恢复入口，但仍是单进程同步执行模型；尚未实现多 Worker 租约、运行所有权或分布式并发恢复。
+- Checkpoint 同时保存规范化 messages 与可选 provider_state。OpenAI Responses Provider 的 state schema 当前为版本 1；其他 Provider 如需恢复私有 continuation state，必须实现兼容的 export/import。
+- 不承诺 exactly-once。副作用工具在执行成功、结果 checkpoint 持久化之前发生进程崩溃，恢复后可能重复执行；resume 会跳过已有 tool message 的调用，但无法判断未落盘的外部副作用是否已发生。
 - 初期恢复语义应按 at-least-once 设计；副作用工具需幂等或使用 idempotency key。
 - SQLite 适合本地持久化，不是分布式锁、集群协调或高可用存储。
 - 没有并发调度、队列、取消信号、强制工具超时或执行沙箱。
@@ -82,7 +82,8 @@ Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应�
 3. 乐观版本校验能拒绝 stale writes。
 4. 自动化测试覆盖消息与 ToolCall 状态的持久化、版本递增和冲突。
 5. pytest 与 Ruff 检查通过。
-6. 在 Agent Loop 集成和恢复语义验收完成前，不宣称具备自动崩溃恢复能力。
+6. `Agent.resume(run_id)` 能恢复 RUNNING checkpoint，恢复 Provider state，并跳过已经持久化的工具结果。
+7. 故障注入测试覆盖模型响应后中断、部分工具结果已落盘，以及已完成/不存在运行的拒绝策略。
 
 
 ## Provider continuation state
