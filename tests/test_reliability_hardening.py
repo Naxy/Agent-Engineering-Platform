@@ -238,3 +238,57 @@ def test_queue_rejects_non_finite_renewal_lease(
 
     with pytest.raises(ValueError, match="finite"):
         queue.renew(claim, invalid, now=2)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_queue_rejects_non_finite_timestamps_before_mutation(
+    invalid: float, store_kind: str, tmp_path: Path
+) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / "invalid-now-queue.db")
+    )
+    with pytest.raises(ValueError, match="now must be finite"):
+        queue.submit("invalid-now", "hello", now=invalid)
+
+    queue.submit("invalid-now", "hello", now=1)
+    with pytest.raises(ValueError, match="now must be finite"):
+        queue.claim("worker", 5, now=invalid)
+    claim = queue.claim("worker", 5, now=1)
+    assert claim is not None
+
+    with pytest.raises(ValueError, match="now must be finite"):
+        queue.renew(claim, 5, now=invalid)
+    with pytest.raises(ValueError, match="now must be finite"):
+        queue.complete(claim, now=invalid)
+    with pytest.raises(ValueError, match="now must be finite"):
+        queue.retry(claim, "invalid clock", now=invalid)
+    with pytest.raises(ValueError, match="now must be finite"):
+        queue.dead_letter(claim, "invalid clock", now=invalid)
+
+    current = queue.load("invalid-now")
+    assert current is not None
+    assert current.status.value == "claimed"
+    assert current.lease_token == claim.lease_token
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_worker_lease_store_rejects_non_finite_timestamps(
+    invalid: float, store_kind: str, tmp_path: Path
+) -> None:
+    store = (
+        InMemoryWorkerLeaseStore()
+        if store_kind == "memory"
+        else SQLiteWorkerLeaseStore(tmp_path / "invalid-now-worker.db")
+    )
+    with pytest.raises(ValueError, match="now must be finite"):
+        store.acquire("invalid-now", "worker", 5, now=invalid)
+
+    lease = store.acquire("invalid-now", "worker", 5, now=1)
+    assert lease is not None
+    with pytest.raises(ValueError, match="now must be finite"):
+        store.renew(lease, 5, now=invalid)
+    assert store.load("invalid-now") == lease
