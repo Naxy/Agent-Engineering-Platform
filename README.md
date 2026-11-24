@@ -39,9 +39,13 @@
 - Checkpoint：不可变 AgentRunState、CheckpointStore Protocol、InMemoryCheckpointStore 和 SQLiteCheckpointStore；Agent 可在模型响应、工具结果、完成/失败边界自动保存状态。
 - Checkpoint 写入使用乐观版本校验，检测并拒绝 stale writes。
 - 事件默认不携带原始工具参数或结果，降低可观测性数据泄露风险。
-- Fake Provider 与 Checkpoint 自动化测试，无需 API Key 即可验证核心流程。
+- Fake Provider 与完整自动化测试，无需 API Key 即可验证核心流程。
+- Agent Resume：恢复 RUNNING checkpoint 和 Provider continuation state。
+- Tool Execution Ledger：持久化工具执行状态与稳定幂等键，避免对已成功工具调用进行本地重复执行。
+- Worker Lease：提供 SQLite 单机多进程范围的运行租约和 heartbeat。
+- Persistent Run Queue / Dispatcher：持久化任务提交、原子领取、租约续期、恢复、有限重试和 Dead Letter Queue。
 
-> 当前已实现 Agent Resume、Tool Execution Ledger、Worker Lease，以及基于 SQLite 的持久化 Run Queue 与 Dispatcher。SQLite 方案适用于本地/受支持的共享文件系统实验，不等同于多主机生产级协调服务。
+> 当前实现是可运行的 Agent Foundation 与单机 Runtime 原型，不是生产级分布式调度平台。SQLite 不提供多主机协调能力。
 
 ## 快速开始
 
@@ -74,10 +78,14 @@ agent-engineering-platform/
 ├── agent_python/src/agent_engineering/
 │   ├── agent.py
 │   ├── checkpoint.py
+│   ├── dispatcher.py
+│   ├── execution.py
 │   ├── models.py
 │   ├── provider.py
+│   ├── queue.py
 │   ├── runtime.py
-│   └── tools.py
+│   ├── tools.py
+│   └── worker.py
 ├── docs/
 │   ├── decisions/
 │   └── phase-1/
@@ -95,6 +103,8 @@ agent-engineering-platform/
 - [模型网关接入与本地联调](docs/phase-1/openai-integration.md)
 - [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
 - [ADR-0002：Agent Run State 与 Checkpoint](docs/decisions/ADR-0002-agent-run-checkpoints.md)
+- [ADR-0003：Tool Execution Reliability](docs/decisions/ADR-0003-tool-execution-reliability.md)
+- [ADR-0004：Worker Lease 与协作式所有权](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md)
 
 ## 安全说明
 
@@ -103,6 +113,6 @@ agent-engineering-platform/
 
 ### Runtime reliability
 
-The Agent runtime includes resumable checkpoints, a durable tool execution ledger, cooperative Worker leases, and a persistent Run Queue / Dispatcher. Configure `SQLiteExecutionLedger`, `SQLiteCheckpointStore`, and `SQLiteWorkerLeaseStore` with the same database path for multi-process coordination on a supported shared local filesystem. Use `AgentWorker.resume(run_id)` to acquire and heartbeat a run lease. Side-effecting tools should consume the supplied idempotency key through `FunctionTool.context_handler`.
+The Agent runtime includes resumable checkpoints, a durable tool execution ledger, cooperative Worker leases, and a persistent Run Queue / Dispatcher. Configure `SQLiteExecutionLedger`, `SQLiteCheckpointStore`, `SQLiteWorkerLeaseStore`, and `SQLiteRunQueue` with the same local database path for single-host, multi-process coordination. Use `AgentWorker.resume(run_id)` to acquire and heartbeat a run lease. Side-effecting tools should consume the supplied idempotency key through `FunctionTool.context_handler`.
 
-SQLite Worker leases are not a multi-host coordination service. The fencing token is exposed but not yet enforced by all downstream stores, and in-flight synchronous calls cannot be forcibly cancelled after lease loss. See [Runtime Foundation](docs/phase-1/runtime-foundation.md) and [ADR-0004](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md) for the precise guarantees and limits.
+The queue persists raw `user_input`; define encryption, access control, retention, and deletion policies before storing sensitive business data. SQLite Worker leases and the queue are not multi-host coordination services. The fencing token is exposed but not yet enforced by all downstream stores, and in-flight synchronous calls cannot be forcibly cancelled after lease loss. See [Runtime Foundation](docs/phase-1/runtime-foundation.md) and [ADR-0004](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md) for the precise guarantees and limits.
