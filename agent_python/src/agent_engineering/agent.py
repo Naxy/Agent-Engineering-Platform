@@ -28,6 +28,10 @@ logger = logging.getLogger(__name__)
 EventHandler = Callable[[AgentEvent], None]
 
 
+class RunGuardRejected(RuntimeError):
+    """Raised when a worker no longer owns the run it is executing."""
+
+
 class Agent:
     def __init__(
         self,
@@ -163,7 +167,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
                         raise
                     except Exception as exc:
                         content = json.dumps(
@@ -391,6 +395,7 @@ class Agent:
                         current_turn=turn,
                         tool_call_count=tool_call_count,
                         output=output,
+                        run_guard=run_guard,
                     )
                     self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=turn)
                     return AgentRunResult(
@@ -456,6 +461,7 @@ class Agent:
                         status=RunStatus.RUNNING,
                         current_turn=turn,
                         tool_call_count=tool_call_count,
+                        run_guard=run_guard,
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
