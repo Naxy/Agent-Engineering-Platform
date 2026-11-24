@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import pytest
+
+from agent_engineering.queue import (
+    InMemoryRunQueue,
+    QueueLeaseLost,
+    QueueTaskStatus,
+    RunQueueConflict,
+    SQLiteRunQueue,
+)
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_submit_is_idempotent_for_same_run_and_payload(store_kind: str, tmp_path: Any) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / "queue.db")
+    )
+    first = queue.submit("run-1", "hello", now=100)
+    second = queue.submit("run-1", "hello", now=101)
+
+    assert first == second
+    assert first.status == QueueTaskStatus.PENDING
+    with pytest.raises(RunQueueConflict):
+        queue.submit("run-1", "different input", now=102)
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_claim_retry_and_dead_letter_after_max_attempts(
+    store_kind: str, tmp_path: Any
+) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / "retry.db")
+    )
+    queue.submit("run-retry", "hello", max_attempts=2, now=10)
+
+    first = queue.claim("worker-a", 5, now=10)
+    assert first is not None and first.attempts == 1
+    pending = queue.retry(first, "temporary worker conflict", 3, now=11)
+    assert pending.status == QueueTaskStatus.PENDING
+    assert pending.available_at == 14
+    assert queue.claim("worker-b", 5, now=13) is None
+
+    second = queue.claim("worker-b", 5, now=14)
+    assert second is not None and second.attempts == 2
+    dead = queue.retry(second, "retry budget exhausted", now=15)
+    assert dead.status == QueueTaskStatus.DEAD
+    assert queue.list_dead_letters() == [dead]
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_expired_claim_can_be_recovered_and_stale_owner_is_fenced(
+    store_kind: str, tmp_path: Any
+) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / "takeover.db")
+    )
+    queue.submit("run-takeover", "hello", now=20)
+    old = queue.claim("worker-old", 2, now=20)
+    assert old is not None
+
+    new = queue.claim("worker-new", 2, now=23)
+    assert new is not None
+    assert new.lease_token == old.lease_token + 1
+    with pytest.raises(QueueLeaseLost):
+        queue.complete(old)
+    assert queue.complete(new).status == QueueTaskStatus.COMPLETED
+
+
+def test_sqlite_queue_survives_store_recreation(tmp_path: Any) -> None:
+    database = tmp_path / "durable-queue.db"
+    first = SQLiteRunQueue(database)
+    first.submit("run-persist", "persist me", now=30)
+
+    second = SQLiteRunQueue(database)
+    task = second.load("run-persist")
+    assert task is not None
+    assert task.user_input == "persist me"
+    assert task.status == QueueTaskStatus.PENDING
+
+
+def test_sqlite_concurrent_claim_has_single_winner(tmp_path: Any) -> None:
+    queue = SQLiteRunQueue(tmp_path / "claim-race.db")
+    queue.submit("run-race", "one task")
+
+    def claim(index: int):
+        return queue.claim(f"worker-{index}", 30)
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        claims = list(executor.map(claim, range(8)))
+
+    winners = [claim for claim in claims if claim is not None]
+    assert len(winners) == 1
+    assert winners[0].lease_token == 1
