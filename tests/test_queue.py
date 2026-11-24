@@ -73,7 +73,7 @@ def test_expired_claim_can_be_recovered_and_stale_owner_is_fenced(
     assert new.lease_token == old.lease_token + 1
     with pytest.raises(QueueLeaseLost):
         queue.complete(old)
-    assert queue.complete(new).status == QueueTaskStatus.COMPLETED
+    assert queue.complete(new, now=24).status == QueueTaskStatus.COMPLETED
 
 
 def test_sqlite_queue_survives_store_recreation(tmp_path: Any) -> None:
