@@ -6,6 +6,8 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
+from agent_engineering.execution import ToolExecutionContext
+
 
 class ToolError(RuntimeError):
     """Raised when a tool cannot be resolved, validated, or executed."""
@@ -17,6 +19,7 @@ class FunctionTool:
     description: str
     parameters: dict[str, Any]
     handler: Callable[..., Any]
+    context_handler: Callable[[ToolExecutionContext, dict[str, Any]], Any] | None = None
 
     def to_provider_schema(self) -> dict[str, Any]:
         return {
@@ -45,6 +48,8 @@ class ToolRegistry:
             raise ValueError("tool name must contain only letters, digits, and underscores")
         if tool.name in self._tools:
             raise ValueError(f"tool already registered: {tool.name}")
+        if tool.context_handler is not None and not callable(tool.context_handler):
+            raise ValueError("context_handler must be callable")
         self._tools[tool.name] = tool
 
     def schemas(self, allowed_names: Collection[str] | None = None) -> list[dict[str, Any]]:
@@ -64,6 +69,7 @@ class ToolRegistry:
         arguments: dict[str, Any],
         *,
         allowed_names: Collection[str] | None = None,
+        context: ToolExecutionContext | None = None,
     ) -> Any:
         if allowed_names is not None and name not in allowed_names:
             raise ToolError(f"tool not allowed by run policy: {name}")
@@ -104,6 +110,14 @@ class ToolRegistry:
                 raise ToolError(f"argument {key} must be an array")
 
         try:
+            if tool.context_handler is not None:
+                if context is None:
+                    raise ToolError(
+                        f"tool {name} requires execution context; run it through Agent"
+                    )
+                return tool.context_handler(context, arguments)
             return tool.handler(**arguments)
         except Exception as exc:
+            if isinstance(exc, ToolError):
+                raise
             raise ToolError(f"tool {name} execution failed: {exc}") from exc
