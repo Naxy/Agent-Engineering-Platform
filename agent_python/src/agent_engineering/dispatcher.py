@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -50,6 +49,8 @@ class RunDispatcher:
             raise ValueError("retry_delay_seconds must not be negative")
         if agent.checkpoint_store is None:
             raise ValueError("dispatcher Agent requires a checkpoint_store")
+        if worker.agent is not agent:
+            raise ValueError("worker must wrap the dispatcher's Agent instance")
         self.queue = queue
         self.agent = agent
         self.worker = worker
