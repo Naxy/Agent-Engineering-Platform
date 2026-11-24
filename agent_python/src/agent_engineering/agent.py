@@ -448,6 +448,8 @@ class Agent:
                     )
                     tool_call_count += 1
                     try:
+                        if run_guard is not None:
+                            run_guard()
                         result = self._execute_tool(
                             run_id, call.id, call.name, call.arguments
                         )
