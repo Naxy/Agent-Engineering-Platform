@@ -2,9 +2,13 @@
 
 ## 目标
 
-在基础 Agent Loop 之上建立可追踪的运行生命周期、工具授权边界和可持久化运行状态，为后续恢复、调度和治理能力提供稳定边界。本迭代保持轻量，不引入 Web 框架、数据库服务器或任务队列。
+在基础 Agent Loop 之上建立可追踪的运行生命周期、工具授权边界、可持久化运行状态、恢复与单机任务调度能力，为后续治理和分布式演进提供稳定边界。本迭代保持轻量，不引入 Web 框架或数据库服务器；队列、Checkpoint、Execution Ledger 和 Worker Lease 使用 Python 标准库 SQLite 实现。
 
 ## 当前设计
+
+### 范围说明
+
+Phase 1 提供的是单机/单数据库文件范围内的持久化 Runtime 原型。SQLite 适用于本地开发、验证和受控的单机多进程部署，不等同于多主机分布式协调、高可用队列或生产级任务平台。队列会保存原始用户输入，生产部署前必须明确数据分类、加密、访问控制、保留和删除策略。
 
 ### 运行入口与生命周期
 
@@ -129,12 +133,13 @@ result = worker.resume("run-001")
 - `RunQueue`：定义 submit / claim / renew / complete / retry / dead_letter / load / list_dead_letters。
 - `SQLiteRunQueue`：持久化用户输入、任务状态、attempts、可用时间、claim owner、租约到期时间和 fencing token；使用 `BEGIN IMMEDIATE` 原子领取任务。
 - `InMemoryRunQueue`：测试和单进程实验实现。
-- `Agent.initialize_run(user_input, run_id=...)`：为队列任务创建初始 RUNNING checkpoint；如果同一 run_id 已有 RUNNING checkpoint，则保持幂等。
+- `Agent.initialize_run(user_input, run_id=...)`：为队列任务创建初始 RUNNING checkpoint；如果同一 run_id 已有相同输入的 RUNNING checkpoint，则保持幂等；不同输入会被拒绝。
 - `RunDispatcher.submit(...)`：提交任务并返回稳定 run_id。
 - `RunDispatcher.run_once()`：领取一条任务，初始化或恢复 checkpoint，调用 AgentWorker，成功后完成队列任务。
 - `RunDispatcher.run_forever()` / `shutdown()`：轮询处理任务；shutdown 停止领取新任务，不强制中断当前同步执行。
 - Queue claim 自身有 heartbeat；长时间 Agent 执行不会因为初始 queue visibility lease 到期而被其他 Dispatcher 重复领取。
 - Queue claim 与 Worker Run Lease 分开：前者保护队列任务领取，后者保护同一个 Agent Run 的执行所有权；两者各自 heartbeat。
+- Queue claim 的 complete / retry / dead-letter 操作会校验 owner、lease token 和 lease expiry；租约过期后，即使尚未被新 owner 接管，旧 owner 也不能再修改任务状态。
 
 示例：
 
@@ -177,7 +182,7 @@ outcome = dispatcher.run_once()
 安全和部署边界：
 
 - Queue 会持久化原始 user_input。生产使用前应评估数据分类、加密、访问控制、保留期限和清理策略；不要把敏感业务数据直接写入未加密 SQLite 文件。
-- SQLite Queue、Checkpoint、Execution Ledger 和 Worker Lease 建议使用同一个受支持的本地 SQLite 文件，以便在单机多进程范围内共享状态。
+- SQLite Queue、Checkpoint、Execution Ledger 和 Worker Lease 建议使用同一个本地 SQLite 文件，以便在单机多进程范围内共享状态；不要将其当作跨主机协调服务。
 - SQLite 不提供多主机高可用协调；网络文件系统锁语义未经验证时不得用于多机 Worker 集群。
 - V1 是同步单任务 Dispatcher；尚无异步并发执行、优先级、公平调度、队列分区、速率限制、自动 DLQ redrive、管理 API 或集群级监控。
 
