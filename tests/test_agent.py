@@ -415,3 +415,18 @@ def test_agent_resume_from_sqlite_after_store_recreation(tmp_path: Any) -> None:
     restored = second_process_store.load("sqlite-restart")
     assert restored is not None
     assert restored.status == RunStatus.COMPLETED
+
+
+
+def test_initialize_run_is_idempotent_but_rejects_conflicting_input() -> None:
+    checkpoints = InMemoryCheckpointStore()
+    agent = Agent(
+        provider=FakeProvider(),
+        tools=make_registry(),
+        checkpoint_store=checkpoints,
+    )
+
+    assert agent.initialize_run("original request", run_id="stable-run") == "stable-run"
+    assert agent.initialize_run("original request", run_id="stable-run") == "stable-run"
+    with pytest.raises(ValueError, match="different input"):
+        agent.initialize_run("different request", run_id="stable-run")
