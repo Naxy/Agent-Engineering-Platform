@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import threading
 import time
@@ -215,11 +216,11 @@ class AgentWorker:
         lease_seconds: float = 30.0,
         heartbeat_interval: float | None = None,
     ) -> None:
-        if lease_seconds <= 0:
-            raise ValueError("lease_seconds must be positive")
-        interval = heartbeat_interval or lease_seconds / 3
-        if interval <= 0 or interval >= lease_seconds:
-            raise ValueError("heartbeat_interval must be positive and less than lease_seconds")
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("lease_seconds must be finite and positive")
+        interval = lease_seconds / 3 if heartbeat_interval is None else heartbeat_interval
+        if not math.isfinite(interval) or interval <= 0 or interval >= lease_seconds:
+            raise ValueError("heartbeat_interval must be finite, positive, and less than lease_seconds")
         self.agent = agent
         self.lease_store = lease_store
         self.owner_id = owner_id or str(uuid4())
@@ -283,8 +284,8 @@ class AgentWorker:
 def _validate_request(run_id: str, owner_id: str, lease_seconds: float) -> None:
     if not run_id or not owner_id:
         raise ValueError("run_id and owner_id must not be empty")
-    if lease_seconds <= 0:
-        raise ValueError("lease_seconds must be positive")
+    if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+        raise ValueError("lease_seconds must be finite and positive")
 
 
 def _owns(current: WorkerLease | None, requested: WorkerLease) -> bool:
