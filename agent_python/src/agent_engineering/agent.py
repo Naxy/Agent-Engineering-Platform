@@ -208,6 +208,251 @@ class Agent:
             )
             raise
 
+    def resume(self, run_id: str) -> AgentRunResult:
+        """Resume a RUNNING run from its latest durable checkpoint.
+
+        Recovery is at-least-once for tools: a side effect completed immediately
+        before a process crash but before its tool message was checkpointed may run
+        again. Side-effecting tools must therefore be idempotent.
+        """
+        if self.checkpoint_store is None:
+            raise RuntimeError("resume requires a configured checkpoint_store")
+        state = self.checkpoint_store.load(run_id)
+        if state is None:
+            raise LookupError(f"checkpoint not found: {run_id}")
+        if state.status != RunStatus.RUNNING:
+            raise ValueError(
+                f"only RUNNING runs can be resumed; {run_id} is {state.status.value}"
+            )
+
+        importer = getattr(self.provider, "import_state", None)
+        if state.provider_state:
+            if importer is None:
+                raise TypeError(
+                    "checkpoint contains provider state but provider cannot import it"
+                )
+            importer(state.provider_state)
+
+        messages = list(state.messages)
+        current_turn = state.current_turn
+        tool_call_count = state.tool_call_count
+        checkpoint = state
+        self._emit(run_id, AgentEventType.RUN_STARTED)
+
+        try:
+            # A crash may occur after the assistant's tool-call response was
+            # checkpointed and after only some tool results were committed.
+            pending_response = next(
+                (
+                    message
+                    for message in reversed(messages)
+                    if message.role == "assistant" and message.tool_calls
+                ),
+                None,
+            )
+            if pending_response is not None:
+                completed_ids = {
+                    message.tool_call_id
+                    for message in messages
+                    if message.role == "tool" and message.tool_call_id
+                }
+                for call in pending_response.tool_calls:
+                    if call.id in completed_ids:
+                        continue
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_CALL_REQUESTED,
+                        turn=current_turn,
+                        tool_name=call.name,
+                    )
+                    started_at = time.perf_counter()
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_EXECUTION_STARTED,
+                        turn=current_turn,
+                        tool_name=call.name,
+                    )
+                    tool_call_count += 1
+                    try:
+                        result = self.tools.execute(
+                            call.name,
+                            call.arguments,
+                            allowed_names=self.allowed_tools,
+                        )
+                        content = json.dumps(result, ensure_ascii=False, default=str)
+                        duration_ms = (time.perf_counter() - started_at) * 1000
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_COMPLETED,
+                            turn=current_turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                        )
+                    except Exception as exc:
+                        content = json.dumps({"error": str(exc)}, ensure_ascii=False)
+                        duration_ms = (time.perf_counter() - started_at) * 1000
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_FAILED,
+                            turn=current_turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                            error_type=type(exc).__name__,
+                        )
+                    messages.append(
+                        Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                        )
+                    )
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=current_turn,
+                        tool_call_count=tool_call_count,
+                    )
+
+            # A RUNNING checkpoint can exist in the tiny interval after the
+            # final assistant response was stored but before COMPLETED was stored.
+            if messages and messages[-1].role == "assistant" and not messages[-1].tool_calls:
+                output = messages[-1].content or ""
+                self._save_checkpoint(
+                    checkpoint,
+                    run_id=run_id,
+                    messages=messages,
+                    status=RunStatus.COMPLETED,
+                    current_turn=current_turn,
+                    tool_call_count=tool_call_count,
+                    output=output,
+                )
+                self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=current_turn)
+                return AgentRunResult(
+                    run_id=run_id,
+                    output=output,
+                    turns=current_turn,
+                    tool_calls=tool_call_count,
+                )
+
+            for turn in range(current_turn + 1, self.max_turns + 1):
+                started_at = time.perf_counter()
+                self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
+                response = self.provider.complete(
+                    messages,
+                    self.tools.schemas(self.allowed_tools),
+                )
+                self._emit(
+                    run_id,
+                    AgentEventType.MODEL_RESPONSE_RECEIVED,
+                    turn=turn,
+                    duration_ms=(time.perf_counter() - started_at) * 1000,
+                )
+                messages.append(response)
+                checkpoint = self._save_checkpoint(
+                    checkpoint,
+                    run_id=run_id,
+                    messages=messages,
+                    status=RunStatus.RUNNING,
+                    current_turn=turn,
+                    tool_call_count=tool_call_count,
+                )
+                if not response.tool_calls:
+                    output = response.content or ""
+                    self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.COMPLETED,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                        output=output,
+                    )
+                    self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=turn)
+                    return AgentRunResult(
+                        run_id=run_id,
+                        output=output,
+                        turns=turn,
+                        tool_calls=tool_call_count,
+                    )
+
+                for call in response.tool_calls:
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_CALL_REQUESTED,
+                        turn=turn,
+                        tool_name=call.name,
+                    )
+                    started_at = time.perf_counter()
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_EXECUTION_STARTED,
+                        turn=turn,
+                        tool_name=call.name,
+                    )
+                    tool_call_count += 1
+                    try:
+                        result = self.tools.execute(
+                            call.name,
+                            call.arguments,
+                            allowed_names=self.allowed_tools,
+                        )
+                        content = json.dumps(result, ensure_ascii=False, default=str)
+                        duration_ms = (time.perf_counter() - started_at) * 1000
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_COMPLETED,
+                            turn=turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                        )
+                    except Exception as exc:
+                        content = json.dumps({"error": str(exc)}, ensure_ascii=False)
+                        duration_ms = (time.perf_counter() - started_at) * 1000
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_FAILED,
+                            turn=turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                            error_type=type(exc).__name__,
+                        )
+                    messages.append(
+                        Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                        )
+                    )
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                    )
+
+            raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
+        except Exception as exc:
+            self._save_checkpoint(
+                checkpoint,
+                run_id=run_id,
+                messages=messages,
+                status=RunStatus.FAILED,
+                current_turn=current_turn,
+                tool_call_count=tool_call_count,
+            )
+            self._emit(
+                run_id,
+                AgentEventType.RUN_FAILED,
+                error_type=type(exc).__name__,
+            )
+            raise
+
     def _save_checkpoint(
         self,
         previous: AgentRunState | None,
