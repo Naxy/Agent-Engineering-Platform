@@ -7,6 +7,7 @@ tools must still honor the supplied idempotency key or expose reconciliation.
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from dataclasses import dataclass
 from enum import StrEnum
@@ -31,7 +32,9 @@ class ToolExecutionContext:
     def create(cls, run_id: str, tool_call_id: str) -> ToolExecutionContext:
         if not run_id or not tool_call_id:
             raise ValueError("run_id and tool_call_id must not be empty")
-        raw = f"{run_id}:{tool_call_id}".encode()
+        raw = json.dumps(
+            [run_id, tool_call_id], ensure_ascii=False, separators=(",", ":")
+        ).encode()
         key = hashlib.sha256(raw).hexdigest()
         return cls(run_id=run_id, tool_call_id=tool_call_id, idempotency_key=key)
 
