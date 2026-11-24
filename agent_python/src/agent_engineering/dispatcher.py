@@ -151,21 +151,30 @@ class RunDispatcher:
             current = self.queue.load(task.run_id)
             return DispatchResult(current or task, error=str(exc))
         except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
-            ensure_claim()
-            retried = self.queue.retry(
-                task, f"{type(exc).__name__}: {exc}", self.retry_delay_seconds
-            )
-            return DispatchResult(retried, error=retried.last_error)
+            try:
+                retried = self.queue.retry(
+                    task, f"{type(exc).__name__}: {exc}", self.retry_delay_seconds
+                )
+                return DispatchResult(retried, error=retried.last_error)
+            except QueueLeaseLost:
+                current = self.queue.load(task.run_id)
+                return DispatchResult(current or task, error="queue claim expired before retry")
         except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed) as exc:
-            ensure_claim()
-            dead = self.queue.dead_letter(task, f"{type(exc).__name__}: {exc}")
-            return DispatchResult(dead, error=dead.last_error)
+            try:
+                dead = self.queue.dead_letter(task, f"{type(exc).__name__}: {exc}")
+                return DispatchResult(dead, error=dead.last_error)
+            except QueueLeaseLost:
+                current = self.queue.load(task.run_id)
+                return DispatchResult(current or task, error="queue claim expired before dead-lettering")
         except Exception as exc:
             # Do not automatically retry arbitrary Agent/provider/tool errors:
             # Agent may have persisted FAILED, or an external side effect may be uncertain.
-            ensure_claim()
-            dead = self.queue.dead_letter(task, f"{type(exc).__name__}: {exc}")
-            return DispatchResult(dead, error=dead.last_error)
+            try:
+                dead = self.queue.dead_letter(task, f"{type(exc).__name__}: {exc}")
+                return DispatchResult(dead, error=dead.last_error)
+            except QueueLeaseLost:
+                current = self.queue.load(task.run_id)
+                return DispatchResult(current or task, error="queue claim expired before dead-lettering")
         finally:
             stop_heartbeat.set()
             heartbeat_thread.join(timeout=max(1.0, interval * 2))
