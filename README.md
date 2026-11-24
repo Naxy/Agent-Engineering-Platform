@@ -102,4 +102,6 @@ agent-engineering-platform/
 
 ### Runtime reliability
 
-The Agent runtime includes resumable checkpoints and a tool execution ledger. Configure `SQLiteExecutionLedger` with the same database path as `SQLiteCheckpointStore` for cross-process recovery; tools that perform external side effects should consume the supplied idempotency key through `FunctionTool.context_handler`.
+The Agent runtime includes resumable checkpoints, a durable tool execution ledger, and cooperative Worker leases. Configure `SQLiteExecutionLedger`, `SQLiteCheckpointStore`, and `SQLiteWorkerLeaseStore` with the same database path for multi-process coordination on a supported shared local filesystem. Use `AgentWorker.resume(run_id)` to acquire and heartbeat a run lease. Side-effecting tools should consume the supplied idempotency key through `FunctionTool.context_handler`.
+
+SQLite Worker leases are not a multi-host coordination service. The fencing token is exposed but not yet enforced by all downstream stores, and in-flight synchronous calls cannot be forcibly cancelled after lease loss. See [Runtime Foundation](docs/phase-1/runtime-foundation.md) and [ADR-0004](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md) for the precise guarantees and limits.
