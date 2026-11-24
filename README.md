@@ -41,7 +41,7 @@
 - 事件默认不携带原始工具参数或结果，降低可观测性数据泄露风险。
 - Fake Provider 与 Checkpoint 自动化测试，无需 API Key 即可验证核心流程。
 
-> 当前已接入 Agent 自动 checkpoint，但尚未提供 resume API；不应将其描述为已具备崩溃恢复能力。
+> 当前已实现 Agent Resume、Tool Execution Ledger、Worker Lease，以及基于 SQLite 的持久化 Run Queue 与 Dispatcher。SQLite 方案适用于本地/受支持的共享文件系统实验，不等同于多主机生产级协调服务。
 
 ## 快速开始
 
@@ -91,6 +91,7 @@ agent-engineering-platform/
 
 - [Phase 1 · Week 1 实施说明](docs/phase-1/week-1.md)
 - [Agent Runtime Foundation](docs/phase-1/runtime-foundation.md)
+- [ADR-0005：Persistent Run Queue and Dispatcher](docs/decisions/ADR-0005-persistent-run-queue-and-dispatcher.md)
 - [模型网关接入与本地联调](docs/phase-1/openai-integration.md)
 - [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
 - [ADR-0002：Agent Run State 与 Checkpoint](docs/decisions/ADR-0002-agent-run-checkpoints.md)
@@ -102,6 +103,6 @@ agent-engineering-platform/
 
 ### Runtime reliability
 
-The Agent runtime includes resumable checkpoints, a durable tool execution ledger, and cooperative Worker leases. Configure `SQLiteExecutionLedger`, `SQLiteCheckpointStore`, and `SQLiteWorkerLeaseStore` with the same database path for multi-process coordination on a supported shared local filesystem. Use `AgentWorker.resume(run_id)` to acquire and heartbeat a run lease. Side-effecting tools should consume the supplied idempotency key through `FunctionTool.context_handler`.
+The Agent runtime includes resumable checkpoints, a durable tool execution ledger, cooperative Worker leases, and a persistent Run Queue / Dispatcher. Configure `SQLiteExecutionLedger`, `SQLiteCheckpointStore`, and `SQLiteWorkerLeaseStore` with the same database path for multi-process coordination on a supported shared local filesystem. Use `AgentWorker.resume(run_id)` to acquire and heartbeat a run lease. Side-effecting tools should consume the supplied idempotency key through `FunctionTool.context_handler`.
 
 SQLite Worker leases are not a multi-host coordination service. The fencing token is exposed but not yet enforced by all downstream stores, and in-flight synchronous calls cannot be forcibly cancelled after lease loss. See [Runtime Foundation](docs/phase-1/runtime-foundation.md) and [ADR-0004](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md) for the precise guarantees and limits.
