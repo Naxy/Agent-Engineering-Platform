@@ -220,3 +220,21 @@ def test_queue_retry_rejects_non_finite_delay(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="finite"):
         queue.retry(claim, "invalid delay", float("nan"), now=2)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf")])
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_queue_rejects_non_finite_renewal_lease(
+    invalid: float, store_kind: str, tmp_path: Path
+) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / "invalid-renew.db")
+    )
+    queue.submit("renew-run", "hello", now=1)
+    claim = queue.claim("worker", 10, now=1)
+    assert claim is not None
+
+    with pytest.raises(ValueError, match="finite"):
+        queue.renew(claim, invalid, now=2)
