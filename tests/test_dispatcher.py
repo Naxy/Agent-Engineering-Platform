@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from agent_engineering.agent import Agent
-from agent_engineering.checkpoint import InMemoryCheckpointStore, SQLiteCheckpointStore
+from agent_engineering.checkpoint import RunStatus, SQLiteCheckpointStore
 from agent_engineering.dispatcher import RunDispatcher
 from agent_engineering.models import Message
 from agent_engineering.queue import QueueTaskStatus, SQLiteRunQueue
@@ -51,7 +52,7 @@ def build_dispatcher(tmp_path: Any, *, provider: Any | None = None):
 
 
 def test_dispatcher_submits_and_executes_persistent_run(tmp_path: Any) -> None:
-    dispatcher, agent, worker, provider = build_dispatcher(tmp_path)
+    dispatcher, _, _, provider = build_dispatcher(tmp_path)
 
     submitted = dispatcher.submit("Please answer", run_id="run-dispatch")
     assert submitted.status == QueueTaskStatus.PENDING
@@ -70,7 +71,7 @@ def test_dispatcher_submits_and_executes_persistent_run(tmp_path: Any) -> None:
 def test_dispatcher_retries_when_worker_lease_is_temporarily_unavailable(
     tmp_path: Any,
 ) -> None:
-    dispatcher, agent, worker, provider = build_dispatcher(tmp_path)
+    dispatcher, _, worker, provider = build_dispatcher(tmp_path)
     dispatcher.submit("Retry me", run_id="run-busy")
 
     held = worker.lease_store.acquire("run-busy", "other-worker", 10)
@@ -94,7 +95,7 @@ def test_dispatcher_sends_failed_agent_run_to_dead_letter_queue(tmp_path: Any) -
         def complete(self, messages, tools=()):
             raise RuntimeError("provider unavailable")
 
-    dispatcher, agent, worker, provider = build_dispatcher(
+    dispatcher, _, _, _ = build_dispatcher(
         tmp_path, provider=BrokenProvider()
     )
     dispatcher.submit("This will fail", run_id="run-dead")
@@ -115,15 +116,15 @@ def test_dispatcher_completes_queue_from_already_completed_checkpoint(
     agent.initialize_run("Already completed", run_id="run-checkpoint-done")
     state = agent.checkpoint_store.load("run-checkpoint-done")
     completed = agent.checkpoint_store.save(
-        type(state)(
-            run_id=state.run_id,
-            status=__import__("agent_engineering.checkpoint", fromlist=["RunStatus"]).RunStatus.COMPLETED,
+        replace(
+            state,
+            status=RunStatus.COMPLETED,
             messages=state.messages + (Message(role="assistant", content="stored answer"),),
             current_turn=1,
             output="stored answer",
-            version=state.version,
         )
     )
+    assert completed.status == RunStatus.COMPLETED
 
     outcome = dispatcher.run_once()
 
@@ -134,7 +135,7 @@ def test_dispatcher_completes_queue_from_already_completed_checkpoint(
 
 
 def test_dispatcher_shutdown_stops_new_claims(tmp_path: Any) -> None:
-    dispatcher, agent, worker, provider = build_dispatcher(tmp_path)
+    dispatcher, _, _, provider = build_dispatcher(tmp_path)
     dispatcher.submit("Do not start", run_id="run-shutdown")
 
     dispatcher.shutdown()
