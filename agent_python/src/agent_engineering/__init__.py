@@ -1,7 +1,6 @@
 """Core primitives for the Agent Engineering Platform."""
 
 from agent_engineering.agent import Agent, RunGuardRejected
-from agent_engineering.dispatcher import DispatchResult, RunDispatcher
 from agent_engineering.checkpoint import (
     AgentRunState,
     CheckpointConflict,
@@ -10,6 +9,7 @@ from agent_engineering.checkpoint import (
     RunStatus,
     SQLiteCheckpointStore,
 )
+from agent_engineering.dispatcher import DispatchResult, RunDispatcher
 from agent_engineering.execution import (
     ExecutionLedger,
     InMemoryExecutionLedger,
