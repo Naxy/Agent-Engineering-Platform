@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import sqlite3
 from dataclasses import dataclass, field
@@ -131,13 +132,14 @@ class InMemoryCheckpointStore:
                 raise CheckpointConflict(
                     f"stale checkpoint for {state.run_id}: expected {expected}, actual {actual}"
                 )
-            committed = _committed_state(state, actual + 1, current)
+            committed = _committed_state(copy.deepcopy(state), actual + 1, current)
             self._states[state.run_id] = committed
-            return committed
+            return copy.deepcopy(committed)
 
     def load(self, run_id: str) -> AgentRunState | None:
         with self._lock:
-            return self._states.get(run_id)
+            state = self._states.get(run_id)
+            return copy.deepcopy(state) if state is not None else None
 
 
 class SQLiteCheckpointStore:
