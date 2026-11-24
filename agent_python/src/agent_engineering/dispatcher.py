@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 from dataclasses import dataclass
 from uuid import uuid4
@@ -47,10 +48,10 @@ class RunDispatcher:
         queue_lease_seconds: float = 60.0,
         retry_delay_seconds: float = 2.0,
     ) -> None:
-        if queue_lease_seconds <= 0:
-            raise ValueError("queue_lease_seconds must be positive")
-        if retry_delay_seconds < 0:
-            raise ValueError("retry_delay_seconds must not be negative")
+        if not math.isfinite(queue_lease_seconds) or queue_lease_seconds <= 0:
+            raise ValueError("queue_lease_seconds must be finite and positive")
+        if not math.isfinite(retry_delay_seconds) or retry_delay_seconds < 0:
+            raise ValueError("retry_delay_seconds must be finite and not negative")
         if agent.checkpoint_store is None:
             raise ValueError("dispatcher Agent requires a checkpoint_store")
         if worker.agent is not agent:
@@ -185,8 +186,8 @@ class RunDispatcher:
 
     def run_forever(self, *, poll_interval: float = 0.5) -> None:
         """Poll until shutdown; shutdown stops new claims but does not interrupt a run."""
-        if poll_interval <= 0:
-            raise ValueError("poll_interval must be positive")
+        if not math.isfinite(poll_interval) or poll_interval <= 0:
+            raise ValueError("poll_interval must be finite and positive")
         self._stop.clear()
         while not self._stop.is_set():
             outcome = self.run_once()
