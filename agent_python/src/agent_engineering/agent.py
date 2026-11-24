@@ -225,6 +225,32 @@ class Agent:
             )
             raise
 
+    def initialize_run(self, user_input: str, *, run_id: str | None = None) -> str:
+        """Persist the initial RUNNING checkpoint for a queue-submitted run."""
+        if self.checkpoint_store is None:
+            raise RuntimeError("initialize_run requires a configured checkpoint_store")
+        if not user_input.strip():
+            raise ValueError("user_input must not be empty")
+        run_id = run_id or str(uuid4())
+        existing = self.checkpoint_store.load(run_id)
+        if existing is not None:
+            if existing.status == RunStatus.RUNNING:
+                return run_id
+            raise ValueError(
+                f"run already exists and is not RUNNING: {run_id} ({existing.status.value})"
+            )
+        self.checkpoint_store.save(
+            AgentRunState(
+                run_id=run_id,
+                status=RunStatus.RUNNING,
+                messages=(
+                    Message(role="system", content=self.system_prompt),
+                    Message(role="user", content=user_input),
+                ),
+            )
+        )
+        return run_id
+
     def resume(
         self, run_id: str, *, run_guard: Callable[[], None] | None = None
     ) -> AgentRunResult:
