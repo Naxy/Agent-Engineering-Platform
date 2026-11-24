@@ -14,9 +14,9 @@ from agent_engineering.execution import (
     ExecutionLedger,
     InMemoryExecutionLedger,
     ToolExecutionContext,
+    ToolExecutionPreviouslyFailed,
     ToolExecutionRecord,
     ToolExecutionStatus,
-    ToolExecutionPreviouslyFailed,
     ToolOutcomeUnknown,
 )
 from agent_engineering.models import Message
@@ -301,6 +301,8 @@ class Agent:
                         )
                     except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
                         raise
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+                        raise
                     except Exception as exc:
                         content = json.dumps({"error": str(exc)}, ensure_ascii=False)
                         duration_ms = (time.perf_counter() - started_at) * 1000
@@ -448,6 +450,8 @@ class Agent:
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+            raise
         except Exception as exc:
             self._save_checkpoint(
                 checkpoint,
