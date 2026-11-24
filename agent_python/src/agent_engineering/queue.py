@@ -398,8 +398,8 @@ class SQLiteRunQueue:
         self, task: QueueTask, error: str, delay_seconds: float = 1.0,
         *, now: float | None = None,
     ) -> QueueTask:
-        if delay_seconds < 0:
-            raise ValueError("delay_seconds must not be negative")
+        if not math.isfinite(delay_seconds) or delay_seconds < 0:
+            raise ValueError("delay_seconds must be finite and not negative")
         timestamp = time.time() if now is None else now
         if task.attempts >= task.max_attempts:
             return self.dead_letter(task, error, now=timestamp)
