@@ -10,6 +10,15 @@ from typing import Any
 from uuid import uuid4
 
 from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
+from agent_engineering.execution import (
+    ExecutionLedger,
+    InMemoryExecutionLedger,
+    ToolExecutionContext,
+    ToolExecutionRecord,
+    ToolExecutionStatus,
+    ToolExecutionPreviouslyFailed,
+    ToolOutcomeUnknown,
+)
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
@@ -30,6 +39,7 @@ class Agent:
         event_handler: EventHandler | None = None,
         allowed_tools: Collection[str] | None = None,
         checkpoint_store: CheckpointStore | None = None,
+        execution_ledger: ExecutionLedger | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -40,6 +50,7 @@ class Agent:
         self.event_handler = event_handler
         self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
         self.checkpoint_store = checkpoint_store
+        self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
         # Validate the policy at construction time, not after a model requests a tool.
         self.tools.schemas(self.allowed_tools)
 
@@ -133,10 +144,8 @@ class Agent:
                         tool_name=call.name,
                     )
                     try:
-                        result: Any = self.tools.execute(
-                            call.name,
-                            call.arguments,
-                            allowed_names=self.allowed_tools,
+                        result: Any = self._execute_tool(
+                            run_id, call.id, call.name, call.arguments
                         )
                         content = json.dumps(result, ensure_ascii=False, default=str)
                         duration_ms = (time.perf_counter() - tool_started_at) * 1000
@@ -154,6 +163,8 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+                        raise
                     except Exception as exc:
                         content = json.dumps(
                             {"error": str(exc)}, ensure_ascii=False
@@ -192,6 +203,8 @@ class Agent:
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+            raise
         except Exception as exc:
             self._save_checkpoint(
                 checkpoint,
@@ -274,10 +287,8 @@ class Agent:
                     )
                     tool_call_count += 1
                     try:
-                        result = self.tools.execute(
-                            call.name,
-                            call.arguments,
-                            allowed_names=self.allowed_tools,
+                        result = self._execute_tool(
+                            run_id, call.id, call.name, call.arguments
                         )
                         content = json.dumps(result, ensure_ascii=False, default=str)
                         duration_ms = (time.perf_counter() - started_at) * 1000
@@ -288,6 +299,8 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+                        raise
                     except Exception as exc:
                         content = json.dumps({"error": str(exc)}, ensure_ascii=False)
                         duration_ms = (time.perf_counter() - started_at) * 1000
@@ -394,10 +407,8 @@ class Agent:
                     )
                     tool_call_count += 1
                     try:
-                        result = self.tools.execute(
-                            call.name,
-                            call.arguments,
-                            allowed_names=self.allowed_tools,
+                        result = self._execute_tool(
+                            run_id, call.id, call.name, call.arguments
                         )
                         content = json.dumps(result, ensure_ascii=False, default=str)
                         duration_ms = (time.perf_counter() - started_at) * 1000
@@ -451,6 +462,46 @@ class Agent:
                 AgentEventType.RUN_FAILED,
                 error_type=type(exc).__name__,
             )
+            raise
+
+    def _execute_tool(
+        self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]
+    ) -> Any:
+        """Execute once per run/tool-call identity and replay a durable result on recovery."""
+        context = ToolExecutionContext.create(run_id, tool_call_id)
+        requested = ToolExecutionRecord(
+            run_id=run_id,
+            tool_call_id=tool_call_id,
+            idempotency_key=context.idempotency_key,
+            tool_name=name,
+            status=ToolExecutionStatus.RUNNING,
+        )
+        record, created = self.execution_ledger.start(requested)
+        if not created:
+            if record.status == ToolExecutionStatus.SUCCEEDED:
+                return json.loads(record.result_content or "null")
+            if record.status == ToolExecutionStatus.RUNNING:
+                raise ToolOutcomeUnknown(
+                    f"tool outcome is unknown for {name} ({tool_call_id}); "
+                    "reconcile the external side effect before retrying"
+                )
+            raise ToolExecutionPreviouslyFailed(
+                f"tool previously failed for {name} ({tool_call_id}); "
+                "manual reconciliation is required"
+            )
+
+        try:
+            result = self.tools.execute(
+                name,
+                arguments,
+                allowed_names=self.allowed_tools,
+                context=context,
+            )
+            serialized = json.dumps(result, ensure_ascii=False, default=str)
+            self.execution_ledger.succeed(context.idempotency_key, serialized)
+            return json.loads(serialized)
+        except Exception as exc:
+            self.execution_ledger.fail(context.idempotency_key, str(exc))
             raise
 
     def _save_checkpoint(
