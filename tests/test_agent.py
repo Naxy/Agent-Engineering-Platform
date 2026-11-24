@@ -239,3 +239,137 @@ def test_agent_persists_failed_run_checkpoint() -> None:
     state = store.load(events[0].run_id)
     assert state is not None
     assert state.status == RunStatus.FAILED
+
+
+
+def test_agent_resume_restores_running_checkpoint_and_continues() -> None:
+    from agent_engineering.checkpoint import AgentRunState
+
+    class ResumableProvider:
+        def __init__(self) -> None:
+            self.restored_state: dict[str, Any] | None = None
+
+        def import_state(self, state: dict[str, Any]) -> None:
+            self.restored_state = state
+
+        def complete(
+            self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        ) -> Message:
+            assert messages[-1].role == "tool"
+            assert messages[-1].tool_call_id == "call-1"
+            return Message(role="assistant", content="Recovered successfully.")
+
+    store = InMemoryCheckpointStore()
+    store.save(
+        AgentRunState(
+            run_id="recover-1",
+            status=RunStatus.RUNNING,
+            messages=(
+                Message(role="system", content="Be helpful"),
+                Message(role="user", content="Look up status"),
+                Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(id="call-1", name="lookup", arguments={"key": "status"}),
+                    ),
+                ),
+            ),
+            current_turn=1,
+            tool_call_count=0,
+            provider_state={"version": 1, "continuation": "opaque"},
+        )
+    )
+    provider = ResumableProvider()
+    agent = Agent(provider=provider, tools=make_registry(), checkpoint_store=store)
+
+    result = agent.resume("recover-1")
+
+    assert result.run_id == "recover-1"
+    assert result.output == "Recovered successfully."
+    assert result.turns == 2
+    assert result.tool_calls == 1
+    assert provider.restored_state == {"version": 1, "continuation": "opaque"}
+    saved = store.load("recover-1")
+    assert saved is not None
+    assert saved.status == RunStatus.COMPLETED
+    assert saved.messages[-2].role == "tool"
+
+
+def test_agent_resume_skips_tool_results_already_in_checkpoint() -> None:
+    from agent_engineering.checkpoint import AgentRunState
+
+    executions: list[str] = []
+    registry = ToolRegistry()
+    for tool_name in ("first", "second"):
+        registry.register(
+            FunctionTool(
+                name=tool_name,
+                description=f"Execute {tool_name}",
+                parameters={"type": "object", "properties": {}, "additionalProperties": False},
+                handler=lambda name=tool_name: executions.append(name) or name,
+            )
+        )
+
+    class ResumeProvider:
+        def complete(
+            self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        ) -> Message:
+            assert [message.tool_call_id for message in messages if message.role == "tool"] == [
+                "call-first",
+                "call-second",
+            ]
+            return Message(role="assistant", content="Both tools recovered.")
+
+    store = InMemoryCheckpointStore()
+    store.save(
+        AgentRunState(
+            run_id="recover-partial",
+            status=RunStatus.RUNNING,
+            messages=(
+                Message(role="system", content="Be helpful"),
+                Message(role="user", content="Run both"),
+                Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(id="call-first", name="first", arguments={}),
+                        ToolCall(id="call-second", name="second", arguments={}),
+                    ),
+                ),
+                Message(
+                    role="tool",
+                    tool_call_id="call-first",
+                    name="first",
+                    content='"first"',
+                ),
+            ),
+            current_turn=1,
+            tool_call_count=1,
+        )
+    )
+    agent = Agent(provider=ResumeProvider(), tools=registry, checkpoint_store=store)
+
+    result = agent.resume("recover-partial")
+
+    assert result.output == "Both tools recovered."
+    assert executions == ["second"]
+
+
+def test_agent_resume_rejects_missing_or_non_running_checkpoint() -> None:
+    store = InMemoryCheckpointStore()
+    agent = Agent(provider=FakeProvider(), tools=make_registry(), checkpoint_store=store)
+
+    with pytest.raises(LookupError, match="checkpoint not found"):
+        agent.resume("missing")
+
+    from agent_engineering.checkpoint import AgentRunState
+
+    store.save(
+        AgentRunState(
+            run_id="completed-run",
+            status=RunStatus.COMPLETED,
+            messages=(Message(role="assistant", content="done"),),
+            output="done",
+        )
+    )
+    with pytest.raises(ValueError, match="only RUNNING"):
+        agent.resume("completed-run")
