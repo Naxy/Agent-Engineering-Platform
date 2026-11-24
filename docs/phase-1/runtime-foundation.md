@@ -83,3 +83,10 @@ Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应�
 4. 自动化测试覆盖消息与 ToolCall 状态的持久化、版本递增和冲突。
 5. pytest 与 Ruff 检查通过。
 6. 在 Agent Loop 集成和恢复语义验收完成前，不宣称具备自动崩溃恢复能力。
+
+
+## Provider continuation state
+
+`AgentRunState` now includes a versioned `provider_state` JSON object. Providers may implement optional `export_state()` and `import_state(state)` methods. The Agent captures `export_state()` at each checkpoint; providers without this extension remain compatible and store an empty object. `OpenAIResponsesClient` exports its call-id-to-raw-output-items cache (schema version 1), including reasoning and function-call items required to continue a tool-calling turn, and validates the version and shape when restoring it.
+
+This is a persistence primitive, not yet a public resume API. The next increment must load the checkpoint, call `import_state()` before continuing, and define safe handling for checkpoints taken between individual tool side effects. Do not treat a RUNNING checkpoint as automatically resumable until that work is complete.
