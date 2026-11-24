@@ -123,3 +123,32 @@ def test_claim_heartbeat_renews_visibility_lease(
     assert queue.claim("worker-b", 5, now=105) is None
 
     assert queue.renew(claim, 10, now=115) is None
+
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+@pytest.mark.parametrize("operation", ["complete", "retry", "dead_letter"])
+def test_expired_claim_cannot_mutate_task_without_takeover(
+    store_kind: str, operation: str, tmp_path: Any
+) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / f"expired-{operation}.db")
+    )
+    queue.submit("run-expired", "hello", now=100)
+    claim = queue.claim("worker-a", 5, now=100)
+    assert claim is not None
+
+    with pytest.raises(QueueLeaseLost):
+        if operation == "complete":
+            queue.complete(claim, now=106)
+        elif operation == "retry":
+            queue.retry(claim, "stale retry", now=106)
+        else:
+            queue.dead_letter(claim, "stale dead letter", now=106)
+
+    current = queue.load("run-expired")
+    assert current is not None
+    assert current.status == QueueTaskStatus.CLAIMED
+    assert current.lease_owner == "worker-a"
