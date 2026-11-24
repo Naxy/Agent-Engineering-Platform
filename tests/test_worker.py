@@ -68,8 +68,10 @@ def test_agent_worker_heartbeats_and_releases_lease() -> None:
     store = InMemoryWorkerLeaseStore()
 
     class SlowAgent:
-        def resume(self, run_id: str) -> str:
+        def resume(self, run_id: str, *, run_guard=None) -> str:
             time.sleep(0.09)
+            if run_guard is not None:
+                run_guard()
             return f"resumed:{run_id}"
 
     worker = AgentWorker(
@@ -108,9 +110,11 @@ def test_agent_worker_reports_lost_lease() -> None:
     started = threading.Event()
 
     class SlowAgent:
-        def resume(self, run_id: str) -> str:
+        def resume(self, run_id: str, *, run_guard=None) -> str:
             started.set()
             time.sleep(0.06)
+            if run_guard is not None:
+                run_guard()
             return "finished"
 
     worker = AgentWorker(
