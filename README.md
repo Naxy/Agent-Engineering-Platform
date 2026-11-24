@@ -26,36 +26,93 @@
 
 **Phase 1 / M1：LLM Engineering + Agent 基础原理**
 
-当前首个迭代聚焦：
-- Python 项目骨架与质量基线
-- 统一 Message 数据结构
-- 可替换的 LLM Provider 接口
-- OpenAI-compatible Chat Completions Client（配置驱动，不提交密钥）
-- Tool Schema / Tool Registry / Tool Executor
-- Mock Provider 单元测试，确保无需真实 API Key 也能验证核心流程
+当前实现：
 
-## 目录规划
+- Python 3.11+ 工程骨架、pytest / Ruff 配置。
+- Provider-independent Message / ToolCall 数据模型与 LLMProvider Protocol。
+- OpenAIResponsesClient（Responses API）和 OpenAICompatibleChatClient（Chat Completions）两种 Provider。
+- 当前真实模型示例使用 OpenAI-compatible Chat Completions，支持 LLM_* 和 OPENAI_* 环境变量。
+- FunctionTool / ToolRegistry：工具 Schema、基础参数校验与本地执行。
+- 有最大轮数限制的 Single Agent Tool Calling Loop。
+- Agent Runtime 基础：run_id、运行结果模型、生命周期事件和结构化事件回调。
+- 显式 `allowed_tools` allowlist 同时限制模型可见的工具 Schema 和本地工具执行。
+- Checkpoint：不可变 AgentRunState、CheckpointStore Protocol、InMemoryCheckpointStore 和 SQLiteCheckpointStore；Agent 可在模型响应、工具结果、完成/失败边界自动保存状态。
+- Checkpoint 写入使用乐观版本校验，检测并拒绝 stale writes。
+- 事件默认不携带原始工具参数或结果，降低可观测性数据泄露风险。
+- Fake Provider 与完整自动化测试，无需 API Key 即可验证核心流程。
+- Agent Resume：恢复 RUNNING checkpoint 和 Provider continuation state。
+- Tool Execution Ledger：持久化工具执行状态与稳定幂等键，避免对已成功工具调用进行本地重复执行。
+- Worker Lease：提供 SQLite 单机多进程范围的运行租约和 heartbeat。
+- Persistent Run Queue / Dispatcher：持久化任务提交、原子领取、租约续期、恢复、有限重试和 Dead Letter Queue。
 
-```text
+> 当前实现是可运行的 Agent Foundation 与单机 Runtime 原型，不是生产级分布式调度平台。SQLite 不提供多主机协调能力。
+
+## 快速开始
+
+~~~bash
+python -m venv .venv
+# Windows PowerShell
+.venv\\Scripts\\Activate.ps1
+# macOS / Linux
+source .venv/bin/activate
+
+python -m pip install -e ".[dev]"
+python -m pytest
+python -m ruff check .
+~~~
+
+复制仓库根目录的 .env.example 为 .env，填写网关、模型和 API Key。示例会通过 python-dotenv 自动加载该文件。真实 .env 已被 Git 忽略，不要提交或分享 API Key。
+
+运行真实模型 + 本地工具调用示例：
+
+~~~bash
+python examples/openai_tool_calling.py
+~~~
+
+当前示例通过 OpenAICompatibleChatClient 请求 /chat/completions。如果你的网关支持 Responses API，也可以直接使用 OpenAIResponsesClient；两种 Provider 均实现相同的 LLMProvider Protocol。
+
+## 目录结构
+
+~~~text
 agent-engineering-platform/
+├── agent_python/src/agent_engineering/
+│   ├── agent.py
+│   ├── checkpoint.py
+│   ├── dispatcher.py
+│   ├── execution.py
+│   ├── models.py
+│   ├── provider.py
+│   ├── queue.py
+│   ├── runtime.py
+│   ├── tools.py
+│   └── worker.py
 ├── docs/
-│   ├── architecture/
 │   ├── decisions/
 │   └── phase-1/
-├── agent_python/
-│   └── src/agent_engineering/
+├── examples/
 ├── tests/
-└── pyproject.toml
-```
+├── pyproject.toml
+└── README.md
+~~~
 
-## 开发环境
+## 文档
 
-- Python 3.11+
-- 推荐使用虚拟环境
-- 安装开发依赖：`python -m pip install -e ".[dev]"`
-- 运行测试：`python -m pytest`
-- 代码检查：`python -m ruff check .`
+- [Phase 1 · Week 1 实施说明](docs/phase-1/week-1.md)
+- [Agent Runtime Foundation](docs/phase-1/runtime-foundation.md)
+- [ADR-0005：Persistent Run Queue and Dispatcher](docs/decisions/ADR-0005-persistent-run-queue-and-dispatcher.md)
+- [模型网关接入与本地联调](docs/phase-1/openai-integration.md)
+- [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
+- [ADR-0002：Agent Run State 与 Checkpoint](docs/decisions/ADR-0002-agent-run-checkpoints.md)
+- [ADR-0003：Tool Execution Reliability](docs/decisions/ADR-0003-tool-execution-reliability.md)
+- [ADR-0004：Worker Lease 与协作式所有权](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md)
 
 ## 安全说明
 
-不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。
+不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。Agent Runtime 生命周期事件默认只包含 run_id、事件类型、轮次、工具名、耗时和错误类型，不包含原始工具参数、工具结果或用户输入。事件接收器应避免记录敏感上下文。工具 allowlist 是工具名称级别的基础防线，不能替代参数级授权、人工审批或执行沙箱。当前工具仍在同一 Python 进程内同步执行，尚不具备强制超时和沙箱隔离能力。
+
+
+### Runtime reliability
+
+The Agent runtime includes resumable checkpoints, a durable tool execution ledger, cooperative Worker leases, and a persistent Run Queue / Dispatcher. Configure `SQLiteExecutionLedger`, `SQLiteCheckpointStore`, `SQLiteWorkerLeaseStore`, and `SQLiteRunQueue` with the same local database path for single-host, multi-process coordination. Use `AgentWorker.resume(run_id)` to acquire and heartbeat a run lease. Side-effecting tools should consume the supplied idempotency key through `FunctionTool.context_handler`.
+
+The queue persists raw `user_input`; define encryption, access control, retention, and deletion policies before storing sensitive business data. SQLite Worker leases and the queue are not multi-host coordination services. The fencing token is exposed but not yet enforced by all downstream stores, and in-flight synchronous calls cannot be forcibly cancelled after lease loss. See [Runtime Foundation](docs/phase-1/runtime-foundation.md) and [ADR-0004](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md) for the precise guarantees and limits.

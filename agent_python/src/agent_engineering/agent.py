@@ -1,0 +1,633 @@
+"""A small, framework-free Agent loop with observable run lifecycle."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from collections.abc import Callable, Collection
+from typing import Any
+from uuid import uuid4
+
+from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
+from agent_engineering.execution import (
+    ExecutionLedger,
+    InMemoryExecutionLedger,
+    ToolExecutionContext,
+    ToolExecutionPreviouslyFailed,
+    ToolExecutionRecord,
+    ToolExecutionStatus,
+    ToolOutcomeUnknown,
+)
+from agent_engineering.models import Message
+from agent_engineering.provider import LLMProvider
+from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.tools import ToolRegistry
+
+logger = logging.getLogger(__name__)
+EventHandler = Callable[[AgentEvent], None]
+
+
+class RunGuardRejected(RuntimeError):
+    """Raised when a worker no longer owns the run it is executing."""
+
+
+class Agent:
+    def __init__(
+        self,
+        *,
+        provider: LLMProvider,
+        tools: ToolRegistry,
+        system_prompt: str = "You are a helpful assistant. Use tools when needed.",
+        max_turns: int = 8,
+        event_handler: EventHandler | None = None,
+        allowed_tools: Collection[str] | None = None,
+        checkpoint_store: CheckpointStore | None = None,
+        execution_ledger: ExecutionLedger | None = None,
+    ) -> None:
+        if max_turns < 1:
+            raise ValueError("max_turns must be at least 1")
+        self.provider = provider
+        self.tools = tools
+        self.system_prompt = system_prompt
+        self.max_turns = max_turns
+        self.event_handler = event_handler
+        self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
+        self.checkpoint_store = checkpoint_store
+        self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
+        # Validate the policy at construction time, not after a model requests a tool.
+        self.tools.schemas(self.allowed_tools)
+
+    def run(self, user_input: str) -> str:
+        """Run the Agent and return only its final text, preserving the original API."""
+        return self.run_with_result(user_input).output
+
+    def run_with_result(self, user_input: str) -> AgentRunResult:
+        """Run the Agent and return its output, run ID, and execution counters."""
+        if not user_input.strip():
+            raise ValueError("user_input must not be empty")
+
+        run_id = str(uuid4())
+        tool_call_count = 0
+        messages = [
+            Message(role="system", content=self.system_prompt),
+            Message(role="user", content=user_input),
+        ]
+        checkpoint: AgentRunState | None = None
+        if self.checkpoint_store is not None:
+            checkpoint = self.checkpoint_store.save(
+                AgentRunState(
+                    run_id=run_id,
+                    status=RunStatus.RUNNING,
+                    messages=tuple(messages),
+                )
+            )
+        self._emit(run_id, AgentEventType.RUN_STARTED)
+
+        try:
+            for turn in range(1, self.max_turns + 1):
+                started_at = time.perf_counter()
+                self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
+                response = self.provider.complete(
+                    messages,
+                    self.tools.schemas(self.allowed_tools),
+                )
+                model_duration = (time.perf_counter() - started_at) * 1000
+                self._emit(
+                    run_id,
+                    AgentEventType.MODEL_RESPONSE_RECEIVED,
+                    turn=turn,
+                    duration_ms=model_duration,
+                )
+                messages.append(response)
+                checkpoint = self._save_checkpoint(
+                    checkpoint,
+                    run_id=run_id,
+                    messages=messages,
+                    status=RunStatus.RUNNING,
+                    current_turn=turn,
+                    tool_call_count=tool_call_count,
+                )
+
+                if not response.tool_calls:
+                    output = response.content or ""
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.COMPLETED,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                        output=output,
+                    )
+                    self._emit(
+                        run_id,
+                        AgentEventType.RUN_COMPLETED,
+                        turn=turn,
+                    )
+                    return AgentRunResult(
+                        run_id=run_id,
+                        output=output,
+                        turns=turn,
+                        tool_calls=tool_call_count,
+                    )
+
+                for call in response.tool_calls:
+                    tool_call_count += 1
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_CALL_REQUESTED,
+                        turn=turn,
+                        tool_name=call.name,
+                    )
+                    tool_started_at = time.perf_counter()
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_EXECUTION_STARTED,
+                        turn=turn,
+                        tool_name=call.name,
+                    )
+                    try:
+                        result: Any = self._execute_tool(
+                            run_id, call.id, call.name, call.arguments
+                        )
+                        content = json.dumps(result, ensure_ascii=False, default=str)
+                        duration_ms = (time.perf_counter() - tool_started_at) * 1000
+                        logger.info(
+                            "Tool execution completed: run_id=%s turn=%s name=%s duration_ms=%.2f",
+                            run_id,
+                            turn,
+                            call.name,
+                            duration_ms,
+                        )
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_COMPLETED,
+                            turn=turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                        )
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                        raise
+                    except Exception as exc:
+                        content = json.dumps(
+                            {"error": str(exc)}, ensure_ascii=False
+                        )
+                        duration_ms = (time.perf_counter() - tool_started_at) * 1000
+                        logger.warning(
+                            "Tool execution failed: run_id=%s turn=%s name=%s error_type=%s",
+                            run_id,
+                            turn,
+                            call.name,
+                            type(exc).__name__,
+                        )
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_FAILED,
+                            turn=turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                            error_type=type(exc).__name__,
+                        )
+                    messages.append(
+                        Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                        )
+                    )
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                    )
+
+            raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+            raise
+        except Exception as exc:
+            self._save_checkpoint(
+                checkpoint,
+                run_id=run_id,
+                messages=messages,
+                status=RunStatus.FAILED,
+                current_turn=turn if "turn" in locals() else 0,
+                tool_call_count=tool_call_count,
+            )
+            self._emit(
+                run_id,
+                AgentEventType.RUN_FAILED,
+                error_type=type(exc).__name__,
+            )
+            raise
+
+    def initialize_run(self, user_input: str, *, run_id: str | None = None) -> str:
+        """Persist the initial RUNNING checkpoint for a queue-submitted run."""
+        if self.checkpoint_store is None:
+            raise RuntimeError("initialize_run requires a configured checkpoint_store")
+        if not user_input.strip():
+            raise ValueError("user_input must not be empty")
+        run_id = run_id or str(uuid4())
+        existing = self.checkpoint_store.load(run_id)
+        if existing is not None:
+            original_input = next(
+                (
+                    message.content
+                    for message in existing.messages
+                    if message.role == "user"
+                ),
+                None,
+            )
+            if original_input != user_input:
+                raise ValueError(f"run_id already exists with different input: {run_id}")
+            if existing.status == RunStatus.RUNNING:
+                return run_id
+            raise ValueError(
+                f"run already exists and is not RUNNING: {run_id} ({existing.status.value})"
+            )
+        self.checkpoint_store.save(
+            AgentRunState(
+                run_id=run_id,
+                status=RunStatus.RUNNING,
+                messages=(
+                    Message(role="system", content=self.system_prompt),
+                    Message(role="user", content=user_input),
+                ),
+            )
+        )
+        return run_id
+
+    def resume(
+        self, run_id: str, *, run_guard: Callable[[], None] | None = None
+    ) -> AgentRunResult:
+        """Resume a RUNNING run from its latest durable checkpoint.
+
+        A supplied run_guard is checked before model/tool work and checkpoint writes.
+        Worker runtimes use it to stop a worker after lease ownership is lost.
+        """
+        if self.checkpoint_store is None:
+            raise RuntimeError("resume requires a configured checkpoint_store")
+        state = self.checkpoint_store.load(run_id)
+        if state is None:
+            raise LookupError(f"checkpoint not found: {run_id}")
+        if state.status != RunStatus.RUNNING:
+            raise ValueError(
+                f"only RUNNING runs can be resumed; {run_id} is {state.status.value}"
+            )
+
+        importer = getattr(self.provider, "import_state", None)
+        if state.provider_state:
+            if importer is None:
+                raise TypeError(
+                    "checkpoint contains provider state but provider cannot import it"
+                )
+            importer(state.provider_state)
+
+        if run_guard is not None:
+            run_guard()
+        messages = list(state.messages)
+        current_turn = state.current_turn
+        tool_call_count = state.tool_call_count
+        checkpoint = state
+        self._emit(run_id, AgentEventType.RUN_STARTED)
+
+        try:
+            # A crash may occur after the assistant's tool-call response was
+            # checkpointed and after only some tool results were committed.
+            pending_response = next(
+                (
+                    message
+                    for message in reversed(messages)
+                    if message.role == "assistant" and message.tool_calls
+                ),
+                None,
+            )
+            if pending_response is not None:
+                completed_ids = {
+                    message.tool_call_id
+                    for message in messages
+                    if message.role == "tool" and message.tool_call_id
+                }
+                for call in pending_response.tool_calls:
+                    if call.id in completed_ids:
+                        continue
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_CALL_REQUESTED,
+                        turn=current_turn,
+                        tool_name=call.name,
+                    )
+                    started_at = time.perf_counter()
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_EXECUTION_STARTED,
+                        turn=current_turn,
+                        tool_name=call.name,
+                    )
+                    tool_call_count += 1
+                    try:
+                        if run_guard is not None:
+                            run_guard()
+                        result = self._execute_tool(
+                            run_id, call.id, call.name, call.arguments
+                        )
+                        content = json.dumps(result, ensure_ascii=False, default=str)
+                        duration_ms = (time.perf_counter() - started_at) * 1000
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_COMPLETED,
+                            turn=current_turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                        )
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                        raise
+                    except Exception as exc:
+                        content = json.dumps({"error": str(exc)}, ensure_ascii=False)
+                        duration_ms = (time.perf_counter() - started_at) * 1000
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_FAILED,
+                            turn=current_turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                            error_type=type(exc).__name__,
+                        )
+                    messages.append(
+                        Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                        )
+                    )
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=current_turn,
+                        tool_call_count=tool_call_count,
+                        run_guard=run_guard,
+                    )
+
+            # A RUNNING checkpoint can exist in the tiny interval after the
+            # final assistant response was stored but before COMPLETED was stored.
+            if messages and messages[-1].role == "assistant" and not messages[-1].tool_calls:
+                output = messages[-1].content or ""
+                self._save_checkpoint(
+                    checkpoint,
+                    run_id=run_id,
+                    messages=messages,
+                    status=RunStatus.COMPLETED,
+                    current_turn=current_turn,
+                    tool_call_count=tool_call_count,
+                    output=output,
+                    run_guard=run_guard,
+                )
+                self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=current_turn)
+                return AgentRunResult(
+                    run_id=run_id,
+                    output=output,
+                    turns=current_turn,
+                    tool_calls=tool_call_count,
+                )
+
+            for turn in range(current_turn + 1, self.max_turns + 1):
+                started_at = time.perf_counter()
+                self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
+                if run_guard is not None:
+                    run_guard()
+                response = self.provider.complete(
+                    messages,
+                    self.tools.schemas(self.allowed_tools),
+                )
+                self._emit(
+                    run_id,
+                    AgentEventType.MODEL_RESPONSE_RECEIVED,
+                    turn=turn,
+                    duration_ms=(time.perf_counter() - started_at) * 1000,
+                )
+                messages.append(response)
+                checkpoint = self._save_checkpoint(
+                    checkpoint,
+                    run_id=run_id,
+                    messages=messages,
+                    status=RunStatus.RUNNING,
+                    current_turn=turn,
+                    tool_call_count=tool_call_count,
+                    run_guard=run_guard,
+                )
+                if not response.tool_calls:
+                    output = response.content or ""
+                    self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.COMPLETED,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                        output=output,
+                        run_guard=run_guard,
+                    )
+                    self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=turn)
+                    return AgentRunResult(
+                        run_id=run_id,
+                        output=output,
+                        turns=turn,
+                        tool_calls=tool_call_count,
+                    )
+
+                for call in response.tool_calls:
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_CALL_REQUESTED,
+                        turn=turn,
+                        tool_name=call.name,
+                    )
+                    started_at = time.perf_counter()
+                    self._emit(
+                        run_id,
+                        AgentEventType.TOOL_EXECUTION_STARTED,
+                        turn=turn,
+                        tool_name=call.name,
+                    )
+                    tool_call_count += 1
+                    try:
+                        if run_guard is not None:
+                            run_guard()
+                        result = self._execute_tool(
+                            run_id, call.id, call.name, call.arguments
+                        )
+                        content = json.dumps(result, ensure_ascii=False, default=str)
+                        duration_ms = (time.perf_counter() - started_at) * 1000
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_COMPLETED,
+                            turn=turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                        )
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                        raise
+                    except Exception as exc:
+                        content = json.dumps({"error": str(exc)}, ensure_ascii=False)
+                        duration_ms = (time.perf_counter() - started_at) * 1000
+                        self._emit(
+                            run_id,
+                            AgentEventType.TOOL_EXECUTION_FAILED,
+                            turn=turn,
+                            tool_name=call.name,
+                            duration_ms=duration_ms,
+                            error_type=type(exc).__name__,
+                        )
+                    messages.append(
+                        Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                        )
+                    )
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                        run_guard=run_guard,
+                    )
+
+            raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+            raise
+        except Exception as exc:
+            self._save_checkpoint(
+                checkpoint,
+                run_id=run_id,
+                messages=messages,
+                status=RunStatus.FAILED,
+                current_turn=current_turn,
+                tool_call_count=tool_call_count,
+                run_guard=run_guard,
+            )
+            self._emit(
+                run_id,
+                AgentEventType.RUN_FAILED,
+                error_type=type(exc).__name__,
+            )
+            raise
+
+    def _execute_tool(
+        self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]
+    ) -> Any:
+        """Execute once per run/tool-call identity and replay a durable result on recovery."""
+        context = ToolExecutionContext.create(run_id, tool_call_id)
+        requested = ToolExecutionRecord(
+            run_id=run_id,
+            tool_call_id=tool_call_id,
+            idempotency_key=context.idempotency_key,
+            tool_name=name,
+            status=ToolExecutionStatus.RUNNING,
+        )
+        record, created = self.execution_ledger.start(requested)
+        if not created:
+            if record.status == ToolExecutionStatus.SUCCEEDED:
+                return json.loads(record.result_content or "null")
+            if record.status == ToolExecutionStatus.RUNNING:
+                raise ToolOutcomeUnknown(
+                    f"tool outcome is unknown for {name} ({tool_call_id}); "
+                    "reconcile the external side effect before retrying"
+                )
+            raise ToolExecutionPreviouslyFailed(
+                f"tool previously failed for {name} ({tool_call_id}); "
+                "manual reconciliation is required"
+            )
+
+        try:
+            result = self.tools.execute(
+                name,
+                arguments,
+                allowed_names=self.allowed_tools,
+                context=context,
+            )
+            serialized = json.dumps(result, ensure_ascii=False, default=str)
+            self.execution_ledger.succeed(context.idempotency_key, serialized)
+            return json.loads(serialized)
+        except Exception as exc:
+            self.execution_ledger.fail(context.idempotency_key, str(exc))
+            raise
+
+    def _save_checkpoint(
+        self,
+        previous: AgentRunState | None,
+        *,
+        run_id: str,
+        messages: list[Message],
+        status: RunStatus,
+        current_turn: int,
+        tool_call_count: int,
+        output: str | None = None,
+        run_guard: Callable[[], None] | None = None,
+    ) -> AgentRunState | None:
+        if self.checkpoint_store is None:
+            return None
+        state = AgentRunState(
+            run_id=run_id,
+            status=status,
+            messages=tuple(messages),
+            current_turn=current_turn,
+            tool_call_count=tool_call_count,
+            output=output,
+            provider_state=self._export_provider_state(),
+            version=previous.version if previous else 0,
+            created_at=previous.created_at if previous else AgentRunState(
+                run_id=run_id,
+                status=status,
+                messages=tuple(messages),
+            ).created_at,
+        )
+        if run_guard is not None:
+            run_guard()
+        return self.checkpoint_store.save(state)
+
+    def _export_provider_state(self) -> dict[str, Any]:
+        """Capture optional provider-specific continuation state in checkpoints."""
+        exporter = getattr(self.provider, "export_state", None)
+        if exporter is None:
+            return {}
+        state = exporter()
+        if not isinstance(state, dict):
+            raise TypeError("provider export_state() must return a dictionary")
+        return state
+
+    def _emit(
+        self,
+        run_id: str,
+        event_type: AgentEventType,
+        *,
+        turn: int | None = None,
+        tool_name: str | None = None,
+        duration_ms: float | None = None,
+        error_type: str | None = None,
+    ) -> None:
+        if self.event_handler is None:
+            return
+        event = AgentEvent.create(
+            run_id=run_id,
+            event_type=event_type,
+            turn=turn,
+            tool_name=tool_name,
+            duration_ms=duration_ms,
+            error_type=error_type,
+        )
+        try:
+            self.event_handler(event)
+        except Exception as exc:
+            # Observability integrations must not change Agent execution semantics.
+            logger.warning("Agent event handler failed: error_type=%s", type(exc).__name__)

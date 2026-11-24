@@ -1,0 +1,552 @@
+"""Persistent task queue for submitting and dispatching Agent runs."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Protocol
+
+
+class QueueTaskStatus(StrEnum):
+    PENDING = "pending"
+    CLAIMED = "claimed"
+    COMPLETED = "completed"
+    DEAD = "dead"
+
+
+@dataclass(frozen=True, slots=True)
+class QueueTask:
+    run_id: str
+    user_input: str
+    status: QueueTaskStatus
+    attempts: int
+    max_attempts: int
+    available_at: float
+    created_at: float
+    updated_at: float
+    lease_owner: str | None = None
+    lease_expires_at: float | None = None
+    lease_token: int = 0
+    last_error: str | None = None
+
+
+class RunQueueConflict(RuntimeError):
+    """Raised when a run_id is submitted with a different payload."""
+
+
+class QueueLeaseLost(RuntimeError):
+    """Raised when a queue operation is attempted with a stale claim."""
+
+
+class RunQueue(Protocol):
+    def submit(
+        self, run_id: str, user_input: str, *, max_attempts: int = 3,
+        now: float | None = None,
+    ) -> QueueTask: ...
+
+    def claim(
+        self, owner_id: str, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None: ...
+
+    def renew(
+        self, task: QueueTask, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None: ...
+
+    def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask: ...
+
+    def retry(
+        self, task: QueueTask, error: str, delay_seconds: float = 1.0,
+        *, now: float | None = None,
+    ) -> QueueTask: ...
+
+    def dead_letter(
+        self, task: QueueTask, error: str, *, now: float | None = None
+    ) -> QueueTask: ...
+
+    def load(self, run_id: str) -> QueueTask | None: ...
+
+    def list_dead_letters(self, limit: int = 100) -> list[QueueTask]: ...
+
+
+class InMemoryRunQueue:
+    """Thread-safe queue implementation for tests and local experiments."""
+
+    def __init__(self) -> None:
+        self._tasks: dict[str, QueueTask] = {}
+        self._lock = threading.RLock()
+
+    def submit(
+        self, run_id: str, user_input: str, *, max_attempts: int = 3,
+        now: float | None = None,
+    ) -> QueueTask:
+        _validate_submission(run_id, user_input, max_attempts)
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            existing = self._tasks.get(run_id)
+            if existing is not None:
+                if existing.user_input != user_input:
+                    raise RunQueueConflict(f"run_id already exists with another payload: {run_id}")
+                return existing
+            task = QueueTask(
+                run_id, user_input, QueueTaskStatus.PENDING, 0, max_attempts,
+                timestamp, timestamp, timestamp,
+            )
+            self._tasks[run_id] = task
+            return task
+
+    def claim(
+        self, owner_id: str, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None:
+        _validate_claim(owner_id, lease_seconds)
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            candidates = sorted(
+                self._tasks.values(),
+                key=lambda item: (item.created_at, item.run_id),
+            )
+            for current in candidates:
+                reclaimable = (
+                    current.status == QueueTaskStatus.PENDING
+                    and current.available_at <= timestamp
+                ) or (
+                    current.status == QueueTaskStatus.CLAIMED
+                    and (current.lease_expires_at or 0) <= timestamp
+                )
+                if not reclaimable:
+                    continue
+                if current.attempts >= current.max_attempts:
+                    self._tasks[current.run_id] = _dead(
+                        current, "maximum claim attempts exceeded", timestamp
+                    )
+                    continue
+                claimed = QueueTask(
+                    **{
+                        **_as_dict(current),
+                        "status": QueueTaskStatus.CLAIMED,
+                        "attempts": current.attempts + 1,
+                        "updated_at": timestamp,
+                        "lease_owner": owner_id,
+                        "lease_expires_at": timestamp + lease_seconds,
+                        "lease_token": current.lease_token + 1,
+                    }
+                )
+                self._tasks[current.run_id] = claimed
+                return claimed
+            return None
+
+    def renew(
+        self, task: QueueTask, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None:
+        _validate_claim(task.lease_owner or "", lease_seconds)
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            current = self._tasks.get(task.run_id)
+            if current is None or current.status != QueueTaskStatus.CLAIMED:
+                return None
+            if (
+                current.lease_owner != task.lease_owner
+                or current.lease_token != task.lease_token
+                or (current.lease_expires_at or 0) <= timestamp
+            ):
+                return None
+            renewed = QueueTask(
+                **{
+                    **_as_dict(current),
+                    "lease_expires_at": timestamp + lease_seconds,
+                    "updated_at": timestamp,
+                }
+            )
+            self._tasks[task.run_id] = renewed
+            return renewed
+
+    def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask:
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
+            completed = QueueTask(
+                **{
+                    **_as_dict(current),
+                    "status": QueueTaskStatus.COMPLETED,
+                    "updated_at": timestamp,
+                    "lease_owner": None,
+                    "lease_expires_at": None,
+                }
+            )
+            self._tasks[task.run_id] = completed
+            return completed
+
+    def retry(
+        self, task: QueueTask, error: str, delay_seconds: float = 1.0,
+        *, now: float | None = None,
+    ) -> QueueTask:
+        if delay_seconds < 0:
+            raise ValueError("delay_seconds must not be negative")
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
+            if current.attempts >= current.max_attempts:
+                updated = _dead(current, error, timestamp)
+            else:
+                updated = QueueTask(
+                    **{
+                        **_as_dict(current),
+                        "status": QueueTaskStatus.PENDING,
+                        "available_at": timestamp + delay_seconds,
+                        "updated_at": timestamp,
+                        "lease_owner": None,
+                        "lease_expires_at": None,
+                        "last_error": error,
+                    }
+                )
+            self._tasks[task.run_id] = updated
+            return updated
+
+    def dead_letter(
+        self, task: QueueTask, error: str, *, now: float | None = None
+    ) -> QueueTask:
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            current = _require_claim(self._tasks.get(task.run_id), task, timestamp)
+            updated = _dead(current, error, timestamp)
+            self._tasks[task.run_id] = updated
+            return updated
+
+    def load(self, run_id: str) -> QueueTask | None:
+        with self._lock:
+            return self._tasks.get(run_id)
+
+    def list_dead_letters(self, limit: int = 100) -> list[QueueTask]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        with self._lock:
+            items = [
+                task for task in self._tasks.values()
+                if task.status == QueueTaskStatus.DEAD
+            ]
+            return sorted(items, key=lambda item: item.updated_at)[:limit]
+
+
+class SQLiteRunQueue:
+    """SQLite-backed queue with atomic claims and expiring visibility leases."""
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = str(database)
+        self._lock = threading.RLock()
+        with self._connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS agent_run_queue (
+                    run_id TEXT PRIMARY KEY,
+                    user_input TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    attempts INTEGER NOT NULL,
+                    max_attempts INTEGER NOT NULL,
+                    available_at REAL NOT NULL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    lease_owner TEXT,
+                    lease_expires_at REAL,
+                    lease_token INTEGER NOT NULL,
+                    last_error TEXT
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_agent_run_queue_ready
+                ON agent_run_queue(status, available_at, created_at)
+                """
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database, timeout=10.0)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def submit(
+        self, run_id: str, user_input: str, *, max_attempts: int = 3,
+        now: float | None = None,
+    ) -> QueueTask:
+        _validate_submission(run_id, user_input, max_attempts)
+        timestamp = time.time() if now is None else now
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is not None:
+                existing = _from_row(row)
+                if existing.user_input != user_input:
+                    raise RunQueueConflict(f"run_id already exists with another payload: {run_id}")
+                return existing
+            connection.execute(
+                """
+                INSERT INTO agent_run_queue(
+                    run_id, user_input, status, attempts, max_attempts,
+                    available_at, created_at, updated_at, lease_owner,
+                    lease_expires_at, lease_token, last_error
+                ) VALUES (?, ?, ?, 0, ?, ?, ?, ?, NULL, NULL, 0, NULL)
+                """,
+                (
+                    run_id, user_input, QueueTaskStatus.PENDING.value,
+                    max_attempts, timestamp, timestamp, timestamp,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            return _from_row(row)
+
+    def claim(
+        self, owner_id: str, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None:
+        _validate_claim(owner_id, lease_seconds)
+        timestamp = time.time() if now is None else now
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """
+                UPDATE agent_run_queue
+                SET status = ?, last_error = COALESCE(last_error, ?),
+                    updated_at = ?, lease_owner = NULL, lease_expires_at = NULL
+                WHERE attempts >= max_attempts AND (
+                    (status = ? AND available_at <= ?)
+                    OR (status = ? AND lease_expires_at <= ?)
+                )
+                """,
+                (
+                    QueueTaskStatus.DEAD.value, "maximum claim attempts exceeded",
+                    timestamp, QueueTaskStatus.PENDING.value, timestamp,
+                    QueueTaskStatus.CLAIMED.value, timestamp,
+                ),
+            )
+            row = connection.execute(
+                """
+                SELECT * FROM agent_run_queue
+                WHERE attempts < max_attempts AND (
+                    (status = ? AND available_at <= ?)
+                    OR (status = ? AND lease_expires_at <= ?)
+                )
+                ORDER BY created_at, run_id
+                LIMIT 1
+                """,
+                (
+                    QueueTaskStatus.PENDING.value, timestamp,
+                    QueueTaskStatus.CLAIMED.value, timestamp,
+                ),
+            ).fetchone()
+            if row is None:
+                return None
+            token = int(row["lease_token"]) + 1
+            expires_at = timestamp + lease_seconds
+            connection.execute(
+                """
+                UPDATE agent_run_queue
+                SET status = ?, attempts = attempts + 1, updated_at = ?,
+                    lease_owner = ?, lease_expires_at = ?, lease_token = ?
+                WHERE run_id = ?
+                """,
+                (
+                    QueueTaskStatus.CLAIMED.value, timestamp, owner_id,
+                    expires_at, token, row["run_id"],
+                ),
+            )
+            claimed = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (row["run_id"],)
+            ).fetchone()
+            return _from_row(claimed)
+
+    def renew(
+        self, task: QueueTask, lease_seconds: float, *, now: float | None = None
+    ) -> QueueTask | None:
+        if lease_seconds <= 0:
+            raise ValueError("lease_seconds must be positive")
+        timestamp = time.time() if now is None else now
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                """
+                UPDATE agent_run_queue SET lease_expires_at = ?, updated_at = ?
+                WHERE run_id = ? AND status = ? AND lease_owner = ?
+                    AND lease_token = ? AND lease_expires_at > ?
+                """,
+                (
+                    timestamp + lease_seconds, timestamp, task.run_id,
+                    QueueTaskStatus.CLAIMED.value, task.lease_owner,
+                    task.lease_token, timestamp,
+                ),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (task.run_id,)
+            ).fetchone()
+            return _from_row(row)
+
+    def complete(self, task: QueueTask, *, now: float | None = None) -> QueueTask:
+        timestamp = time.time() if now is None else now
+        return self._finish_claim(
+            task, QueueTaskStatus.COMPLETED, None, timestamp, None
+        )
+
+    def retry(
+        self, task: QueueTask, error: str, delay_seconds: float = 1.0,
+        *, now: float | None = None,
+    ) -> QueueTask:
+        if delay_seconds < 0:
+            raise ValueError("delay_seconds must not be negative")
+        timestamp = time.time() if now is None else now
+        if task.attempts >= task.max_attempts:
+            return self.dead_letter(task, error, now=timestamp)
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._assert_claim(connection, task, timestamp)
+            connection.execute(
+                """
+                UPDATE agent_run_queue
+                SET status = ?, available_at = ?, updated_at = ?,
+                    lease_owner = NULL, lease_expires_at = NULL, last_error = ?
+                WHERE run_id = ?
+                """,
+                (
+                    QueueTaskStatus.PENDING.value, timestamp + delay_seconds,
+                    timestamp, error, task.run_id,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (task.run_id,)
+            ).fetchone()
+            return _from_row(row)
+
+    def dead_letter(
+        self, task: QueueTask, error: str, *, now: float | None = None
+    ) -> QueueTask:
+        timestamp = time.time() if now is None else now
+        return self._finish_claim(
+            task, QueueTaskStatus.DEAD, error, timestamp, error
+        )
+
+    def _finish_claim(
+        self, task: QueueTask, status: QueueTaskStatus, error: str | None,
+        timestamp: float, last_error: str | None,
+    ) -> QueueTask:
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._assert_claim(connection, task, timestamp)
+            connection.execute(
+                """
+                UPDATE agent_run_queue
+                SET status = ?, updated_at = ?, lease_owner = NULL,
+                    lease_expires_at = NULL, last_error = ?
+                WHERE run_id = ?
+                """,
+                (status.value, timestamp, last_error, task.run_id),
+            )
+            return _from_row(
+                connection.execute(
+                    "SELECT * FROM agent_run_queue WHERE run_id = ?", (task.run_id,)
+                ).fetchone()
+            )
+
+    def _assert_claim(
+        self, connection: sqlite3.Connection, task: QueueTask, now: float
+    ) -> None:
+        row = connection.execute(
+            "SELECT * FROM agent_run_queue WHERE run_id = ?", (task.run_id,)
+        ).fetchone()
+        if row is None or (
+            row["status"] != QueueTaskStatus.CLAIMED.value
+            or row["lease_owner"] != task.lease_owner
+            or int(row["lease_token"]) != task.lease_token
+            or float(row["lease_expires_at"] or 0) <= now
+        ):
+            raise QueueLeaseLost(f"queue claim lost for run: {task.run_id}")
+
+    def load(self, run_id: str) -> QueueTask | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        return _from_row(row) if row else None
+
+    def list_dead_letters(self, limit: int = 100) -> list[QueueTask]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM agent_run_queue WHERE status = ?
+                ORDER BY updated_at LIMIT ?
+                """,
+                (QueueTaskStatus.DEAD.value, limit),
+            ).fetchall()
+        return [_from_row(row) for row in rows]
+
+
+def _validate_submission(run_id: str, user_input: str, max_attempts: int) -> None:
+    if not run_id or not user_input.strip():
+        raise ValueError("run_id and non-empty user_input are required")
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be at least 1")
+
+
+def _validate_claim(owner_id: str, lease_seconds: float) -> None:
+    if not owner_id or lease_seconds <= 0:
+        raise ValueError("owner_id and positive lease_seconds are required")
+
+
+def _require_claim(
+    current: QueueTask | None, requested: QueueTask, now: float
+) -> QueueTask:
+    if current is None or (
+        current.status != QueueTaskStatus.CLAIMED
+        or current.lease_owner != requested.lease_owner
+        or current.lease_token != requested.lease_token
+        or (current.lease_expires_at or 0) <= now
+    ):
+        raise QueueLeaseLost(f"queue claim lost for run: {requested.run_id}")
+    return current
+
+
+def _dead(task: QueueTask, error: str, timestamp: float) -> QueueTask:
+    return QueueTask(
+        **{
+            **_as_dict(task),
+            "status": QueueTaskStatus.DEAD,
+            "updated_at": timestamp,
+            "lease_owner": None,
+            "lease_expires_at": None,
+            "last_error": error,
+        }
+    )
+
+
+def _as_dict(task: QueueTask) -> dict[str, object]:
+    return {
+        field: getattr(task, field)
+        for field in QueueTask.__dataclass_fields__
+    }
+
+
+def _from_row(row: sqlite3.Row) -> QueueTask:
+    return QueueTask(
+        run_id=row["run_id"],
+        user_input=row["user_input"],
+        status=QueueTaskStatus(row["status"]),
+        attempts=int(row["attempts"]),
+        max_attempts=int(row["max_attempts"]),
+        available_at=float(row["available_at"]),
+        created_at=float(row["created_at"]),
+        updated_at=float(row["updated_at"]),
+        lease_owner=row["lease_owner"],
+        lease_expires_at=(
+            float(row["lease_expires_at"])
+            if row["lease_expires_at"] is not None else None
+        ),
+        lease_token=int(row["lease_token"]),
+        last_error=row["last_error"],
+    )
