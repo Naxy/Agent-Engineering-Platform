@@ -308,7 +308,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
                         raise
                     except Exception as exc:
                         content = json.dumps({"error": str(exc)}, ensure_ascii=False)
@@ -384,6 +384,7 @@ class Agent:
                     status=RunStatus.RUNNING,
                     current_turn=turn,
                     tool_call_count=tool_call_count,
+                    run_guard=run_guard,
                 )
                 if not response.tool_calls:
                     output = response.content or ""
@@ -433,7 +434,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
                         raise
                     except Exception as exc:
                         content = json.dumps({"error": str(exc)}, ensure_ascii=False)
@@ -465,7 +466,7 @@ class Agent:
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
-        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
             raise
         except Exception as exc:
             self._save_checkpoint(
