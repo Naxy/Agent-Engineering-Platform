@@ -6,6 +6,10 @@ from typing import Any
 
 import pytest
 
+from agent_engineering.agent import Agent
+from agent_engineering.checkpoint import AgentRunState, InMemoryCheckpointStore, RunStatus
+from agent_engineering.models import Message
+from agent_engineering.tools import ToolRegistry
 from agent_engineering.worker import (
     AgentWorker,
     InMemoryWorkerLeaseStore,
@@ -107,11 +111,8 @@ def test_agent_worker_reports_lost_lease() -> None:
         def renew(self, lease, lease_seconds, *, now=None):
             return None
 
-    started = threading.Event()
-
     class SlowAgent:
         def resume(self, run_id: str, *, run_guard=None) -> str:
-            started.set()
             time.sleep(0.06)
             if run_guard is not None:
                 run_guard()
@@ -126,3 +127,47 @@ def test_agent_worker_reports_lost_lease() -> None:
     )
     with pytest.raises(WorkerLeaseLost, match="lost lease"):
         worker.resume("run-lost")
+
+
+
+def test_agent_preserves_running_checkpoint_when_lease_lost_during_model_call() -> None:
+    class LosingLeaseStore(InMemoryWorkerLeaseStore):
+        def renew(self, lease, lease_seconds, *, now=None):
+            return None
+
+    class SlowProvider:
+        def complete(self, messages, tools=()):
+            time.sleep(0.06)
+            return Message(role="assistant", content="done")
+
+    checkpoints = InMemoryCheckpointStore()
+    checkpoints.save(
+        AgentRunState(
+            run_id="run-guarded",
+            status=RunStatus.RUNNING,
+            messages=(
+                Message(role="system", content="Be helpful"),
+                Message(role="user", content="Continue"),
+            ),
+        )
+    )
+    agent = Agent(
+        provider=SlowProvider(),
+        tools=ToolRegistry(),
+        checkpoint_store=checkpoints,
+    )
+    worker = AgentWorker(
+        agent,
+        LosingLeaseStore(),
+        owner_id="worker-guarded",
+        lease_seconds=0.04,
+        heartbeat_interval=0.01,
+    )
+
+    with pytest.raises(WorkerLeaseLost, match="lost lease"):
+        worker.resume("run-guarded")
+
+    saved = checkpoints.load("run-guarded")
+    assert saved is not None
+    assert saved.status == RunStatus.RUNNING
+    assert saved.messages[-1].role == "user"
