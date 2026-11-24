@@ -203,7 +203,7 @@ class SQLiteWorkerLeaseStore:
 
 
 class AgentWorker:
-    """Run Agent.resume while holding and heartbeating a distributed-capable lease."""
+    """Run Agent.resume while holding and heartbeating a shared-store lease."""
 
     def __init__(
         self,
@@ -241,9 +241,13 @@ class AgentWorker:
         def heartbeat() -> None:
             while not stop.wait(self.heartbeat_interval):
                 with lease_lock:
-                    renewed = self.lease_store.renew(
-                        current_lease[0], self.lease_seconds
-                    )
+                    try:
+                        renewed = self.lease_store.renew(
+                            current_lease[0], self.lease_seconds
+                        )
+                    except Exception:
+                        lost.set()
+                        return
                     if renewed is None:
                         lost.set()
                         return
@@ -253,6 +257,7 @@ class AgentWorker:
             target=heartbeat, name=f"agent-lease-{run_id}", daemon=True
         )
         thread.start()
+
         def ensure_lease() -> None:
             if lost.is_set():
                 raise WorkerLeaseLost(
