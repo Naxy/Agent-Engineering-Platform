@@ -179,7 +179,7 @@ class SQLiteCheckpointStore:
                     f"stale checkpoint for {state.run_id}: expected {expected}, actual {actual}"
                 )
             previous = AgentRunState.from_dict(json.loads(row["state_json"])) if row else None
-            committed = _committed_state(state, actual + 1, previous)
+            committed = _committed_state(copy.deepcopy(state), actual + 1, previous)
             payload = json.dumps(committed.to_dict(), ensure_ascii=False, separators=(",", ":"))
             connection.execute(
                 """
@@ -192,7 +192,7 @@ class SQLiteCheckpointStore:
                 """,
                 (state.run_id, committed.version, payload, committed.updated_at),
             )
-            return committed
+            return copy.deepcopy(committed)
 
     def load(self, run_id: str) -> AgentRunState | None:
         with self._connect() as connection:
