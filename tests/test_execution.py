@@ -28,7 +28,13 @@ def _running_checkpoint(store: InMemoryCheckpointStore, run_id: str, call_id: st
                 Message(role="user", content="Run the tool"),
                 Message(
                     role="assistant",
-                    tool_calls=(ToolCall(id=call_id, name="side_effect", arguments={"value": "x"}),),
+                    tool_calls=(
+                        ToolCall(
+                            id=call_id,
+                            name="side_effect",
+                            arguments={"value": "x"},
+                        ),
+                    ),
                 ),
             ),
             current_turn=1,
