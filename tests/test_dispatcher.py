@@ -204,3 +204,19 @@ def test_dispatcher_heartbeats_queue_claim_during_long_agent_run(tmp_path: Any) 
 
     assert not thread.is_alive()
     assert outcomes[0].task.status == QueueTaskStatus.COMPLETED
+
+
+
+def test_dispatcher_dead_letters_payload_conflicting_with_checkpoint(
+    tmp_path: Any,
+) -> None:
+    dispatcher, agent, _, provider = build_dispatcher(tmp_path)
+    dispatcher.submit("new queue payload", run_id="run-conflict")
+    agent.initialize_run("original checkpoint input", run_id="run-conflict")
+
+    outcome = dispatcher.run_once()
+
+    assert outcome is not None
+    assert outcome.task.status == QueueTaskStatus.DEAD
+    assert "does not match" in (outcome.error or "")
+    assert provider.calls == 0
