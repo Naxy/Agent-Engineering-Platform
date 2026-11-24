@@ -67,14 +67,40 @@ class RunDispatcher:
         return self.queue.submit(identifier, user_input, max_attempts=max_attempts)
 
     def run_once(self) -> DispatchResult | None:
-        """Claim and execute one task; return None when no task is currently ready."""
+        """Claim and execute one task while heartbeating its queue visibility lease."""
         if self._stop.is_set():
             return None
         task = self.queue.claim(self.owner_id, self.queue_lease_seconds)
         if task is None:
             return None
 
+        stop_heartbeat = threading.Event()
+        claim_lost = threading.Event()
+        interval = self.queue_lease_seconds / 3
+
+        def heartbeat() -> None:
+            while not stop_heartbeat.wait(interval):
+                try:
+                    renewed = self.queue.renew(task, self.queue_lease_seconds)
+                except Exception:
+                    claim_lost.set()
+                    return
+                if renewed is None:
+                    claim_lost.set()
+                    return
+
+        def ensure_claim() -> None:
+            if claim_lost.is_set():
+                raise QueueLeaseLost(f"dispatcher lost queue claim: {task.run_id}")
+
+        heartbeat_thread = threading.Thread(
+            target=heartbeat,
+            name=f"agent-queue-{task.run_id}",
+            daemon=True,
+        )
+        heartbeat_thread.start()
         try:
+            ensure_claim()
             state = self.agent.checkpoint_store.load(task.run_id)
             if state is None:
                 self.agent.initialize_run(task.user_input, run_id=task.run_id)
@@ -85,6 +111,7 @@ class RunDispatcher:
                     turns=state.current_turn,
                     tool_calls=state.tool_call_count,
                 )
+                ensure_claim()
                 completed = self.queue.complete(task)
                 return DispatchResult(completed, result)
             elif state.status == RunStatus.FAILED:
@@ -98,22 +125,32 @@ class RunDispatcher:
                 )
                 return DispatchResult(dead, error=dead.last_error)
 
-            result = self.worker.resume(task.run_id)
+            result = self.worker.resume(task.run_id, run_guard=ensure_claim)
+            ensure_claim()
             completed = self.queue.complete(task)
             return DispatchResult(completed, result)
+        except QueueLeaseLost as exc:
+            current = self.queue.load(task.run_id)
+            return DispatchResult(current or task, error=str(exc))
         except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
+            ensure_claim()
             retried = self.queue.retry(
                 task, f"{type(exc).__name__}: {exc}", self.retry_delay_seconds
             )
             return DispatchResult(retried, error=retried.last_error)
         except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed) as exc:
+            ensure_claim()
             dead = self.queue.dead_letter(task, f"{type(exc).__name__}: {exc}")
             return DispatchResult(dead, error=dead.last_error)
         except Exception as exc:
             # Do not automatically retry arbitrary Agent/provider/tool errors:
             # Agent may have persisted FAILED, or an external side effect may be uncertain.
+            ensure_claim()
             dead = self.queue.dead_letter(task, f"{type(exc).__name__}: {exc}")
             return DispatchResult(dead, error=dead.last_error)
+        finally:
+            stop_heartbeat.set()
+            heartbeat_thread.join(timeout=max(1.0, interval * 2))
 
     def run_forever(self, *, poll_interval: float = 0.5) -> None:
         """Poll until shutdown; shutdown stops new claims but does not interrupt a run."""
