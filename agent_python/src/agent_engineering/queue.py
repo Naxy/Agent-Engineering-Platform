@@ -364,8 +364,8 @@ class SQLiteRunQueue:
     def renew(
         self, task: QueueTask, lease_seconds: float, *, now: float | None = None
     ) -> QueueTask | None:
-        if lease_seconds <= 0:
-            raise ValueError("lease_seconds must be positive")
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("lease_seconds must be finite and positive")
         timestamp = time.time() if now is None else now
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
