@@ -101,3 +101,25 @@ def test_sqlite_concurrent_claim_has_single_winner(tmp_path: Any) -> None:
     winners = [claim for claim in claims if claim is not None]
     assert len(winners) == 1
     assert winners[0].lease_token == 1
+
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_claim_heartbeat_renews_visibility_lease(
+    store_kind: str, tmp_path: Any
+) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / "renew.db")
+    )
+    queue.submit("run-renew", "long task", now=100)
+    claim = queue.claim("worker-a", 5, now=100)
+    assert claim is not None
+
+    renewed = queue.renew(claim, 10, now=104)
+    assert renewed is not None
+    assert renewed.lease_expires_at == 114
+    assert queue.claim("worker-b", 5, now=105) is None
+
+    assert queue.renew(claim, 10, now=115) is None
