@@ -1,0 +1,282 @@
+"""Worker leases and a heartbeat-backed wrapper for Agent recovery."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+from uuid import uuid4
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerLease:
+    """A time-bounded claim over one Agent run."""
+
+    run_id: str
+    owner_id: str
+    expires_at: float
+    fencing_token: int
+
+
+class WorkerLeaseStore(Protocol):
+    """Atomic lease operations shared by competing workers."""
+
+    def acquire(
+        self, run_id: str, owner_id: str, lease_seconds: float, *, now: float | None = None
+    ) -> WorkerLease | None: ...
+
+    def renew(
+        self, lease: WorkerLease, lease_seconds: float, *, now: float | None = None
+    ) -> WorkerLease | None: ...
+
+    def release(self, lease: WorkerLease) -> bool: ...
+
+    def load(self, run_id: str) -> WorkerLease | None: ...
+
+
+class WorkerLeaseUnavailable(RuntimeError):
+    """Raised when another worker currently owns a run lease."""
+
+
+class WorkerLeaseLost(RuntimeError):
+    """Raised when the worker can no longer prove ownership of a run."""
+
+
+class InMemoryWorkerLeaseStore:
+    """Thread-safe lease store for tests and single-process experiments."""
+
+    def __init__(self) -> None:
+        self._leases: dict[str, WorkerLease] = {}
+        self._lock = threading.RLock()
+
+    def acquire(
+        self, run_id: str, owner_id: str, lease_seconds: float, *, now: float | None = None
+    ) -> WorkerLease | None:
+        _validate_request(run_id, owner_id, lease_seconds)
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            current = self._leases.get(run_id)
+            if current is not None and current.expires_at > timestamp:
+                return None
+            token = current.fencing_token + 1 if current else 1
+            lease = WorkerLease(run_id, owner_id, timestamp + lease_seconds, token)
+            self._leases[run_id] = lease
+            return lease
+
+    def renew(
+        self, lease: WorkerLease, lease_seconds: float, *, now: float | None = None
+    ) -> WorkerLease | None:
+        _validate_request(lease.run_id, lease.owner_id, lease_seconds)
+        timestamp = time.time() if now is None else now
+        with self._lock:
+            current = self._leases.get(lease.run_id)
+            if not _owns(current, lease) or current.expires_at <= timestamp:
+                return None
+            renewed = WorkerLease(
+                lease.run_id, lease.owner_id, timestamp + lease_seconds, lease.fencing_token
+            )
+            self._leases[lease.run_id] = renewed
+            return renewed
+
+    def release(self, lease: WorkerLease) -> bool:
+        with self._lock:
+            current = self._leases.get(lease.run_id)
+            if not _owns(current, lease):
+                return False
+            self._leases[lease.run_id] = WorkerLease(
+                current.run_id, current.owner_id, 0.0, current.fencing_token
+            )
+            return True
+
+    def load(self, run_id: str) -> WorkerLease | None:
+        with self._lock:
+            return self._leases.get(run_id)
+
+
+class SQLiteWorkerLeaseStore:
+    """SQLite lease store using BEGIN IMMEDIATE for atomic acquisition."""
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = str(database)
+        self._lock = threading.RLock()
+        with self._connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS worker_leases (
+                    run_id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    expires_at REAL NOT NULL,
+                    fencing_token INTEGER NOT NULL
+                )
+                """
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database, timeout=10.0)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def acquire(
+        self, run_id: str, owner_id: str, lease_seconds: float, *, now: float | None = None
+    ) -> WorkerLease | None:
+        _validate_request(run_id, owner_id, lease_seconds)
+        timestamp = time.time() if now is None else now
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM worker_leases WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is not None and float(row["expires_at"]) > timestamp:
+                return None
+            token = int(row["fencing_token"]) + 1 if row else 1
+            expires_at = timestamp + lease_seconds
+            connection.execute(
+                """
+                INSERT INTO worker_leases(run_id, owner_id, expires_at, fencing_token)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(run_id) DO UPDATE SET
+                    owner_id = excluded.owner_id,
+                    expires_at = excluded.expires_at,
+                    fencing_token = excluded.fencing_token
+                """,
+                (run_id, owner_id, expires_at, token),
+            )
+            return WorkerLease(run_id, owner_id, expires_at, token)
+
+    def renew(
+        self, lease: WorkerLease, lease_seconds: float, *, now: float | None = None
+    ) -> WorkerLease | None:
+        _validate_request(lease.run_id, lease.owner_id, lease_seconds)
+        timestamp = time.time() if now is None else now
+        expires_at = timestamp + lease_seconds
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                """
+                UPDATE worker_leases SET expires_at = ?
+                WHERE run_id = ? AND owner_id = ? AND fencing_token = ? AND expires_at > ?
+                """,
+                (
+                    expires_at,
+                    lease.run_id,
+                    lease.owner_id,
+                    lease.fencing_token,
+                    timestamp,
+                ),
+            )
+            if cursor.rowcount != 1:
+                return None
+            return WorkerLease(
+                lease.run_id, lease.owner_id, expires_at, lease.fencing_token
+            )
+
+    def release(self, lease: WorkerLease) -> bool:
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                """
+                UPDATE worker_leases SET expires_at = 0
+                WHERE run_id = ? AND owner_id = ? AND fencing_token = ?
+                """,
+                (lease.run_id, lease.owner_id, lease.fencing_token),
+            )
+            return cursor.rowcount == 1
+
+    def load(self, run_id: str) -> WorkerLease | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM worker_leases WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return WorkerLease(
+            run_id=row["run_id"],
+            owner_id=row["owner_id"],
+            expires_at=float(row["expires_at"]),
+            fencing_token=int(row["fencing_token"]),
+        )
+
+
+class AgentWorker:
+    """Run Agent.resume while holding and heartbeating a distributed-capable lease."""
+
+    def __init__(
+        self,
+        agent: object,
+        lease_store: WorkerLeaseStore,
+        *,
+        owner_id: str | None = None,
+        lease_seconds: float = 30.0,
+        heartbeat_interval: float | None = None,
+    ) -> None:
+        if lease_seconds <= 0:
+            raise ValueError("lease_seconds must be positive")
+        interval = heartbeat_interval or lease_seconds / 3
+        if interval <= 0 or interval >= lease_seconds:
+            raise ValueError("heartbeat_interval must be positive and less than lease_seconds")
+        self.agent = agent
+        self.lease_store = lease_store
+        self.owner_id = owner_id or str(uuid4())
+        self.lease_seconds = lease_seconds
+        self.heartbeat_interval = interval
+
+    def resume(self, run_id: str):
+        """Acquire exclusive ownership, renew it in the background, and resume the run."""
+        lease = self.lease_store.acquire(
+            run_id, self.owner_id, self.lease_seconds
+        )
+        if lease is None:
+            raise WorkerLeaseUnavailable(f"run is already leased: {run_id}")
+
+        stop = threading.Event()
+        lost = threading.Event()
+        lease_lock = threading.Lock()
+        current_lease = [lease]
+
+        def heartbeat() -> None:
+            while not stop.wait(self.heartbeat_interval):
+                with lease_lock:
+                    renewed = self.lease_store.renew(
+                        current_lease[0], self.lease_seconds
+                    )
+                    if renewed is None:
+                        lost.set()
+                        return
+                    current_lease[0] = renewed
+
+        thread = threading.Thread(
+            target=heartbeat, name=f"agent-lease-{run_id}", daemon=True
+        )
+        thread.start()
+        try:
+            result = self.agent.resume(run_id)
+            if lost.is_set():
+                raise WorkerLeaseLost(f"worker lost lease while resuming run: {run_id}")
+            return result
+        finally:
+            stop.set()
+            thread.join(timeout=max(1.0, self.heartbeat_interval * 2))
+            with lease_lock:
+                self.lease_store.release(current_lease[0])
+
+
+def _validate_request(run_id: str, owner_id: str, lease_seconds: float) -> None:
+    if not run_id or not owner_id:
+        raise ValueError("run_id and owner_id must not be empty")
+    if lease_seconds <= 0:
+        raise ValueError("lease_seconds must be positive")
+
+
+def _owns(current: WorkerLease | None, requested: WorkerLease) -> bool:
+    return current is not None and (
+        current.run_id,
+        current.owner_id,
+        current.fencing_token,
+    ) == (
+        requested.run_id,
+        requested.owner_id,
+        requested.fencing_token,
+    )
