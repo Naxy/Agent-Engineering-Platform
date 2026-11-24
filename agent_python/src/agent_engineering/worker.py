@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
 
+from agent_engineering.agent import RunGuardRejected
+
 
 @dataclass(frozen=True, slots=True)
 class WorkerLease:
@@ -41,7 +43,7 @@ class WorkerLeaseUnavailable(RuntimeError):
     """Raised when another worker currently owns a run lease."""
 
 
-class WorkerLeaseLost(RuntimeError):
+class WorkerLeaseLost(RunGuardRejected):
     """Raised when the worker can no longer prove ownership of a run."""
 
 
@@ -251,10 +253,15 @@ class AgentWorker:
             target=heartbeat, name=f"agent-lease-{run_id}", daemon=True
         )
         thread.start()
-        try:
-            result = self.agent.resume(run_id)
+        def ensure_lease() -> None:
             if lost.is_set():
-                raise WorkerLeaseLost(f"worker lost lease while resuming run: {run_id}")
+                raise WorkerLeaseLost(
+                    f"worker lost lease while resuming run: {run_id}"
+                )
+
+        try:
+            result = self.agent.resume(run_id, run_guard=ensure_lease)
+            ensure_lease()
             return result
         finally:
             stop.set()
