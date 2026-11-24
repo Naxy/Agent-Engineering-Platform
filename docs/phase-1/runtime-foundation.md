@@ -54,6 +54,40 @@ assert restored == saved
 
 Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应、每个工具结果、运行完成和运行失败都会保存快照。`Agent.resume(run_id)` 可加载 RUNNING 状态，恢复 Provider continuation state，补齐尚未持久化的工具结果，并继续 Agent Loop。仅允许恢复 RUNNING 状态；不存在的 run_id 或已完成/失败的运行会被拒绝。
 
+### Tool Execution Reliability
+
+新增 `agent_engineering.execution`：
+
+- `ToolExecutionContext`：以 `SHA-256(run_id + ":" + tool_call_id)` 生成稳定幂等键；不同工具调用不会因参数相同而共享 key。
+- `ToolExecutionRecord` / `ExecutionLedger`：记录工具名、run/tool-call 身份、状态和序列化结果。
+- `InMemoryExecutionLedger`：测试/单进程实现。
+- `SQLiteExecutionLedger`：持久化实现，支持跨 Agent 实例重建后复用已成功结果。
+- `FunctionTool.context_handler`：可选的显式上下文处理入口，接收 `(ToolExecutionContext, arguments)`；旧的 `handler(**arguments)` 签名保持兼容。
+
+状态策略：
+
+| Ledger 状态 | 恢复行为 |
+| --- | --- |
+| `running` | 抛出 `ToolOutcomeUnknown`，停止自动执行，保留 Run 为 RUNNING |
+| `succeeded` | 直接复用持久化的 tool result，不重新调用 handler |
+| `failed` | 抛出 `ToolExecutionPreviouslyFailed`，要求人工对账，不自动重试 |
+
+跨进程使用示例：
+
+~~~python
+from agent_engineering.execution import SQLiteExecutionLedger
+
+ledger = SQLiteExecutionLedger("agent-state.db")
+agent = Agent(
+    provider=provider,
+    tools=tools,
+    checkpoint_store=SQLiteCheckpointStore("agent-state.db"),
+    execution_ledger=ledger,
+)
+~~~
+
+只有通过 `context_handler` 接收幂等键的工具，才能把 key 传递给下游 API/数据库以实现外部幂等。旧 handler 仍受 Ledger 本地去重保护，但若发生外部副作用后进程崩溃，不能据此推断外部系统不会重复执行。
+
 ### 可观测性与故障隔离
 
 - 事件不默认携带用户输入、工具参数或工具结果。
@@ -68,11 +102,16 @@ Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应�
 
 - `Agent.resume(run_id)` 已提供基础恢复入口，但仍是单进程同步执行模型；尚未实现多 Worker 租约、运行所有权或分布式并发恢复。
 - Checkpoint 同时保存规范化 messages 与可选 provider_state。OpenAI Responses Provider 的 state schema 当前为版本 1；其他 Provider 如需恢复私有 continuation state，必须实现兼容的 export/import。
-- 不承诺 exactly-once。副作用工具在执行成功、结果 checkpoint 持久化之前发生进程崩溃，恢复后可能重复执行；resume 会跳过已有 tool message 的调用，但无法判断未落盘的外部副作用是否已发生。
-- 初期恢复语义应按 at-least-once 设计；副作用工具需幂等或使用 idempotency key。
+- Tool Execution Ledger 会在执行前持久化 RUNNING，在得到结果后持久化 SUCCEEDED，再写入 Agent message/checkpoint。恢复时若 Ledger 已有 SUCCEEDED 记录，会复用结果而不再次执行工具。
+- 如果进程在工具执行期间崩溃，Ledger 留下 RUNNING；恢复会抛出 `ToolOutcomeUnknown` 并保持 Agent Run 为 RUNNING，不会盲目重放。操作者必须先向外部系统核对结果，再调用 Ledger 的状态转换能力完成对账。
+- 工具明确失败会记录 FAILED；恢复不会自动重试，避免把不确定的外部副作用当成安全重试。
+- 不承诺 exactly-once。Ledger 只能保证本地执行记录与 Agent 恢复行为；外部系统副作用必须由工具通过传入的稳定 idempotency key 实现幂等，或提供可查询/对账接口。
 - SQLite 适合本地持久化，不是分布式锁、集群协调或高可用存储。
 - 没有并发调度、队列、取消信号、强制工具超时或执行沙箱。
 - allowlist 是工具名称级别的基础控制，不等于参数级授权、用户/租户 RBAC 或高风险操作人工审批。
+- 默认 InMemoryExecutionLedger 只在当前进程内有效。跨进程恢复必须显式注入 SQLiteExecutionLedger，并在运行和恢复时使用同一数据库文件。
+- SQLite Ledger 与 Checkpoint Store 可使用同一 SQLite 文件，但目前分别提交事务；外部副作用不可能纳入 SQLite 事务。
+- 尚无 Worker lease、租约过期、分布式并发所有权或自动对账；多个 Worker 同时恢复同一 run 仍不安全。
 - Provider 请求仍为同步 HTTP 调用，重试、熔断、流式响应和 Token 统计尚未实现。
 
 ## 验收标准
@@ -90,4 +129,4 @@ Agent 构造时可注入 `checkpoint_store`。运行开始、每次模型响应�
 
 `AgentRunState` now includes a versioned `provider_state` JSON object. Providers may implement optional `export_state()` and `import_state(state)` methods. The Agent captures `export_state()` at each checkpoint; providers without this extension remain compatible and store an empty object. `OpenAIResponsesClient` exports its call-id-to-raw-output-items cache (schema version 1), including reasoning and function-call items required to continue a tool-calling turn, and validates the version and shape when restoring it.
 
-This is a persistence primitive, not yet a public resume API. The next increment must load the checkpoint, call `import_state()` before continuing, and define safe handling for checkpoints taken between individual tool side effects. Do not treat a RUNNING checkpoint as automatically resumable until that work is complete.
+This is a versioned persistence primitive. `Agent.resume(run_id)` loads the checkpoint and calls `import_state()` before continuing. Tool Execution Ledger adds a durable decision point around each tool call; ambiguous RUNNING records are surfaced for reconciliation instead of being replayed automatically.
