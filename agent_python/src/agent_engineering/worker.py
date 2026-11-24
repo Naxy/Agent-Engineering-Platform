@@ -302,7 +302,6 @@ def _owns(current: WorkerLease | None, requested: WorkerLease) -> bool:
     )
 
 
-
 def _resolve_timestamp(now: float | None) -> float:
     timestamp = time.time() if now is None else now
     if not math.isfinite(timestamp):
