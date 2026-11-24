@@ -28,6 +28,7 @@ def make_state() -> AgentRunState:
         ),
         current_turn=1,
         tool_call_count=1,
+        provider_state={"version": 1, "opaque": {"token": "resume-me"}},
     )
 
 
