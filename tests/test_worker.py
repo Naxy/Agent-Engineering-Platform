@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -170,3 +171,18 @@ def test_agent_preserves_running_checkpoint_when_lease_lost_during_model_call() 
     assert saved is not None
     assert saved.status == RunStatus.RUNNING
     assert saved.messages[-1].role == "user"
+
+
+
+def test_sqlite_concurrent_acquire_has_single_winner(tmp_path: Any) -> None:
+    store = SQLiteWorkerLeaseStore(tmp_path / "concurrent-leases.db")
+
+    def acquire(index: int):
+        return store.acquire("run-race", f"worker-{index}", 30)
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        leases = list(executor.map(acquire, range(8)))
+
+    winners = [lease for lease in leases if lease is not None]
+    assert len(winners) == 1
+    assert winners[0].fencing_token == 1
