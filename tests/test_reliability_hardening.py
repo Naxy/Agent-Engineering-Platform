@@ -20,7 +20,9 @@ from agent_engineering.execution import (
     ToolExecutionStatus,
 )
 from agent_engineering.models import Message, ToolCall
+from agent_engineering.queue import InMemoryRunQueue, SQLiteRunQueue
 from agent_engineering.worker import (
+    AgentWorker,
     InMemoryWorkerLeaseStore,
     SQLiteWorkerLeaseStore,
 )
@@ -170,3 +172,51 @@ def test_expired_worker_owner_cannot_release_successor_lease(
     assert store.release(old) is False
     assert store.load("lease-run") == new
     assert store.renew(old, 5, now=16) is None
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf")])
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_queue_rejects_non_finite_claim_lease(
+    invalid: float, store_kind: str, tmp_path: Path
+) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / "invalid-queue.db")
+    )
+    with pytest.raises(ValueError, match="finite positive"):
+        queue.claim("worker", invalid)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf")])
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_worker_lease_store_rejects_non_finite_lease(
+    invalid: float, store_kind: str, tmp_path: Path
+) -> None:
+    store = (
+        InMemoryWorkerLeaseStore()
+        if store_kind == "memory"
+        else SQLiteWorkerLeaseStore(tmp_path / "invalid-worker.db")
+    )
+    with pytest.raises(ValueError, match="finite and positive"):
+        store.acquire("invalid-run", "worker", invalid)
+
+
+def test_agent_worker_rejects_zero_heartbeat_interval() -> None:
+    with pytest.raises(ValueError, match="heartbeat_interval"):
+        AgentWorker(
+            object(),
+            InMemoryWorkerLeaseStore(),
+            lease_seconds=9,
+            heartbeat_interval=0,
+        )
+
+
+def test_queue_retry_rejects_non_finite_delay(tmp_path: Path) -> None:
+    queue = SQLiteRunQueue(tmp_path / "retry-delay.db")
+    queue.submit("retry-run", "hello", now=1)
+    claim = queue.claim("worker", 10, now=1)
+    assert claim is not None
+
+    with pytest.raises(ValueError, match="finite"):
+        queue.retry(claim, "invalid delay", float("nan"), now=2)
