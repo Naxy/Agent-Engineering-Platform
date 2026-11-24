@@ -220,7 +220,9 @@ class AgentWorker:
             raise ValueError("lease_seconds must be finite and positive")
         interval = lease_seconds / 3 if heartbeat_interval is None else heartbeat_interval
         if not math.isfinite(interval) or interval <= 0 or interval >= lease_seconds:
-            raise ValueError("heartbeat_interval must be finite, positive, and less than lease_seconds")
+            raise ValueError(
+                "heartbeat_interval must be finite, positive, and less than lease_seconds"
+            )
         self.agent = agent
         self.lease_store = lease_store
         self.owner_id = owner_id or str(uuid4())
