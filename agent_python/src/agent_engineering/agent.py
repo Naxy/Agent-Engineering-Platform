@@ -234,6 +234,16 @@ class Agent:
         run_id = run_id or str(uuid4())
         existing = self.checkpoint_store.load(run_id)
         if existing is not None:
+            original_input = next(
+                (
+                    message.content
+                    for message in existing.messages
+                    if message.role == "user"
+                ),
+                None,
+            )
+            if original_input != user_input:
+                raise ValueError(f"run_id already exists with different input: {run_id}")
             if existing.status == RunStatus.RUNNING:
                 return run_id
             raise ValueError(
