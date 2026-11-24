@@ -221,12 +221,13 @@ class Agent:
             )
             raise
 
-    def resume(self, run_id: str) -> AgentRunResult:
+    def resume(
+        self, run_id: str, *, run_guard: Callable[[], None] | None = None
+    ) -> AgentRunResult:
         """Resume a RUNNING run from its latest durable checkpoint.
 
-        Recovery is at-least-once for tools: a side effect completed immediately
-        before a process crash but before its tool message was checkpointed may run
-        again. Side-effecting tools must therefore be idempotent.
+        A supplied run_guard is checked before model/tool work and checkpoint writes.
+        Worker runtimes use it to stop a worker after lease ownership is lost.
         """
         if self.checkpoint_store is None:
             raise RuntimeError("resume requires a configured checkpoint_store")
@@ -246,6 +247,8 @@ class Agent:
                 )
             importer(state.provider_state)
 
+        if run_guard is not None:
+            run_guard()
         messages = list(state.messages)
         current_turn = state.current_turn
         tool_call_count = state.tool_call_count
@@ -287,6 +290,8 @@ class Agent:
                     )
                     tool_call_count += 1
                     try:
+                        if run_guard is not None:
+                            run_guard()
                         result = self._execute_tool(
                             run_id, call.id, call.name, call.arguments
                         )
@@ -327,6 +332,7 @@ class Agent:
                         status=RunStatus.RUNNING,
                         current_turn=current_turn,
                         tool_call_count=tool_call_count,
+                        run_guard=run_guard,
                     )
 
             # A RUNNING checkpoint can exist in the tiny interval after the
@@ -341,6 +347,7 @@ class Agent:
                     current_turn=current_turn,
                     tool_call_count=tool_call_count,
                     output=output,
+                    run_guard=run_guard,
                 )
                 self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=current_turn)
                 return AgentRunResult(
@@ -353,6 +360,8 @@ class Agent:
             for turn in range(current_turn + 1, self.max_turns + 1):
                 started_at = time.perf_counter()
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
+                if run_guard is not None:
+                    run_guard()
                 response = self.provider.complete(
                     messages,
                     self.tools.schemas(self.allowed_tools),
@@ -460,6 +469,7 @@ class Agent:
                 status=RunStatus.FAILED,
                 current_turn=current_turn,
                 tool_call_count=tool_call_count,
+                run_guard=run_guard,
             )
             self._emit(
                 run_id,
@@ -518,6 +528,7 @@ class Agent:
         current_turn: int,
         tool_call_count: int,
         output: str | None = None,
+        run_guard: Callable[[], None] | None = None,
     ) -> AgentRunState | None:
         if self.checkpoint_store is None:
             return None
@@ -536,6 +547,8 @@ class Agent:
                 messages=tuple(messages),
             ).created_at,
         )
+        if run_guard is not None:
+            run_guard()
         return self.checkpoint_store.save(state)
 
     def _export_provider_state(self) -> dict[str, Any]:
