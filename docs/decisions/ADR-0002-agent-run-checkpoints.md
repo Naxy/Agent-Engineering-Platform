@@ -13,14 +13,14 @@ The Agent loop currently keeps its conversation messages only in local process m
 2. Define a small `CheckpointStore` Protocol with `save` and `load`.
 3. Provide an in-memory implementation for tests and a SQLite implementation using the Python standard library.
 4. Use optimistic version checks. A writer must save against the version it previously loaded; stale writes fail with `CheckpointConflict`.
-5. Serialize only normalized provider-independent messages. Provider-specific continuation data must be added through an explicit versioned extension before claiming portable recovery.
+5. Serialize normalized provider-independent messages plus an optional, JSON-serializable, versioned `provider_state` extension. Providers may expose `export_state()` / `import_state(state)`; the Agent captures exported state at each checkpoint. This extension is provider-specific and is not a claim of cross-provider portability.
 
 ## Recovery semantics and limitations
 
 - The state and persistence primitives are wired into Agent execution boundaries for automatic checkpointing. A public Agent resume API is not implemented yet.
 - A checkpoint taken around a side-effecting tool cannot guarantee exactly-once execution. A crash after the side effect but before recording its result may cause the tool to execute again after recovery.
 - The intended initial delivery guarantee is at-least-once. Side-effecting tools should be idempotent or accept an idempotency key before automatic retry is enabled.
-- OpenAI Responses API continuation currently retains raw output items in provider-instance memory. That state is not included in this generic checkpoint format; a process-independent resume path needs an explicit provider state export/import contract.
+- `OpenAIResponsesClient` now exports/imports its raw output-item cache using provider-state schema version 1, and Agent checkpoints persist that state. The public resume API is still pending; callers must not yet assume a RUNNING checkpoint can be resumed safely.
 - SQLite is a local single-node persistence option, not a distributed coordination or high-availability store.
 
 ## Consequences
