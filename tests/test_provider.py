@@ -184,3 +184,25 @@ def test_chat_client_prefers_llm_variables_over_openai_fallback(
     assert client.api_key == "llm-key"
     assert client.base_url == "https://api.openai.com/v1"
     assert client.model == "llm-model"
+
+
+def test_responses_provider_state_survives_export_and_import() -> None:
+    original = OpenAIResponsesClient(api_key="test-key", model="test-model")
+    original._response_items_by_call_id["call_1"] = [
+        {"type": "reasoning", "id": "rs_1", "summary": []},
+        {"type": "function_call", "call_id": "call_1", "name": "lookup", "arguments": "{}"},
+    ]
+
+    exported = original.export_state()
+    restored = OpenAIResponsesClient(api_key="test-key", model="test-model")
+    restored.import_state(exported)
+
+    assert restored.export_state() == exported
+    exported["response_items_by_call_id"]["call_1"][0]["id"] = "mutated"
+    assert restored.export_state()["response_items_by_call_id"]["call_1"][0]["id"] == "rs_1"
+
+
+def test_responses_provider_rejects_unknown_state_version() -> None:
+    client = OpenAIResponsesClient(api_key="test-key", model="test-model")
+    with pytest.raises(ProviderError, match="state version"):
+        client.import_state({"version": 99, "response_items_by_call_id": {}})
