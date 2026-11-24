@@ -167,7 +167,9 @@ class SQLiteExecutionLedger:
             return existing, cursor.rowcount == 1
 
     def succeed(self, idempotency_key: str, result_content: str) -> ToolExecutionRecord:
-        return self._transition(idempotency_key, ToolExecutionStatus.SUCCEEDED, result_content, None)
+        return self._transition(
+            idempotency_key, ToolExecutionStatus.SUCCEEDED, result_content, None
+        )
 
     def fail(self, idempotency_key: str, error: str) -> ToolExecutionRecord:
         return self._transition(idempotency_key, ToolExecutionStatus.FAILED, None, error)
@@ -199,7 +201,11 @@ class SQLiteExecutionLedger:
                 if row is None:
                     raise LookupError(f"execution record not found: {key}")
                 current = _from_row(row)
-                if current.status == status and current.result_content == result and current.error == error:
+                if (
+                    current.status == status
+                    and current.result_content == result
+                    and current.error == error
+                ):
                     return current
                 raise RuntimeError(f"cannot transition execution from {current.status.value}")
             row = connection.execute(
