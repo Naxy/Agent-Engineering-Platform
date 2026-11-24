@@ -176,7 +176,9 @@ class RunDispatcher:
                 return DispatchResult(dead, error=dead.last_error)
             except QueueLeaseLost:
                 current = self.queue.load(task.run_id)
-                return DispatchResult(current or task, error="queue claim expired before dead-lettering")
+                return DispatchResult(
+                    current or task, error="queue claim expired before dead-lettering"
+                )
         finally:
             stop_heartbeat.set()
             heartbeat_thread.join(timeout=max(1.0, interval * 2))
