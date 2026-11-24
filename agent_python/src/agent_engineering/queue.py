@@ -356,7 +356,10 @@ class SQLiteRunQueue:
                     timestamp, error, task.run_id,
                 ),
             )
-            return self.load(task.run_id)
+            row = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (task.run_id,)
+            ).fetchone()
+            return _from_row(row)
 
     def dead_letter(
         self, task: QueueTask, error: str, *, now: float | None = None
