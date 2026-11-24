@@ -31,6 +31,7 @@ class AgentRunState:
     current_turn: int = 0
     tool_call_count: int = 0
     output: str | None = None
+    provider_state: dict[str, Any] = field(default_factory=dict)
     version: int = 0
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -61,6 +62,7 @@ class AgentRunState:
             "current_turn": self.current_turn,
             "tool_call_count": self.tool_call_count,
             "output": self.output,
+            "provider_state": self.provider_state,
             "version": self.version,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
@@ -92,6 +94,7 @@ class AgentRunState:
             current_turn=data["current_turn"],
             tool_call_count=data["tool_call_count"],
             output=data.get("output"),
+            provider_state=data.get("provider_state", {}),
             version=data["version"],
             created_at=data["created_at"],
             updated_at=data["updated_at"],
@@ -208,6 +211,7 @@ def _committed_state(
         current_turn=state.current_turn,
         tool_call_count=state.tool_call_count,
         output=state.output,
+        provider_state=state.provider_state,
         version=version,
         created_at=previous.created_at if previous else state.created_at,
         updated_at=datetime.now(UTC).isoformat(),
