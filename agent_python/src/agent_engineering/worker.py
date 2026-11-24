@@ -7,6 +7,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from collections.abc import Callable
 from typing import Protocol
 from uuid import uuid4
 
@@ -225,7 +226,9 @@ class AgentWorker:
         self.lease_seconds = lease_seconds
         self.heartbeat_interval = interval
 
-    def resume(self, run_id: str):
+    def resume(
+        self, run_id: str, *, run_guard: Callable[[], None] | None = None
+    ):
         """Acquire exclusive ownership, renew it in the background, and resume the run."""
         lease = self.lease_store.acquire(
             run_id, self.owner_id, self.lease_seconds
@@ -263,6 +266,8 @@ class AgentWorker:
                 raise WorkerLeaseLost(
                     f"worker lost lease while resuming run: {run_id}"
                 )
+            if run_guard is not None:
+                run_guard()
 
         try:
             result = self.agent.resume(run_id, run_guard=ensure_lease)
