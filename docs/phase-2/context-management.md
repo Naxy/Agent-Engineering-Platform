@@ -14,6 +14,17 @@ Build a bounded, provider-independent context view while preserving the complete
 6. Keep the full transcript in CheckpointStore; trim only the provider request view.
 7. Allow injection of a model-specific TokenCounter.
 
+## Reliability guarantees
+
+Context construction validates tool exchanges before selecting history:
+
+- Every assistant tool call must have exactly one adjacent result for each requested tool-call ID.
+- Orphaned tool results are rejected.
+- Missing, unexpected, or duplicate tool results are rejected.
+- A malformed transcript raises `InvalidContextHistory`; it is never silently rewritten or sent to the provider.
+
+A RUNNING checkpoint may temporarily contain an incomplete tool exchange after a process crash. The Agent resume path is responsible for completing pending tool executions before building the next provider request. ContextManager itself remains a pure, non-mutating projection.
+
 ## Not included yet
 
 - LLM-based summarization or compaction
@@ -42,6 +53,7 @@ The default estimator is approximate. For production use, inject a TokenCounter 
 - System messages remain present.
 - The newest complete conversation groups are retained in chronological order.
 - Tool-call exchanges are not split by context selection.
+- Malformed or incomplete tool exchanges fail explicitly.
 - Selected input stays within the configured budget.
 - Oversized pinned/newest content fails explicitly.
 - Checkpoint history remains complete after a resumed run sends a trimmed provider view.
