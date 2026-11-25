@@ -406,7 +406,7 @@ class Agent:
                 if run_guard is not None:
                     run_guard()
                 response = self.provider.complete(
-                    messages,
+                    self._provider_messages(messages),
                     self.tools.schemas(self.allowed_tools),
                 )
                 self._emit(
