@@ -100,3 +100,50 @@ def test_context_validates_token_counter_result() -> None:
     manager = ContextManager(max_tokens=100, token_counter=InvalidCounter())  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="non-negative integer"):
         manager.build((Message(role="user", content="hi"),))
+
+
+def test_agent_sends_bounded_context_but_keeps_full_checkpoint() -> None:
+    from agent_engineering.agent import Agent
+    from agent_engineering.checkpoint import (
+        AgentRunState,
+        InMemoryCheckpointStore,
+        RunStatus,
+    )
+    from agent_engineering.tools import ToolRegistry
+
+    class CapturingProvider:
+        def __init__(self) -> None:
+            self.seen: tuple[Message, ...] = ()
+
+        def complete(self, messages, tools=()):
+            self.seen = tuple(messages)
+            return Message(role="assistant", content="done")
+
+    system = Message(role="system", content="policy")
+    old_user = Message(role="user", content="old question")
+    old_answer = Message(role="assistant", content="old answer")
+    latest_user = Message(role="user", content="new question")
+    store = InMemoryCheckpointStore()
+    store.save(
+        AgentRunState(
+            run_id="context-resume",
+            status=RunStatus.RUNNING,
+            messages=(system, old_user, old_answer, latest_user),
+            current_turn=1,
+        )
+    )
+    provider = CapturingProvider()
+    agent = Agent(
+        provider=provider,
+        tools=ToolRegistry(),
+        checkpoint_store=store,
+        context_manager=ContextManager(max_tokens=28, token_counter=CharacterCounter()),
+    )
+
+    result = agent.resume("context-resume")
+
+    assert result.output == "done"
+    assert provider.seen == (system, latest_user)
+    saved = store.load("context-resume")
+    assert saved is not None
+    assert saved.messages == (system, old_user, old_answer, latest_user, Message(role="assistant", content="done"))
