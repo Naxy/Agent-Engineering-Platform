@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
+from agent_engineering.context import ContextManager
 from agent_engineering.execution import (
     ExecutionLedger,
     InMemoryExecutionLedger,
@@ -44,6 +45,7 @@ class Agent:
         allowed_tools: Collection[str] | None = None,
         checkpoint_store: CheckpointStore | None = None,
         execution_ledger: ExecutionLedger | None = None,
+        context_manager: ContextManager | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -55,6 +57,7 @@ class Agent:
         self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
         self.checkpoint_store = checkpoint_store
         self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
+        self.context_manager = context_manager
         # Validate the policy at construction time, not after a model requests a tool.
         self.tools.schemas(self.allowed_tools)
 
@@ -89,7 +92,7 @@ class Agent:
                 started_at = time.perf_counter()
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
                 response = self.provider.complete(
-                    messages,
+                    self._provider_messages(messages),
                     self.tools.schemas(self.allowed_tools),
                 )
                 model_duration = (time.perf_counter() - started_at) * 1000
@@ -403,7 +406,7 @@ class Agent:
                 if run_guard is not None:
                     run_guard()
                 response = self.provider.complete(
-                    messages,
+                    self._provider_messages(messages),
                     self.tools.schemas(self.allowed_tools),
                 )
                 self._emit(
@@ -522,6 +525,12 @@ class Agent:
                 error_type=type(exc).__name__,
             )
             raise
+
+    def _provider_messages(self, messages: list[Message]) -> list[Message]:
+        """Build the provider view while keeping the durable transcript untouched."""
+        if self.context_manager is None:
+            return messages
+        return list(self.context_manager.build(messages).messages)
 
     def _execute_tool(
         self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]

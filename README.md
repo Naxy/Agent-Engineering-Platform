@@ -106,6 +106,10 @@ agent-engineering-platform/
 - [ADR-0003：Tool Execution Reliability](docs/decisions/ADR-0003-tool-execution-reliability.md)
 - [ADR-0004：Worker Lease 与协作式所有权](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md)
 
+## Context Management（Phase 2）
+
+Agent 支持可选的 `ContextManager`，按预算构建发送给 Provider 的近期上下文视图；系统指令固定保留，工具调用与对应工具结果作为整体保留。Checkpoint 仍保存完整对话历史，裁剪仅作用于模型请求。默认 Token Counter 是近似估算，生产使用应注入目标模型对应的 Tokenizer。详见 [Context Management V1](docs/phase-2/context-management.md) 和 [ADR-0007](docs/decisions/ADR-0007-context-management.md)。
+
 ## 安全说明
 
 不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。Agent Runtime 生命周期事件默认只包含 run_id、事件类型、轮次、工具名、耗时和错误类型，不包含原始工具参数、工具结果或用户输入。事件接收器应避免记录敏感上下文。工具 allowlist 是工具名称级别的基础防线，不能替代参数级授权、人工审批或执行沙箱。当前工具仍在同一 Python 进程内同步执行，尚不具备强制超时和沙箱隔离能力。
