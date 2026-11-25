@@ -95,7 +95,6 @@ class ContextManager:
                 f"budget is {self.budget_tokens}"
             )
 
-        used = pinned_cost
         for group in reversed(groups):
             candidate = selected_flat + group
             cost = self._count(candidate)
@@ -108,8 +107,7 @@ class ContextManager:
                 break
             selected_reversed.append(group)
             selected_flat.extend(group)
-            used = cost
-
+undefined
         selected_groups = [
             message for group in reversed(selected_reversed) for message in group
         ]
