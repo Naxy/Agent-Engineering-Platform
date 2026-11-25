@@ -20,7 +20,7 @@ Introduce an optional, provider-independent `ContextManager` that builds a bound
 
 ## Token estimation
 
-The default `ApproximateTokenCounter` is dependency-free and estimates roughly four UTF-8 characters per token plus message overhead. It is a budget guardrail, not an exact tokenizer. Production callers should inject a tokenizer matching the selected model.
+The default `ApproximateTokenCounter` is dependency-free and estimates roughly four characters per token plus message overhead. It is a budget guardrail, not an exact tokenizer. Production callers should inject a tokenizer matching the selected model.
 
 The configured `reserve_tokens` is subtracted from `max_tokens` to leave room for output tokens.
 
