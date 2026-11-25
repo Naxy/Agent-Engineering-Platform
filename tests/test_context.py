@@ -5,6 +5,7 @@ import pytest
 from agent_engineering.context import (
     ContextBudgetExceeded,
     ContextManager,
+    InvalidContextHistory,
 )
 from agent_engineering.models import Message, ToolCall
 
@@ -55,7 +56,7 @@ def test_context_keeps_tool_call_and_outputs_as_one_group() -> None:
     assert result.messages == messages
 
 
-def test_context_does_not_send_orphaned_tool_output() -> None:
+def test_context_keeps_tool_output_with_matching_call() -> None:
     manager = ContextManager(max_tokens=1000, token_counter=CharacterCounter())
     messages = (
         Message(role="system", content="policy"),
@@ -67,6 +68,48 @@ def test_context_does_not_send_orphaned_tool_output() -> None:
     )
 
     assert manager.build(messages).messages == messages
+
+
+def test_context_rejects_orphaned_tool_output() -> None:
+    manager = ContextManager(max_tokens=1000, token_counter=CharacterCounter())
+    messages = (
+        Message(role="system", content="policy"),
+        Message(role="tool", tool_call_id="missing-call", content="orphan"),
+    )
+
+    with pytest.raises(InvalidContextHistory, match="orphaned tool result"):
+        manager.build(messages)
+
+
+def test_context_rejects_incomplete_tool_call_group() -> None:
+    manager = ContextManager(max_tokens=1000, token_counter=CharacterCounter())
+    messages = (
+        Message(
+            role="assistant",
+            tool_calls=(
+                ToolCall(id="call-a", name="lookup", arguments={}),
+                ToolCall(id="call-b", name="search", arguments={}),
+            ),
+        ),
+        Message(role="tool", tool_call_id="call-a", content="only one result"),
+    )
+
+    with pytest.raises(InvalidContextHistory, match="missing one or more"):
+        manager.build(messages)
+
+
+def test_context_rejects_unexpected_tool_result_id() -> None:
+    manager = ContextManager(max_tokens=1000, token_counter=CharacterCounter())
+    messages = (
+        Message(
+            role="assistant",
+            tool_calls=(ToolCall(id="call-a", name="lookup", arguments={}),),
+        ),
+        Message(role="tool", tool_call_id="different-call", content="wrong result"),
+    )
+
+    with pytest.raises(InvalidContextHistory, match="unexpected or duplicate"):
+        manager.build(messages)
 
 
 def test_context_reserves_output_budget() -> None:
