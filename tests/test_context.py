@@ -5,7 +5,6 @@ import pytest
 from agent_engineering.context import (
     ContextBudgetExceeded,
     ContextManager,
-    TokenCounter,
 )
 from agent_engineering.models import Message, ToolCall
 
