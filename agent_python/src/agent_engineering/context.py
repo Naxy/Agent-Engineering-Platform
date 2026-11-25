@@ -57,6 +57,10 @@ class ContextBudgetExceeded(ValueError):
     """Raised when pinned or newest context cannot fit the configured budget."""
 
 
+class InvalidContextHistory(ValueError):
+    """Raised when the transcript contains an incomplete or orphaned tool exchange."""
+
+
 class ContextManager:
     """Keeps system instructions and the newest complete conversation groups.
 
@@ -132,22 +136,42 @@ class ContextManager:
 
 
 def _conversation_groups(messages: Sequence[Message]) -> list[list[Message]]:
-    """Group assistant tool calls with their adjacent tool outputs atomically."""
+    """Group complete assistant tool calls and their results atomically.
+
+    A provider request must never contain an orphaned tool result or an
+    assistant tool-call message with only a subset of its results. Incomplete
+    checkpoints are expected to be repaired by Agent.resume before this method
+    is called to build the next provider request.
+    """
     groups: list[list[Message]] = []
     index = 0
     while index < len(messages):
         message = messages[index]
+        if message.role == "tool":
+            raise InvalidContextHistory(
+                f"orphaned tool result for tool_call_id={message.tool_call_id!r}"
+            )
+
         group = [message]
         index += 1
         if message.role == "assistant" and message.tool_calls:
-            expected_ids = {call.id for call in message.tool_calls}
-            while (
-                index < len(messages)
-                and messages[index].role == "tool"
-                and messages[index].tool_call_id in expected_ids
-            ):
-                group.append(messages[index])
-                expected_ids.discard(messages[index].tool_call_id)
+            expected_ids = [call.id for call in message.tool_calls]
+            if len(set(expected_ids)) != len(expected_ids):
+                raise InvalidContextHistory("assistant message contains duplicate tool call ids")
+            remaining = set(expected_ids)
+            while remaining:
+                if index >= len(messages) or messages[index].role != "tool":
+                    raise InvalidContextHistory(
+                        "assistant tool-call message is missing one or more tool results"
+                    )
+                tool_message = messages[index]
+                tool_call_id = tool_message.tool_call_id
+                if tool_call_id not in remaining:
+                    raise InvalidContextHistory(
+                        f"unexpected or duplicate tool result for tool_call_id={tool_call_id!r}"
+                    )
+                group.append(tool_message)
+                remaining.remove(tool_call_id)
                 index += 1
         groups.append(group)
     return groups
