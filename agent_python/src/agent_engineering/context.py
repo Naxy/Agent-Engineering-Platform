@@ -21,7 +21,7 @@ class TokenCounter(Protocol):
 class ApproximateTokenCounter:
     """Conservative, dependency-free estimate; not a model tokenizer.
 
-    The estimate uses roughly four UTF-8 characters per token plus per-message
+    The estimate uses roughly four characters per token plus per-message
     overhead. Production integrations should inject the target model tokenizer.
     """
 
@@ -112,7 +112,6 @@ class ContextManager:
                 break
             selected_reversed.append(group)
             selected_flat.extend(group)
-undefined
         selected_groups = [
             message for group in reversed(selected_reversed) for message in group
         ]
