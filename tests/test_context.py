@@ -146,4 +146,10 @@ def test_agent_sends_bounded_context_but_keeps_full_checkpoint() -> None:
     assert provider.seen == (system, latest_user)
     saved = store.load("context-resume")
     assert saved is not None
-    assert saved.messages == (system, old_user, old_answer, latest_user, Message(role="assistant", content="done"))
+    assert saved.messages == (
+        system,
+        old_user,
+        old_answer,
+        latest_user,
+        Message(role="assistant", content="done"),
+    )
