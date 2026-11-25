@@ -71,9 +71,14 @@ class ContextManager:
         reserve_tokens: int = 0,
         token_counter: TokenCounter | None = None,
     ) -> None:
-        if max_tokens < 1:
-            raise ValueError("max_tokens must be at least 1")
-        if reserve_tokens < 0 or reserve_tokens >= max_tokens:
+        if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or max_tokens < 1:
+            raise ValueError("max_tokens must be a positive integer")
+        if (
+            not isinstance(reserve_tokens, int)
+            or isinstance(reserve_tokens, bool)
+            or reserve_tokens < 0
+            or reserve_tokens >= max_tokens
+        ):
             raise ValueError("reserve_tokens must be in [0, max_tokens)")
         self.max_tokens = max_tokens
         self.reserve_tokens = reserve_tokens
