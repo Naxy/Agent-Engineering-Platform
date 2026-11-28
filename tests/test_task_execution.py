@@ -406,7 +406,7 @@ def test_task_execution_emits_trace_with_worker_and_fencing_metadata() -> None:
         "fencing_token": claim.lease.fencing_token,
         "plan_id": "plan-exec",
         "task_id": "design",
-        "task_status": "ok",
+        "task_status": "completed",
         "worker_id": "worker-trace",
     }
     assert result.succeeded
