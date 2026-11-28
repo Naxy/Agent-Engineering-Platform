@@ -51,9 +51,9 @@ class ContextBuildResult:
     estimated_tokens: int
     budget_tokens: int
     dropped_messages: int
-    total_messages: int
-    retained_messages: int
-    retained_groups: int
+    total_messages: int = 0
+    retained_messages: int = 0
+    retained_groups: int = 0
 
 
 class ContextBudgetExceeded(ValueError):
