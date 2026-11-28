@@ -326,9 +326,10 @@ class TaskExecutionEngine:
             except Exception as exc:
                 if not self.lease_store.is_current(claim.lease, now=now):
                     raise TaskLeaseLost("task lease was lost while executing") from exc
+                error_message = _error_text(exc)
                 plan = self._mutate(
                     claim.lease.plan_id,
-                    lambda value, error=_error_text(exc): value.fail_task(
+                    lambda value, error=error_message: value.fail_task(
                         claim.lease.task_id, error
                     ),
                 )
