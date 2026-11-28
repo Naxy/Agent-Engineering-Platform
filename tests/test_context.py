@@ -22,7 +22,7 @@ def test_context_keeps_system_and_newest_messages_within_budget() -> None:
         Message(role="system", content="policy"),
         Message(role="user", content="old question"),
         Message(role="assistant", content="old answer"),
-        Message(role="user", content="q20"),
+        Message(role="user", content="new question"),
     )
 
     result = manager.build(messages)
