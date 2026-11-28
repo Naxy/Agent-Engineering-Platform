@@ -9,6 +9,7 @@ from agent_engineering.checkpoint import (
     RunStatus,
     SQLiteCheckpointStore,
 )
+from agent_engineering.context import ContextSummary
 from agent_engineering.models import Message, ToolCall
 
 
@@ -83,3 +84,37 @@ def test_checkpoint_store_rejects_stale_writes(store_factory, tmp_path: Path) ->
 def test_checkpoint_state_rejects_invalid_counters() -> None:
     with pytest.raises(ValueError, match="must not be negative"):
         AgentRunState(run_id="run-123", status=RunStatus.PENDING, messages=(), current_turn=-1)
+
+
+@pytest.mark.parametrize("store_factory", [InMemoryCheckpointStore, SQLiteCheckpointStore])
+def test_checkpoint_persists_context_summary(store_factory, tmp_path: Path) -> None:
+    store = (
+        store_factory()
+        if store_factory is InMemoryCheckpointStore
+        else store_factory(tmp_path / "summary.db")
+    )
+    state = AgentRunState(
+        run_id="summary-run",
+        status=RunStatus.RUNNING,
+        messages=(Message(role="user", content="continue"),),
+        context_summary=ContextSummary(text="important facts", covered_messages=4),
+    )
+
+    saved = store.save(state)
+    loaded = store.load("summary-run")
+
+    assert loaded == saved
+    assert loaded is not None
+    assert loaded.context_summary == ContextSummary(
+        text="important facts",
+        covered_messages=4,
+    )
+
+
+def test_checkpoint_loads_legacy_state_without_context_summary() -> None:
+    legacy = make_state().to_dict()
+    legacy.pop("context_summary", None)
+
+    restored = AgentRunState.from_dict(legacy)
+
+    assert restored.context_summary is None
