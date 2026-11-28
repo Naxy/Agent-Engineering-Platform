@@ -38,7 +38,8 @@ Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Contex
 - SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
-- Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。\n- Task Execution V1.1：注入式 TaskExecutor、基于租约的任务领取、并发 worker 协调、fencing token、过期任务恢复和执行结果持久化。
+- Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
+- Task Execution V1.1：注入式 TaskExecutor、基于租约的任务领取、并发 worker 协调、fencing token、过期任务恢复和执行结果持久化。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -101,7 +102,8 @@ agent-engineering-platform/
 - [ADR-0008：Provider-backed Context Summarization and Evaluation](docs/decisions/ADR-0008-context-summarization-and-evaluation.md)
 - [ADR-0009：Task Planning V1](docs/decisions/ADR-0009-task-planning-v1.md)
 - [Context Management V1.3](docs/phase-2/context-management.md)
-- [Task Planning V1](docs/phase-2/task-planning.md)\n- [ADR-0010：Leased Task Execution](docs/decisions/ADR-0010-leased-task-execution.md)
+- [Task Planning V1](docs/phase-2/task-planning.md)
+- [ADR-0010：Leased Task Execution](docs/decisions/ADR-0010-leased-task-execution.md)
 
 ## Context Management（Phase 2）
 
