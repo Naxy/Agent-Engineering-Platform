@@ -41,6 +41,7 @@ Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Contex
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
 - Task Execution V1.3：注入式 TaskExecutor、自动 Heartbeat、统一 SQLite 执行存储、原子任务领取与租约获取、基于 fencing token 的原子结果提交，以及过期任务恢复。
 - Evaluation System V1.2：确定性评估、版本化数据集与 SQLite 报告持久化，并提供可选 LLM-as-a-Judge 语义评分；模型评分是启发式信号，不替代事实核验或人工审核。
+- Observability Trace Foundation V1：Provider-independent TraceSpan、父子 Span 关联、敏感属性键脱敏，以及 InMemory / SQLite TraceStore。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -114,6 +115,8 @@ agent-engineering-platform/
 - [Evaluation System V1](docs/phase-2/evaluation.md)
 - [Evaluation System V1.2 · LLM-as-a-Judge](docs/phase-2/evaluation-llm-judge.md)
 - [ADR-0015：LLM-as-a-Judge Evaluation](docs/decisions/ADR-0015-llm-as-a-judge-evaluation.md)
+- [Observability · Trace Foundation V1](docs/phase-2/observability-tracing.md)
+- [ADR-0016：Trace Model and Local Persistence](docs/decisions/ADR-0016-trace-model-and-local-persistence.md)
 
 ## Context Management（Phase 2）
 

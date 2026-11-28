@@ -89,6 +89,15 @@ from agent_engineering.task_planning import (
     TaskStatus,
 )
 from agent_engineering.tools import FunctionTool, ToolRegistry
+from agent_engineering.tracing import (
+    InMemoryTraceStore,
+    SpanKind,
+    SpanStatus,
+    SQLiteTraceStore,
+    TraceConflict,
+    TraceSpan,
+    TraceStore,
+)
 from agent_engineering.worker import (
     AgentWorker,
     InMemoryWorkerLeaseStore,
@@ -135,6 +144,7 @@ __all__ = [
     "InMemoryCheckpointStore",
     "InMemoryTaskPlanStore",
     "InMemoryTaskLeaseStore",
+    "InMemoryTraceStore",
     "Message",
     "ProviderContextSummarizer",
     "ProviderTaskPlanner",
@@ -152,9 +162,12 @@ __all__ = [
     "SQLiteTaskLeaseStore",
     "SQLiteTaskExecutionStore",
     "SQLiteEvaluationStore",
+    "SQLiteTraceStore",
     "QueueLeaseLost",
     "QueueTask",
     "QueueTaskStatus",
+    "SpanKind",
+    "SpanStatus",
     "SummaryEvaluation",
     "SummaryMetrics",
     "Task",
@@ -180,6 +193,9 @@ __all__ = [
     "ToolOutcomeUnknown",
     "ToolRegistry",
     "TokenCounter",
+    "TraceConflict",
+    "TraceSpan",
+    "TraceStore",
     "WorkerLease",
     "WorkerLeaseLost",
     "WorkerLeaseStore",
