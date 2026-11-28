@@ -157,7 +157,9 @@ class ContextManager:
         summary_message = _summary_message(summary.text) if summary else None
         base = pinned + ([summary_message] if summary_message else [])
         if self._count(base) > self.budget_tokens:
-            raise ContextBudgetExceeded("system context and persisted summary exceed the context budget")
+            raise ContextBudgetExceeded(
+                "system context and persisted summary exceed the context budget"
+            )
 
         all_messages = [message for group in available_groups for message in group]
         if self._count(base + all_messages) <= self.budget_tokens:
@@ -227,7 +229,9 @@ class ContextManager:
             )
         prefix_groups = groups[: len(groups) - len(selected_reversed)]
         if not prefix_groups:
-            raise ContextBudgetExceeded("context overflow cannot be reduced by summarizing older history")
+            raise ContextBudgetExceeded(
+                "context overflow cannot be reduced by summarizing older history"
+            )
         prefix_messages = [message for group in prefix_groups for message in group]
         summary_text = self.summarizer.summarize(
             prefix_messages,
@@ -283,7 +287,11 @@ class ContextManager:
             messages=result_messages,
             estimated_tokens=self._count(result_messages),
             budget_tokens=self.budget_tokens,
-            dropped_messages=(len(original) - len([m for m in original if m.role == "system"]) - retained_raw),
+            dropped_messages=(
+                len(original)
+                - len([message for message in original if message.role == "system"])
+                - retained_raw
+            ),
             total_messages=len(original),
             retained_messages=len([m for m in original if m.role == "system"]) + retained_raw,
             retained_groups=retained_groups,
