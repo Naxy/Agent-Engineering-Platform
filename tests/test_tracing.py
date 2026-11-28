@@ -1,5 +1,3 @@
-from datetime import UTC, datetime, timedelta
-
 import pytest
 
 from agent_engineering.tracing import (
@@ -43,7 +41,12 @@ def test_span_rejects_invalid_timestamps_and_self_parent():
     with pytest.raises(ValueError, match="earlier"):
         _span(ended_at="2026-11-29T09:59:59+00:00")
     with pytest.raises(ValueError, match="own parent"):
-        _span(parent_span_id="same", span_id="same")
+        TraceSpan(
+            trace_id="trace-1",
+            span_id="same",
+            name="invalid",
+            parent_span_id="same",
+        )
 
 
 def test_span_rejects_non_scalar_attributes():
