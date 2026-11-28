@@ -222,7 +222,7 @@ def test_context_compacts_older_groups_and_carries_summary_forward() -> None:
 
     summarizer = RecordingSummarizer()
     manager = ContextManager(
-        max_tokens=180,
+        max_tokens=150,
         summary_max_tokens=120,
         token_counter=CharacterCounter(),
         summarizer=summarizer,
