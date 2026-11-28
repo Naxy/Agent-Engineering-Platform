@@ -226,8 +226,8 @@ def test_automatic_heartbeat_keeps_long_running_sync_executor_alive() -> None:
 
 
 def test_heartbeat_loss_prevents_stale_worker_from_committing_result() -> None:
-    from threading import Event
     from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
 
     renewed = Event()
     inner = InMemoryTaskLeaseStore()
