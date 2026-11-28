@@ -241,6 +241,10 @@ class ContextManager:
             + sum(len(group) for group in prefix_groups),
         )
         summary_message = _summary_message(updated_summary.text)
+        if self._count([summary_message]) > self.summary_max_tokens:
+            raise ContextBudgetExceeded(
+                "generated summary exceeds summary_max_tokens; provide a shorter summary"
+            )
         recent_groups = list(reversed(selected_reversed))
         result_messages = tuple(
             pinned + [summary_message] + [message for group in recent_groups for message in group]
