@@ -171,6 +171,17 @@ class TaskPlan:
             raise ValueError(f"task {task_id!r} is not ready; dependencies are incomplete")
         return self._replace_task(replace(task, status=TaskStatus.RUNNING))
 
+    def reset_running_task(self, task_id: str) -> TaskPlan:
+        """Return an abandoned RUNNING task to PENDING after its lease expires.
+
+        Callers must first acquire a new execution lease. This transition is
+        intentionally not exposed as a general retry of FAILED tasks.
+        """
+        task = self._get_task(task_id)
+        if task.status != TaskStatus.RUNNING:
+            raise ValueError(f"task {task_id!r} is not running")
+        return self._replace_task(replace(task, status=TaskStatus.PENDING))
+
     def complete_task(self, task_id: str, result: str) -> TaskPlan:
         task = self._get_task(task_id)
         if task.status != TaskStatus.RUNNING:
