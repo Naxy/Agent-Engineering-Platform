@@ -261,7 +261,6 @@ def test_context_compacts_older_groups_and_carries_summary_forward() -> None:
 
 
 def test_context_summary_requires_complete_group_boundary() -> None:
-    from agent_engineering.context import ContextSummary
 
     manager = ContextManager(max_tokens=1000, token_counter=CharacterCounter())
     messages = (
@@ -338,7 +337,9 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
     assert saved is not None
     assert saved.context_summary is not None
     assert saved.context_summary.text == "durable key facts"
-    context_events = [event for event in events if event.event_type.value == "context.built"]
+    context_events = [
+        event for event in events if event.event_type.value == "context.built"
+    ]
     assert len(context_events) == 1
     assert context_events[0].compacted_messages == saved.context_summary.covered_messages
     assert len(saved.messages) == len(messages) + 1
