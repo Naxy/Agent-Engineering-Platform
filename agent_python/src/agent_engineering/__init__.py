@@ -25,6 +25,8 @@ from agent_engineering.evaluation import (
     EvaluationSuite,
     Evaluator,
     ExactOutputEvaluator,
+    JudgeEvaluationError,
+    LLMJudgeEvaluator,
     RunBudgetEvaluator,
     TextConstraintEvaluator,
 )
@@ -113,6 +115,8 @@ __all__ = [
     "EvaluationStore",
     "EvaluationStoreConflict",
     "Evaluator",
+    "JudgeEvaluationError",
+    "LLMJudgeEvaluator",
     "ExactOutputEvaluator",
     "AgentWorker",
     "DispatchResult",

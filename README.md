@@ -40,7 +40,7 @@ Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Contex
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
 - Task Execution V1.3：注入式 TaskExecutor、自动 Heartbeat、统一 SQLite 执行存储、原子任务领取与租约获取、基于 fencing token 的原子结果提交，以及过期任务恢复。
-- Evaluation System V1：provider-independent EvaluationCase / Evaluator / EvaluationSuite，支持精确输出、必需/禁止短语、运行轮次和工具调用预算的确定性评估。
+- Evaluation System V1.2：确定性评估、版本化数据集与 SQLite 报告持久化，并提供可选 LLM-as-a-Judge 语义评分；模型评分是启发式信号，不替代事实核验或人工审核。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -111,6 +111,9 @@ agent-engineering-platform/
 - [ADR-0011：Automatic Task Lease Heartbeat](docs/decisions/ADR-0011-automatic-task-lease-heartbeat.md)
 - [Evaluation System V1.1](docs/phase-2/evaluation-persistence.md)
 - [ADR-0014：Versioned Evaluation Datasets and Reports](docs/decisions/ADR-0014-versioned-evaluation-datasets-and-reports.md)
+- [Evaluation System V1](docs/phase-2/evaluation.md)
+- [Evaluation System V1.2 · LLM-as-a-Judge](docs/phase-2/evaluation-llm-judge.md)
+- [ADR-0015：LLM-as-a-Judge Evaluation](docs/decisions/ADR-0015-llm-as-a-judge-evaluation.md)
 
 ## Context Management（Phase 2）
 
@@ -131,4 +134,4 @@ Task Execution V1.3 增加统一 SQLiteTaskExecutionStore：同一数据库事�
 
 ## Evaluation System（Phase 2）
 
-Evaluation System 提供确定性 Agent 回归评估：通过 EvaluationCase 定义输入和验收条件，通过可扩展 Evaluator 执行精确输出、必需/禁止短语和运行预算检查，再由 EvaluationSuite 汇总每个 case 的结果与通过率。V1.1 增加版本化 EvaluationDataset、SQLite 数据集版本存储、评估报告持久化，以及按数据集和版本回溯历史运行。评估器与 Agent/provider 解耦，可直接传入 Agent.run_with_result，也可使用 mock runner。当前仍不包含语义评估、LLM-as-a-Judge、并发评估调度或生产质量门禁，详见 [Evaluation System V1](docs/phase-2/evaluation.md) 和 [Evaluation System V1.1](docs/phase-2/evaluation-persistence.md)。
+Evaluation System 提供确定性 Agent 回归评估：通过 EvaluationCase 定义输入和验收条件，通过可扩展 Evaluator 执行精确输出、必需/禁止短语和运行预算检查，再由 EvaluationSuite 汇总每个 case 的结果与通过率。V1.1 增加版本化 EvaluationDataset、SQLite 数据集版本存储、评估报告持久化，以及按数据集和版本回溯历史运行。评估器与 Agent/provider 解耦，可直接传入 Agent.run_with_result，也可使用 mock runner。V1.2 增加可选 LLMJudgeEvaluator，与确定性检查并列执行，严格校验 JSON 评分结果并将模型评分作为启发式信号；评估器失败按 case 隔离，不影响后续用例。详见 [Evaluation System V1](docs/phase-2/evaluation.md)、[V1.1 持久化](docs/phase-2/evaluation-persistence.md) 和 [V1.2 LLM-as-a-Judge](docs/phase-2/evaluation-llm-judge.md)。

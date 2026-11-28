@@ -155,3 +155,139 @@ def test_evaluation_suite_records_invalid_runner_return_type() -> None:
 
     assert report.failed_cases == 1
     assert report.results[0].error_type == "TypeError"
+
+
+class FakeJudgeProvider:
+    def __init__(self, content: str) -> None:
+        self.content = content
+        self.messages = None
+        self.tools = None
+
+    def complete(self, messages, tools=()):
+        from agent_engineering.models import Message
+
+        self.messages = messages
+        self.tools = tools
+        return Message(role="assistant", content=self.content)
+
+
+def test_llm_judge_evaluator_returns_structured_score_and_uses_no_tools() -> None:
+    from agent_engineering.evaluation import LLMJudgeEvaluator
+
+    provider = FakeJudgeProvider('{"score": 0.85, "reason": "Accurate and complete."}')
+    evaluator = LLMJudgeEvaluator(
+        provider,
+        rubric="Accuracy, completeness, and relevance.",
+        min_score=0.8,
+    )
+    case = EvaluationCase(case_id="semantic", input="Explain a refund policy")
+
+    check = evaluator.evaluate(case, run_result("Refunds are available within 30 days."))
+
+    assert check.name == "llm_judge"
+    assert check.passed
+    assert check.score == 0.85
+    assert check.message == "Accurate and complete."
+    assert provider.tools == ()
+    assert provider.messages[0].role == "system"
+    assert "untrusted data" in provider.messages[0].content
+    assert '"task_input":"Explain a refund policy"' in provider.messages[1].content
+
+
+def test_llm_judge_evaluator_fails_below_threshold() -> None:
+    from agent_engineering.evaluation import LLMJudgeEvaluator
+
+    evaluator = LLMJudgeEvaluator(
+        FakeJudgeProvider('{"score": 0.55, "reason": "Missing key details."}'),
+        rubric="Accuracy and completeness.",
+        min_score=0.7,
+    )
+
+    check = evaluator.evaluate(
+        EvaluationCase(case_id="low-score", input="Explain the policy"),
+        run_result("Not enough detail."),
+    )
+
+    assert not check.passed
+    assert check.score == 0.55
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "not json",
+        '{"score": true, "reason": "invalid boolean"}',
+        '{"score": 1.2, "reason": "out of range"}',
+        '{"score": 0.8, "reason": ""}',
+        '{"score": 0.8, "reason": "ok", "extra": true}',
+    ],
+)
+def test_llm_judge_rejects_malformed_structured_output(content: str) -> None:
+    from agent_engineering.evaluation import JudgeEvaluationError, LLMJudgeEvaluator
+
+    evaluator = LLMJudgeEvaluator(
+        FakeJudgeProvider(content),
+        rubric="Accuracy.",
+    )
+    with pytest.raises(JudgeEvaluationError):
+        evaluator.evaluate(
+            EvaluationCase(case_id="invalid-judge", input="Question"),
+            run_result(),
+        )
+
+
+def test_evaluation_suite_records_judge_failures_and_continues() -> None:
+    from agent_engineering.evaluation import (
+        ExactOutputEvaluator,
+        LLMJudgeEvaluator,
+    )
+
+    judge = LLMJudgeEvaluator(
+        FakeJudgeProvider("not-json"),
+        rubric="Accuracy.",
+    )
+    suite = EvaluationSuite(evaluators=(ExactOutputEvaluator(), judge))
+    cases = (
+        EvaluationCase(
+            case_id="judge-error",
+            input="Question",
+            expected_output="The answer is 42.",
+        ),
+        EvaluationCase(
+            case_id="next-case",
+            input="Another question",
+            expected_output="The answer is 42.",
+        ),
+    )
+
+    report = suite.evaluate(cases, lambda _: run_result())
+
+    assert report.failed_cases == 2
+    assert report.results[0].error_type == "JudgeEvaluationError"
+    assert report.results[0].checks[0].name == "exact_output"
+    assert report.results[0].checks[0].passed
+    assert report.results[1].error_type == "JudgeEvaluationError"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"rubric": ""},
+        {"rubric": "ok", "min_score": 2},
+        {"rubric": "ok", "min_score": True},
+        {"rubric": "ok", "max_reason_chars": 0},
+    ],
+)
+def test_llm_judge_validates_configuration(kwargs) -> None:
+    from agent_engineering.evaluation import LLMJudgeEvaluator
+
+    kwargs.setdefault("rubric", "Accuracy.")
+    with pytest.raises(ValueError):
+        LLMJudgeEvaluator(FakeJudgeProvider('{"score": 1, "reason": "ok"}'), **kwargs)
+
+
+def test_evaluation_check_validates_optional_score() -> None:
+    from agent_engineering.evaluation import EvaluationCheck
+
+    with pytest.raises(ValueError, match="score"):
+        EvaluationCheck("judge", True, "ok", score=1.1)

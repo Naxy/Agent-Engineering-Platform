@@ -339,6 +339,7 @@ def _report_to_dict(report: EvaluationReport) -> dict[str, Any]:
                         "name": check.name,
                         "passed": check.passed,
                         "message": check.message,
+                        "score": check.score,
                     }
                     for check in result.checks
                 ],
@@ -360,6 +361,7 @@ def _report_from_dict(data: dict[str, Any]) -> EvaluationReport:
                         name=check["name"],
                         passed=check["passed"],
                         message=check["message"],
+                        score=check.get("score"),
                     )
                     for check in item["checks"]
                 ),
