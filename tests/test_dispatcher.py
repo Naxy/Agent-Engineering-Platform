@@ -165,7 +165,7 @@ def test_dispatcher_heartbeats_queue_claim_during_long_agent_run(tmp_path: Any) 
     class SlowProvider:
         def complete(self, messages, tools=()):
             started.set()
-            time.sleep(0.18)
+            time.sleep(0.9)
             return Message(role="assistant", content="finished")
 
     database = tmp_path / "long-run.db"
@@ -184,7 +184,7 @@ def test_dispatcher_heartbeats_queue_claim_during_long_agent_run(tmp_path: Any) 
         agent=agent,
         worker=worker_a,
         owner_id="dispatcher-a",
-        queue_lease_seconds=0.06,
+        queue_lease_seconds=0.3,
         retry_delay_seconds=0,
     )
     worker_b = AgentWorker(
@@ -208,9 +208,10 @@ def test_dispatcher_heartbeats_queue_claim_during_long_agent_run(tmp_path: Any) 
     thread = threading.Thread(target=lambda: outcomes.append(dispatcher_a.run_once()))
     thread.start()
     assert started.wait(timeout=1)
-    time.sleep(0.09)
+    time.sleep(0.45)
 
     # The original queue claim is still alive despite exceeding its initial TTL.
+    # Use a lease comfortably above scheduler jitter while still exercising renewals.
     assert dispatcher_b.run_once() is None
     thread.join(timeout=2)
 
