@@ -250,22 +250,97 @@ class TaskExecutionResult:
     succeeded: bool
 
 
+class _TaskLeaseHeartbeat:
+    """Renews one lease in the background while a synchronous executor runs."""
+
+    def __init__(
+        self,
+        lease_store: TaskLeaseStore,
+        lease: TaskLease,
+        lease_seconds: float,
+        interval: float,
+    ) -> None:
+        self._lease_store = lease_store
+        self._lease_seconds = lease_seconds
+        self._interval = interval
+        self._lease = lease
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._lost = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run,
+            name=f"task-lease-heartbeat-{lease.task_id}",
+            daemon=True,
+        )
+
+    @property
+    def lease(self) -> TaskLease:
+        with self._lock:
+            return self._lease
+
+    @property
+    def lost(self) -> bool:
+        return self._lost.is_set()
+
+    @property
+    def is_alive(self) -> bool:
+        return self._thread.is_alive()
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> TaskLease:
+        self._stop.set()
+        self._thread.join()
+        return self.lease
+
+    def _run(self) -> None:
+        while not self._stop.wait(self._interval):
+            current = self.lease
+            try:
+                renewed = self._lease_store.renew(
+                    current, self._lease_seconds
+                )
+            except Exception:
+                self._lost.set()
+                return
+            if renewed is None:
+                self._lost.set()
+                return
+            with self._lock:
+                if self._lease == current:
+                    self._lease = renewed
+
+
 class TaskExecutionEngine:
     """Claims and executes ready tasks; multiple instances may coordinate via stores."""
 
     def __init__(
         self, plan_store: TaskPlanStore, lease_store: TaskLeaseStore,
         executor: TaskExecutor, *, lease_seconds: float = 60.0,
+        heartbeat_interval: float | None = None,
+        automatic_heartbeat: bool = True,
         mutation_retries: int = 8,
     ) -> None:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
+        interval = lease_seconds / 3 if heartbeat_interval is None else heartbeat_interval
+        if (
+            not math.isfinite(interval)
+            or interval <= 0
+            or interval >= lease_seconds
+        ):
+            raise ValueError(
+                "heartbeat_interval must be finite, positive, and less than lease_seconds"
+            )
         if mutation_retries < 1:
             raise ValueError("mutation_retries must be at least 1")
         self.plan_store = plan_store
         self.lease_store = lease_store
         self.executor = executor
         self.lease_seconds = lease_seconds
+        self.heartbeat_interval = interval
+        self.automatic_heartbeat = automatic_heartbeat
         self.mutation_retries = mutation_retries
 
     def claim_next(
@@ -313,23 +388,49 @@ class TaskExecutionEngine:
     def execute_claim(
         self, claim: TaskClaim, *, now: float | None = None,
     ) -> TaskExecutionResult:
+        heartbeat: _TaskLeaseHeartbeat | None = None
+        active_lease = claim.lease
         try:
-            if not self.lease_store.is_current(claim.lease, now=now):
+            if not self.lease_store.is_current(active_lease, now=now):
                 raise TaskLeaseLost("task lease is no longer current")
+            # Explicit timestamps are deterministic test/manual-clock mode. In
+            # normal operation, renew in a separate thread while execute() blocks.
+            if now is None and self.automatic_heartbeat:
+                heartbeat = _TaskLeaseHeartbeat(
+                    self.lease_store,
+                    active_lease,
+                    self.lease_seconds,
+                    self.heartbeat_interval,
+                )
+                heartbeat.start()
+
             context = TaskExecutionContext(
                 claim.lease.plan_id,
                 claim.lease.task_id,
                 f"{claim.lease.plan_id}:{claim.lease.task_id}",
                 claim.lease.fencing_token,
             )
+            execution_error: Exception | None = None
+            result: str | None = None
             try:
                 result = self.executor.execute(claim.task, context)
                 if not isinstance(result, str) or not result.strip():
                     raise ValueError("executor must return a non-empty string")
             except Exception as exc:
-                if not self.lease_store.is_current(claim.lease, now=now):
-                    raise TaskLeaseLost("task lease was lost while executing") from exc
-                error_message = _error_text(exc)
+                execution_error = exc
+
+            if heartbeat is not None:
+                active_lease = heartbeat.stop()
+                if heartbeat.lost:
+                    raise TaskLeaseLost(
+                        "task lease was lost while executing"
+                    ) from execution_error
+
+            if not self.lease_store.is_current(active_lease, now=now):
+                raise TaskLeaseLost("task lease was lost while executing") from execution_error
+
+            if execution_error is not None:
+                error_message = _error_text(execution_error)
                 plan = self._mutate(
                     claim.lease.plan_id,
                     lambda value, error=error_message: value.fail_task(
@@ -340,8 +441,7 @@ class TaskExecutionEngine:
                     plan, plan._get_task(claim.lease.task_id), False
                 )
 
-            if not self.lease_store.is_current(claim.lease, now=now):
-                raise TaskLeaseLost("task lease was lost while executing")
+            assert result is not None
             plan = self._mutate(
                 claim.lease.plan_id,
                 lambda value: value.complete_task(claim.lease.task_id, result),
@@ -350,7 +450,9 @@ class TaskExecutionEngine:
                 plan, plan._get_task(claim.lease.task_id), True
             )
         finally:
-            self.lease_store.release(claim.lease)
+            if heartbeat is not None and heartbeat.is_alive:
+                active_lease = heartbeat.stop()
+            self.lease_store.release(active_lease)
 
     def renew(self, claim: TaskClaim, *, now: float | None = None) -> TaskClaim:
         renewed = self.lease_store.renew(
