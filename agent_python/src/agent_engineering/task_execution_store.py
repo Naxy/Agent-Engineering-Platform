@@ -5,6 +5,7 @@ claiming and result finalization atomic with lease ownership checks.
 """
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 import time
@@ -13,7 +14,6 @@ from pathlib import Path
 
 from agent_engineering.task_execution import TaskLease, TaskLeaseLost
 from agent_engineering.task_planning import (
-    Task,
     TaskPlan,
     TaskPlanConflict,
     TaskStatus,
@@ -77,16 +77,12 @@ class SQLiteTaskExecutionStore:
             ).fetchone()
         if row is None:
             return None
-        import json
-
         return TaskPlan.from_dict(json.loads(row["plan_json"]))
 
     @staticmethod
     def _save_in_transaction(
         connection: sqlite3.Connection, plan: TaskPlan
     ) -> None:
-        import json
-
         payload = json.dumps(
             plan.to_dict(), ensure_ascii=False, separators=(",", ":")
         )
@@ -205,8 +201,6 @@ class SQLiteTaskExecutionStore:
             ).fetchone()
             if plan_row is None:
                 raise KeyError(f"unknown task plan: {plan_id}")
-            import json
-
             plan = TaskPlan.from_dict(json.loads(plan_row["plan_json"]))
             task = plan._get_task(task_id)
             lease_row = connection.execute(
@@ -219,7 +213,7 @@ class SQLiteTaskExecutionStore:
                 return None
             if task.status == TaskStatus.RUNNING:
                 plan = plan.reset_running_task(task_id)
-            if task not in plan.ready_tasks and plan._get_task(task_id) not in plan.ready_tasks:
+            if plan._get_task(task_id) not in plan.ready_tasks:
                 return None
             token = 1 if lease_row is None else int(lease_row["fencing_token"]) + 1
             lease = TaskLease(
@@ -267,8 +261,6 @@ class SQLiteTaskExecutionStore:
             ).fetchone()
             if plan_row is None:
                 raise KeyError(f"unknown task plan: {lease.plan_id}")
-            import json
-
             plan = TaskPlan.from_dict(json.loads(plan_row["plan_json"]))
             changed = (
                 plan.complete_task(lease.task_id, result)
