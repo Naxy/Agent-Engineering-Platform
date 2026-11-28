@@ -129,3 +129,29 @@ def test_evaluation_suite_with_no_cases_has_zero_pass_rate() -> None:
     assert report.passed_cases == 0
     assert report.failed_cases == 0
     assert report.pass_rate == 0.0
+
+
+
+def test_evaluation_case_normalizes_phrase_sequences_to_immutable_tuples() -> None:
+    case = EvaluationCase(
+        case_id="normalized",
+        input="hello",
+        required_phrases=["hello"],
+        forbidden_phrases=["goodbye"],
+    )
+
+    assert case.required_phrases == ("hello",)
+    assert case.forbidden_phrases == ("goodbye",)
+
+
+def test_evaluation_suite_records_invalid_runner_return_type() -> None:
+    case = EvaluationCase(
+        case_id="invalid-runner",
+        input="hello",
+        required_phrases=("hello",),
+    )
+
+    report = EvaluationSuite().evaluate([case], lambda _: "not a run result")
+
+    assert report.failed_cases == 1
+    assert report.results[0].error_type == "TypeError"
