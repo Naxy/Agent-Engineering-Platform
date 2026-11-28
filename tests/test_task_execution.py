@@ -169,3 +169,29 @@ def test_engine_renews_lease_and_rejects_invalid_configuration() -> None:
         engine.execute_claim(claim, now=15)
     with pytest.raises(ValueError, match="finite and positive"):
         TaskExecutionEngine(plans, leases, RecordingExecutor(), lease_seconds=float("inf"))
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_renewal_invalidates_old_lease_snapshot_without_releasing_new_lease(
+    store_kind, tmp_path
+) -> None:
+    store = (
+        InMemoryTaskLeaseStore()
+        if store_kind == "memory"
+        else SQLiteTaskLeaseStore(tmp_path / "leases.db")
+    )
+    original = store.acquire("plan", "task", "worker", 5, now=10)
+    assert original is not None
+
+    renewed = store.renew(original, 10, now=12)
+    assert renewed is not None
+    assert renewed.expires_at == 22
+
+    # A renewed lease is a new immutable ownership snapshot. The previous
+    # snapshot must not remain valid or mutate/release the renewed lease.
+    assert not store.is_current(original, now=13)
+    assert store.renew(original, 10, now=13) is None
+    assert store.release(original) is False
+    assert store.is_current(renewed, now=13)
+    assert store.release(renewed) is True
+    assert not store.is_current(renewed, now=13)
