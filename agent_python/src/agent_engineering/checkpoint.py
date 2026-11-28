@@ -12,6 +12,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol
 
+from agent_engineering.context import ContextSummary
 from agent_engineering.models import Message, ToolCall
 
 
@@ -33,6 +34,7 @@ class AgentRunState:
     tool_call_count: int = 0
     output: str | None = None
     provider_state: dict[str, Any] = field(default_factory=dict)
+    context_summary: ContextSummary | None = None
     version: int = 0
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -64,6 +66,14 @@ class AgentRunState:
             "tool_call_count": self.tool_call_count,
             "output": self.output,
             "provider_state": self.provider_state,
+            "context_summary": (
+                {
+                    "text": self.context_summary.text,
+                    "covered_messages": self.context_summary.covered_messages,
+                }
+                if self.context_summary
+                else None
+            ),
             "version": self.version,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
@@ -96,6 +106,14 @@ class AgentRunState:
             tool_call_count=data["tool_call_count"],
             output=data.get("output"),
             provider_state=data.get("provider_state", {}),
+            context_summary=(
+                ContextSummary(
+                    text=data["context_summary"]["text"],
+                    covered_messages=data["context_summary"]["covered_messages"],
+                )
+                if data.get("context_summary")
+                else None
+            ),
             version=data["version"],
             created_at=data["created_at"],
             updated_at=data["updated_at"],
@@ -214,6 +232,7 @@ def _committed_state(
         tool_call_count=state.tool_call_count,
         output=state.output,
         provider_state=state.provider_state,
+        context_summary=state.context_summary,
         version=version,
         created_at=previous.created_at if previous else state.created_at,
         updated_at=datetime.now(UTC).isoformat(),
