@@ -269,7 +269,15 @@ def test_evaluation_suite_records_judge_failures_and_continues() -> None:
     assert report.results[1].error_type == "JudgeEvaluationError"
 
 
-@pytest.mark.parametrize("kwargs", [{"rubric": ""}, {"rubric": "ok", "min_score": 2}, {"rubric": "ok", "min_score": True}, {"rubric": "ok", "max_reason_chars": 0}])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"rubric": ""},
+        {"rubric": "ok", "min_score": 2},
+        {"rubric": "ok", "min_score": True},
+        {"rubric": "ok", "max_reason_chars": 0},
+    ],
+)
 def test_llm_judge_validates_configuration(kwargs) -> None:
     from agent_engineering.evaluation import LLMJudgeEvaluator
 
