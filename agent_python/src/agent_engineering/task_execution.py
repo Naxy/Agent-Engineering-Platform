@@ -16,7 +16,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
 from agent_engineering.task_planning import (
     Task,
     TaskPlan,
@@ -24,6 +23,7 @@ from agent_engineering.task_planning import (
     TaskPlanStore,
     TaskStatus,
 )
+from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
 
 
 @dataclass(frozen=True, slots=True)
