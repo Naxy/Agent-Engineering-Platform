@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_execution import (
     InMemoryTaskLeaseStore,
     SQLiteTaskLeaseStore,
@@ -12,6 +11,7 @@ from agent_engineering.task_execution import (
     TaskExecutionEngine,
     TaskLeaseLost,
 )
+from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import (
     InMemoryTaskPlanStore,
     SQLiteTaskPlanStore,
