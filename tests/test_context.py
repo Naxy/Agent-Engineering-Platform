@@ -313,10 +313,12 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
         )
     )
     provider = CapturingProvider()
+    events = []
     agent = Agent(
         provider=provider,
         tools=ToolRegistry(),
         checkpoint_store=store,
+        event_handler=events.append,
         context_manager=ContextManager(
             max_tokens=180,
             summary_max_tokens=120,
@@ -336,5 +338,8 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
     assert saved is not None
     assert saved.context_summary is not None
     assert saved.context_summary.text == "durable key facts"
+    context_events = [event for event in events if event.event_type.value == "context.built"]
+    assert len(context_events) == 1
+    assert context_events[0].compacted_messages == saved.context_summary.covered_messages
     assert len(saved.messages) == len(messages) + 1
     assert saved.messages[: len(messages)] == tuple(messages)
