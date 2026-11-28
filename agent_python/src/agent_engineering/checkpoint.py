@@ -34,10 +34,10 @@ class AgentRunState:
     tool_call_count: int = 0
     output: str | None = None
     provider_state: dict[str, Any] = field(default_factory=dict)
-    context_summary: ContextSummary | None = None
     version: int = 0
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    context_summary: ContextSummary | None = None
 
     def __post_init__(self) -> None:
         if not self.run_id:
