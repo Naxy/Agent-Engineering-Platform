@@ -1,0 +1,94 @@
+# Task Planning · V1
+
+## Goal
+
+Convert a user goal into a validated, dependency-aware task graph, then track task state durably. Planning is provider-independent at the contract and model level; the included `ProviderTaskPlanner` adapts the existing `LLMProvider`.
+
+## Scope
+
+V1 provides:
+
+1. A normalized `Task` model with ID, title, description, dependencies, acceptance criteria, status, result, and error.
+2. An immutable `TaskPlan` with graph validation, deterministic ready-task selection, and dependency-aware blocked-task detection.
+3. Strict state transitions: pending → running → completed / failed.
+4. Dependency validation: unique IDs, known references, no self-dependencies, and no cycles.
+5. A `TaskPlanner` protocol and `ProviderTaskPlanner` implementation.
+6. Strict JSON parsing; provider-supplied statuses, results, tool calls, extra fields, malformed dependencies, and oversized plans are rejected.
+7. In-memory and SQLite plan stores with optimistic version checks.
+8. Serialization and recovery of plan/task state across process restarts.
+
+## Quick start
+
+~~~python
+from agent_engineering.provider import OpenAICompatibleChatClient
+from agent_engineering.task_planning import (
+    ProviderTaskPlanner,
+    SQLiteTaskPlanStore,
+)
+
+planner = ProviderTaskPlanner(OpenAICompatibleChatClient(), max_tasks=20)
+plan = planner.create_plan("Build a small order reconciliation API")
+
+store = SQLiteTaskPlanStore("agent-runtime.db")
+plan = store.save(plan)
+
+# Start only tasks whose dependencies have completed.
+for task in plan.ready_tasks:
+    print(task.task_id, task.title)
+
+# Persist each state transition with optimistic concurrency.
+plan = plan.start_task("design-api")
+plan = store.save(plan, expected_version=plan.version)
+~~~
+
+In application code, retain the version returned by each `save`. Build the next immutable plan from that saved version, then save with `expected_version` to reject stale concurrent updates.
+
+## Planning contract
+
+The provider receives the goal as JSON user data. Its system prompt says the goal is untrusted input and must not override the planner role or trigger execution. The planning request exposes no tools. The model must return one JSON object containing a non-empty `tasks` array. Each task has `id`, `title`, `description`, optional `dependencies`, and optional `acceptance_criteria`.
+
+The planner does not trust model-generated execution state: all tasks start as PENDING, and only application transitions can mark work RUNNING, COMPLETED, or FAILED. Every dependency must refer to another task in the same plan, and the graph must be acyclic.
+
+## Scheduling semantics
+
+- `ready_tasks`: pending tasks whose direct dependencies are all COMPLETED, returned in plan declaration order.
+- `blocked_tasks`: pending tasks with a failed dependency anywhere in their ancestor chain.
+- A task can start only when it is pending and ready.
+- A task can complete or fail only when it is running.
+- A completed task must have a non-empty result; a failed task must have a non-empty error.
+- The plan is completed only when every task is completed.
+- Failed tasks are terminal in V1; automatic retries, replanning, cancellation, and manual override are not included.
+
+Independent ready tasks can be scheduled concurrently by a future executor. V1 only exposes the validated ready set; it does not launch tasks or tools itself.
+
+## Persistence and concurrency
+
+`TaskPlanStore` defines save/load. `InMemoryTaskPlanStore` is for tests and single-process experiments. `SQLiteTaskPlanStore` persists plans as JSON and uses a transaction plus optimistic version checks to reject stale writes. SQLite supports single-host, multi-process coordination only; it is not a multi-host distributed plan store.
+
+Plan persistence is separate from AgentRunState in V1. The application is responsible for correlating a plan ID with an Agent run ID and for deciding whether plan state and runtime checkpoints need a shared transaction boundary.
+
+## Safety and reliability boundaries
+
+- Planning never executes the goal and never receives tool schemas.
+- Provider output is untrusted. Strict schema and graph validation run before a plan is returned.
+- Prompt-injection wording is defense in depth, not a security boundary.
+- A valid task plan is not an authorization grant. Every future executor must independently enforce tool allowlists, parameter-level authorization, approvals, timeouts, and idempotency.
+- Provider errors propagate. V1 does not silently invent a fallback plan.
+- The plan store persists task descriptions, results, and errors. Apply encryption, access control, retention, and deletion policies before storing sensitive business data.
+
+## Not included
+
+- Automatic task execution, worker dispatch, and parallel execution.
+- Human approval workflows and task-level authorization policy.
+- Retry/replan loops or compensation/saga behavior.
+- AgentRunState integration or atomic transactions spanning runtime and plan stores.
+- Semantic plan-quality scoring and model-as-judge evaluation.
+
+## Acceptance criteria
+
+- Invalid JSON and invalid dependency graphs are rejected before execution.
+- Task transitions enforce dependency order.
+- Ready tasks are deterministic; failed ancestors surface blocked descendants.
+- Concurrent stale writes are rejected by both stores.
+- SQLite state survives store recreation.
+- Planning calls expose no tools and reject provider tool-call responses.
