@@ -364,3 +364,15 @@ def test_transactional_store_claims_one_task_across_concurrent_workers(tmp_path)
     winners = [claim for claim in claims if claim is not None]
     assert len(winners) == 1
     assert winners[0].task.task_id == "design"
+
+
+
+def test_transactional_store_preserves_fencing_counter_after_release(tmp_path) -> None:
+    store = SQLiteTaskExecutionStore(tmp_path / "fencing-counter.db")
+    first = store.acquire("plan", "task", "worker-a", 10, now=100)
+    assert first is not None
+    assert store.release(first) is True
+
+    second = store.acquire("plan", "task", "worker-b", 10, now=101)
+    assert second is not None
+    assert second.fencing_token == first.fencing_token + 1
