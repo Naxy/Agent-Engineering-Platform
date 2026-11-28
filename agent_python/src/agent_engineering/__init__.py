@@ -37,6 +37,12 @@ from agent_engineering.queue import (
     SQLiteRunQueue,
 )
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.summarization import (
+    ContextSummarizationError,
+    ProviderContextSummarizer,
+    SummaryMetrics,
+)
+from agent_engineering.summary_evaluation import SummaryEvaluation, evaluate_summary
 from agent_engineering.tools import FunctionTool, ToolRegistry
 from agent_engineering.worker import (
     AgentWorker,
@@ -63,12 +69,14 @@ __all__ = [
     "ContextManager",
     "ContextSummary",
     "ContextSummarizer",
+    "ContextSummarizationError",
     "ExecutionLedger",
     "FunctionTool",
     "InMemoryExecutionLedger",
     "InMemoryWorkerLeaseStore",
     "InMemoryCheckpointStore",
     "Message",
+    "ProviderContextSummarizer",
     "RunGuardRejected",
     "RunQueue",
     "RunQueueConflict",
@@ -81,6 +89,8 @@ __all__ = [
     "QueueLeaseLost",
     "QueueTask",
     "QueueTaskStatus",
+    "SummaryEvaluation",
+    "SummaryMetrics",
     "ToolCall",
     "ToolExecutionContext",
     "ToolExecutionRecord",
@@ -92,4 +102,5 @@ __all__ = [
     "WorkerLeaseLost",
     "WorkerLeaseStore",
     "WorkerLeaseUnavailable",
+    "evaluate_summary",
 ]
