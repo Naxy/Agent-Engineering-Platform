@@ -17,6 +17,17 @@ from agent_engineering.context import (
     TokenCounter,
 )
 from agent_engineering.dispatcher import DispatchResult, RunDispatcher
+from agent_engineering.evaluation import (
+    CaseEvaluation,
+    EvaluationCase,
+    EvaluationCheck,
+    EvaluationReport,
+    EvaluationSuite,
+    Evaluator,
+    ExactOutputEvaluator,
+    RunBudgetEvaluator,
+    TextConstraintEvaluator,
+)
 from agent_engineering.execution import (
     ExecutionLedger,
     InMemoryExecutionLedger,
@@ -85,6 +96,13 @@ __all__ = [
     "AgentEventType",
     "AgentRunResult",
     "AgentRunState",
+    "CaseEvaluation",
+    "EvaluationCase",
+    "EvaluationCheck",
+    "EvaluationReport",
+    "EvaluationSuite",
+    "Evaluator",
+    "ExactOutputEvaluator",
     "AgentWorker",
     "DispatchResult",
     "InMemoryRunQueue",
@@ -110,6 +128,7 @@ __all__ = [
     "RunQueueConflict",
     "RunStatus",
     "RunDispatcher",
+    "RunBudgetEvaluator",
     "SQLiteCheckpointStore",
     "SQLiteExecutionLedger",
     "SQLiteWorkerLeaseStore",
@@ -137,6 +156,7 @@ __all__ = [
     "TaskPlanningError",
     "TaskPlanStore",
     "TaskStatus",
+    "TextConstraintEvaluator",
     "ToolCall",
     "ToolExecutionContext",
     "ToolExecutionRecord",
