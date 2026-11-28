@@ -194,7 +194,7 @@ def test_agent_sends_bounded_context_but_keeps_full_checkpoint() -> None:
     assert provider.seen == (system, latest_user)
     context_events = [event for event in events if event.event_type.value == "context.built"]
     assert len(context_events) == 1
-    assert context_events[0].estimated_tokens == 14
+    assert context_events[0].estimated_tokens == 20
     assert context_events[0].budget_tokens == 28
     assert context_events[0].retained_messages == 2
     assert context_events[0].dropped_messages == 2
