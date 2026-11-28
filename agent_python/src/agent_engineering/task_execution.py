@@ -215,7 +215,10 @@ class SQLiteTaskLeaseStore:
                 DELETE FROM task_leases
                 WHERE plan_id=? AND task_id=? AND owner_id=? AND fencing_token=? AND expires_at=?
                 """,
-                (lease.plan_id, lease.task_id, lease.owner_id, lease.fencing_token, lease.expires_at),
+                (
+                    lease.plan_id, lease.task_id, lease.owner_id,
+                    lease.fencing_token, lease.expires_at,
+                ),
             )
             return cursor.rowcount == 1
 
