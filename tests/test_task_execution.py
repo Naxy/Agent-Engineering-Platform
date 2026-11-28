@@ -195,3 +195,91 @@ def test_renewal_invalidates_old_lease_snapshot_without_releasing_new_lease(
     assert store.is_current(renewed, now=13)
     assert store.release(renewed) is True
     assert not store.is_current(renewed, now=13)
+
+
+def test_automatic_heartbeat_keeps_long_running_sync_executor_alive() -> None:
+    import time
+
+    class SlowExecutor:
+        def execute(self, task, context):
+            time.sleep(0.28)
+            return "finished after multiple lease periods"
+
+    plans = InMemoryTaskPlanStore()
+    plans.save(make_plan())
+    leases = InMemoryTaskLeaseStore()
+    engine = TaskExecutionEngine(
+        plans,
+        leases,
+        SlowExecutor(),
+        lease_seconds=0.12,
+        heartbeat_interval=0.02,
+    )
+
+    claim = engine.claim_next("plan-exec", "worker")
+    assert claim is not None
+    result = engine.execute_claim(claim)
+
+    assert result.succeeded
+    assert result.task.result == "finished after multiple lease periods"
+    assert result.task.status == TaskStatus.COMPLETED
+
+
+def test_heartbeat_loss_prevents_stale_worker_from_committing_result() -> None:
+    from threading import Event
+    from concurrent.futures import ThreadPoolExecutor
+
+    renewed = Event()
+    inner = InMemoryTaskLeaseStore()
+
+    class FailingRenewStore:
+        def acquire(self, *args, **kwargs):
+            return inner.acquire(*args, **kwargs)
+
+        def renew(self, *args, **kwargs):
+            renewed.set()
+            return None
+
+        def is_current(self, *args, **kwargs):
+            return inner.is_current(*args, **kwargs)
+
+        def release(self, *args, **kwargs):
+            return inner.release(*args, **kwargs)
+
+    class WaitingExecutor:
+        def execute(self, task, context):
+            assert renewed.wait(timeout=2)
+            return "must not be committed"
+
+    plans = InMemoryTaskPlanStore()
+    plans.save(make_plan())
+    engine = TaskExecutionEngine(
+        plans,
+        FailingRenewStore(),
+        WaitingExecutor(),
+        lease_seconds=0.3,
+        heartbeat_interval=0.02,
+    )
+    claim = engine.claim_next("plan-exec", "worker")
+    assert claim is not None
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(engine.execute_claim, claim)
+        with pytest.raises(TaskLeaseLost, match="lost while executing"):
+            future.result(timeout=3)
+
+    task = plans.load("plan-exec")._get_task("design")
+    assert task.status == TaskStatus.RUNNING
+    assert task.result is None
+
+
+def test_heartbeat_configuration_must_be_shorter_than_lease() -> None:
+    plans = InMemoryTaskPlanStore()
+    with pytest.raises(ValueError, match="heartbeat_interval"):
+        TaskExecutionEngine(
+            plans,
+            InMemoryTaskLeaseStore(),
+            RecordingExecutor(),
+            lease_seconds=10,
+            heartbeat_interval=10,
+        )
