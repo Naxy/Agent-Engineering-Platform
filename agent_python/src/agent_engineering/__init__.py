@@ -28,6 +28,13 @@ from agent_engineering.evaluation import (
     RunBudgetEvaluator,
     TextConstraintEvaluator,
 )
+from agent_engineering.evaluation_store import (
+    EvaluationDataset,
+    EvaluationRunRecord,
+    EvaluationStore,
+    EvaluationStoreConflict,
+    SQLiteEvaluationStore,
+)
 from agent_engineering.execution import (
     ExecutionLedger,
     InMemoryExecutionLedger,
@@ -101,6 +108,10 @@ __all__ = [
     "EvaluationCheck",
     "EvaluationReport",
     "EvaluationSuite",
+    "EvaluationDataset",
+    "EvaluationRunRecord",
+    "EvaluationStore",
+    "EvaluationStoreConflict",
     "Evaluator",
     "ExactOutputEvaluator",
     "AgentWorker",
@@ -136,6 +147,7 @@ __all__ = [
     "SQLiteTaskPlanStore",
     "SQLiteTaskLeaseStore",
     "SQLiteTaskExecutionStore",
+    "SQLiteEvaluationStore",
     "QueueLeaseLost",
     "QueueTask",
     "QueueTaskStatus",
