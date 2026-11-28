@@ -5,6 +5,7 @@ import pytest
 from agent_engineering.context import (
     ContextBudgetExceeded,
     ContextManager,
+    ContextSummary,
     InvalidContextHistory,
 )
 from agent_engineering.models import Message, ToolCall
@@ -278,7 +279,6 @@ def test_context_summary_requires_complete_group_boundary() -> None:
 def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
     from agent_engineering.agent import Agent
     from agent_engineering.checkpoint import AgentRunState, InMemoryCheckpointStore, RunStatus
-    from agent_engineering.context import ContextSummary
     from agent_engineering.tools import ToolRegistry
 
     class RecordingSummarizer:
@@ -319,7 +319,7 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
         checkpoint_store=store,
         event_handler=events.append,
         context_manager=ContextManager(
-            max_tokens=180,
+            max_tokens=150,
             summary_max_tokens=120,
             token_counter=CharacterCounter(),
             summarizer=RecordingSummarizer(),
