@@ -58,7 +58,10 @@ def _safe_attributes(attributes: dict[str, Scalar]) -> tuple[tuple[str, Scalar],
         if not isinstance(value, (str, int, float, bool, type(None))):
             raise TypeError("attribute values must be scalar")
         lowered = key.casefold().replace("-", "_")
-        if any(part in lowered for part in _SENSITIVE_KEY_PARTS):
+        # A fencing token is a coordination epoch, not an authentication secret.
+        if lowered != "fencing_token" and any(
+            part in lowered for part in _SENSITIVE_KEY_PARTS
+        ):
             value = "[REDACTED]"
         elif isinstance(value, str):
             value = value[:256]
