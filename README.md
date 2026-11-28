@@ -39,7 +39,8 @@ Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Contex
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
-- Task Execution V1.3：注入式 TaskExecutor、自动 Heartbeat、统一 SQLite 执行存储、原子任务领取与租约获取、基于 fencing token 的原子结果提交，以及过期任务恢复。\n- Evaluation System V1：provider-independent EvaluationCase / Evaluator / EvaluationSuite，支持精确输出、必需/禁止短语、运行轮次和工具调用预算的确定性评估。
+- Task Execution V1.3：注入式 TaskExecutor、自动 Heartbeat、统一 SQLite 执行存储、原子任务领取与租约获取、基于 fencing token 的原子结果提交，以及过期任务恢复。
+- Evaluation System V1：provider-independent EvaluationCase / Evaluator / EvaluationSuite，支持精确输出、必需/禁止短语、运行轮次和工具调用预算的确定性评估。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -107,7 +108,9 @@ agent-engineering-platform/
 - [Context Management V1.3](docs/phase-2/context-management.md)
 - [Task Planning V1](docs/phase-2/task-planning.md)
 - [ADR-0010：Leased Task Execution](docs/decisions/ADR-0010-leased-task-execution.md)
-- [ADR-0011：Automatic Task Lease Heartbeat](docs/decisions/ADR-0011-automatic-task-lease-heartbeat.md)\n- [Evaluation System V1.1](docs/phase-2/evaluation-persistence.md)\n- [ADR-0014：Versioned Evaluation Datasets and Reports](docs/decisions/ADR-0014-versioned-evaluation-datasets-and-reports.md)
+- [ADR-0011：Automatic Task Lease Heartbeat](docs/decisions/ADR-0011-automatic-task-lease-heartbeat.md)
+- [Evaluation System V1.1](docs/phase-2/evaluation-persistence.md)
+- [ADR-0014：Versioned Evaluation Datasets and Reports](docs/decisions/ADR-0014-versioned-evaluation-datasets-and-reports.md)
 
 ## Context Management（Phase 2）
 
