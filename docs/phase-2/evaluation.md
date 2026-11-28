@@ -21,6 +21,7 @@ It is a regression and acceptance-testing foundation, not a semantic judge.
 
 ~~~python
 from agent_engineering import EvaluationCase, EvaluationSuite
+from agent_engineering.agent import Agent
 
 agent = Agent(provider=provider, tools=tools)
 suite = EvaluationSuite()
