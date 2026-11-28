@@ -196,7 +196,10 @@ class TaskPlan:
     def _replace_task(self, updated: Task) -> TaskPlan:
         return replace(
             self,
-            tasks=tuple(updated if task.task_id == updated.task_id else task for task in self.tasks),
+            tasks=tuple(
+                updated if task.task_id == updated.task_id else task
+                for task in self.tasks
+            ),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -322,7 +325,10 @@ class ProviderTaskPlanner:
         required = {"id", "title", "description"}
         optional = {"dependencies", "acceptance_criteria"}
         if not required.issubset(item) or set(item) - required - optional:
-            raise ValueError("task fields must be id, title, description, dependencies, acceptance_criteria")
+            raise ValueError(
+                "task fields must be id, title, description, dependencies, "
+                "acceptance_criteria"
+            )
         dependencies = item.get("dependencies", [])
         criteria = item.get("acceptance_criteria", [])
         if not isinstance(dependencies, list) or not isinstance(criteria, list):
