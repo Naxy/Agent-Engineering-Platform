@@ -308,46 +308,51 @@ class TaskExecutionEngine:
     def execute_claim(
         self, claim: TaskClaim, *, now: float | None = None,
     ) -> TaskExecutionResult:
-        if not self.lease_store.is_current(claim.lease, now=now):
-            raise TaskLeaseLost("task lease is no longer current")
-        context = TaskExecutionContext(
-            claim.lease.plan_id,
-            claim.lease.task_id,
-            f"{claim.lease.plan_id}:{claim.lease.task_id}",
-            claim.lease.fencing_token,
-        )
         try:
-            result = self.executor.execute(claim.task, context)
-            if not isinstance(result, str) or not result.strip():
-                raise ValueError("executor must return a non-empty string")
-        except Exception as exc:
             if not self.lease_store.is_current(claim.lease, now=now):
-                raise TaskLeaseLost("task lease was lost while executing") from exc
+                raise TaskLeaseLost("task lease is no longer current")
+            context = TaskExecutionContext(
+                claim.lease.plan_id,
+                claim.lease.task_id,
+                f"{claim.lease.plan_id}:{claim.lease.task_id}",
+                claim.lease.fencing_token,
+            )
+            try:
+                result = self.executor.execute(claim.task, context)
+                if not isinstance(result, str) or not result.strip():
+                    raise ValueError("executor must return a non-empty string")
+            except Exception as exc:
+                if not self.lease_store.is_current(claim.lease, now=now):
+                    raise TaskLeaseLost("task lease was lost while executing") from exc
+                plan = self._mutate(
+                    claim.lease.plan_id,
+                    lambda value: value.fail_task(
+                        claim.lease.task_id, _error_text(exc)
+                    ),
+                )
+                return TaskExecutionResult(
+                    plan, plan._get_task(claim.lease.task_id), False
+                )
+
+            if not self.lease_store.is_current(claim.lease, now=now):
+                raise TaskLeaseLost("task lease was lost while executing")
             plan = self._mutate(
                 claim.lease.plan_id,
-                lambda value: value.fail_task(claim.lease.task_id, _error_text(exc)),
+                lambda value: value.complete_task(claim.lease.task_id, result),
             )
             return TaskExecutionResult(
-                plan, plan._get_task(claim.lease.task_id), False
+                plan, plan._get_task(claim.lease.task_id), True
             )
+        finally:
+            self.lease_store.release(claim.lease)
 
-        if not self.lease_store.is_current(claim.lease, now=now):
-            raise TaskLeaseLost("task lease was lost while executing")
-        plan = self._mutate(
-            claim.lease.plan_id,
-            lambda value: value.complete_task(claim.lease.task_id, result),
-        )
-        return TaskExecutionResult(
-            plan, plan._get_task(claim.lease.task_id), True
-        )
-
-    def renew(self, claim: TaskClaim, *, now: float | None = None) -> TaskLease:
+    def renew(self, claim: TaskClaim, *, now: float | None = None) -> TaskClaim:
         renewed = self.lease_store.renew(
             claim.lease, self.lease_seconds, now=now
         )
         if renewed is None:
             raise TaskLeaseLost("task lease could not be renewed")
-        return renewed
+        return TaskClaim(claim.task, renewed, claim.plan_version)
 
     def _load(self, plan_id: str) -> TaskPlan:
         plan = self.plan_store.load(plan_id)
