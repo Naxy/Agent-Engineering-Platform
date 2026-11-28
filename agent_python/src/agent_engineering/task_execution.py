@@ -418,8 +418,10 @@ class TaskExecutionEngine:
     ) -> TaskExecutionResult:
         started_at = datetime.now(UTC).isoformat()
         status = SpanStatus.ERROR
+        task_status = "unknown"
         try:
             result = self._execute_claim(claim, now=now)
+            task_status = result.task.status.value
             status = SpanStatus.OK if result.succeeded else SpanStatus.ERROR
             return result
         finally:
@@ -438,7 +440,7 @@ class TaskExecutionEngine:
                                 "task_id": claim.lease.task_id,
                                 "worker_id": claim.lease.owner_id,
                                 "fencing_token": claim.lease.fencing_token,
-                                "task_status": status.value,
+                                "task_status": task_status,
                             },
                         )
                     )
