@@ -90,6 +90,7 @@ from agent_engineering.task_planning import (
 )
 from agent_engineering.tools import FunctionTool, ToolRegistry
 from agent_engineering.tracing import (
+    AgentTraceRecorder,
     InMemoryTraceStore,
     SpanKind,
     SpanStatus,
@@ -144,6 +145,7 @@ __all__ = [
     "InMemoryCheckpointStore",
     "InMemoryTaskPlanStore",
     "InMemoryTaskLeaseStore",
+    "AgentTraceRecorder",
     "InMemoryTraceStore",
     "Message",
     "ProviderContextSummarizer",

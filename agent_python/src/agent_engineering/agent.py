@@ -24,6 +24,7 @@ from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
 from agent_engineering.tools import ToolRegistry
+from agent_engineering.tracing import AgentTraceRecorder, TraceStore
 
 logger = logging.getLogger(__name__)
 EventHandler = Callable[[AgentEvent], None]
@@ -46,6 +47,7 @@ class Agent:
         checkpoint_store: CheckpointStore | None = None,
         execution_ledger: ExecutionLedger | None = None,
         context_manager: ContextManager | None = None,
+        trace_store: TraceStore | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -58,6 +60,7 @@ class Agent:
         self.checkpoint_store = checkpoint_store
         self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
         self.context_manager = context_manager
+        self.trace_recorder = AgentTraceRecorder(trace_store) if trace_store is not None else None
         # Validate the policy at construction time, not after a model requests a tool.
         self.tools.schemas(self.allowed_tools)
 
@@ -688,7 +691,7 @@ class Agent:
         dropped_messages: int | None = None,
         compacted_messages: int | None = None,
     ) -> None:
-        if self.event_handler is None:
+        if self.event_handler is None and self.trace_recorder is None:
             return
         event = AgentEvent.create(
             run_id=run_id,
@@ -703,8 +706,15 @@ class Agent:
             dropped_messages=dropped_messages,
             compacted_messages=compacted_messages,
         )
-        try:
-            self.event_handler(event)
-        except Exception as exc:
-            # Observability integrations must not change Agent execution semantics.
-            logger.warning("Agent event handler failed: error_type=%s", type(exc).__name__)
+        if self.trace_recorder is not None:
+            try:
+                self.trace_recorder(event)
+            except Exception as exc:
+                # Trace persistence must never change Agent execution semantics.
+                logger.warning("Agent trace recorder failed: error_type=%s", type(exc).__name__)
+        if self.event_handler is not None:
+            try:
+                self.event_handler(event)
+            except Exception as exc:
+                # Observability integrations must not change Agent execution semantics.
+                logger.warning("Agent event handler failed: error_type=%s", type(exc).__name__)

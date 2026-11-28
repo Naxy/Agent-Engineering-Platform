@@ -260,3 +260,162 @@ class SQLiteTraceStore:
             )
             for row in rows
         )
+
+
+
+@dataclass(slots=True)
+class _ActiveAgentTrace:
+    root_span_id: str
+    started_at: str
+    model_starts: dict[int, str] = field(default_factory=dict)
+    tool_starts: dict[tuple[int | None, str], list[str]] = field(default_factory=dict)
+
+
+class AgentTraceRecorder:
+    """Translate Agent lifecycle events into hierarchical spans.
+
+    The recorder stores metadata only; it never records message bodies, prompts,
+    tool arguments, or tool results.
+    """
+
+    def __init__(self, store: TraceStore) -> None:
+        self.store = store
+        self._active: dict[str, _ActiveAgentTrace] = {}
+        self._lock = threading.RLock()
+
+    def __call__(self, event: object) -> None:
+        from agent_engineering.runtime import AgentEvent, AgentEventType
+
+        if not isinstance(event, AgentEvent):
+            raise TypeError("event must be an AgentEvent")
+        with self._lock:
+            if event.event_type == AgentEventType.RUN_STARTED:
+                self._active[event.run_id] = _ActiveAgentTrace(
+                    root_span_id=uuid4().hex,
+                    started_at=event.occurred_at,
+                )
+                return
+
+            state = self._active.get(event.run_id)
+            if state is None:
+                return
+
+            if event.event_type == AgentEventType.MODEL_REQUEST_STARTED:
+                if event.turn is not None:
+                    state.model_starts[event.turn] = event.occurred_at
+                return
+
+            if event.event_type == AgentEventType.MODEL_RESPONSE_RECEIVED:
+                self._finish_model(
+                    event.run_id, state, event.turn, event.occurred_at,
+                    SpanStatus.OK, None,
+                )
+                return
+
+            if event.event_type == AgentEventType.TOOL_EXECUTION_STARTED:
+                key = (event.turn, event.tool_name or "unknown")
+                state.tool_starts.setdefault(key, []).append(event.occurred_at)
+                return
+
+            if event.event_type in (
+                AgentEventType.TOOL_EXECUTION_COMPLETED,
+                AgentEventType.TOOL_EXECUTION_FAILED,
+            ):
+                key = (event.turn, event.tool_name or "unknown")
+                starts = state.tool_starts.get(key, [])
+                if starts:
+                    started_at = starts.pop(0)
+                    if not starts:
+                        state.tool_starts.pop(key, None)
+                    failed = event.event_type == AgentEventType.TOOL_EXECUTION_FAILED
+                    self.store.append(
+                        TraceSpan.create(
+                            trace_id=event.run_id,
+                            name=f"tool.{event.tool_name or 'unknown'}",
+                            kind=SpanKind.TOOL,
+                            parent_span_id=state.root_span_id,
+                            status=SpanStatus.ERROR if failed else SpanStatus.OK,
+                            started_at=started_at,
+                            ended_at=event.occurred_at,
+                            attributes={
+                                "turn": event.turn,
+                                "tool_name": event.tool_name or "unknown",
+                                "error_type": event.error_type,
+                            },
+                        )
+                    )
+                return
+
+            if event.event_type in (
+                AgentEventType.RUN_COMPLETED,
+                AgentEventType.RUN_FAILED,
+            ):
+                failed = event.event_type == AgentEventType.RUN_FAILED
+                for turn in tuple(state.model_starts):
+                    self._finish_model(
+                        event.run_id, state, turn, event.occurred_at,
+                        SpanStatus.ERROR, event.error_type,
+                    )
+                for (turn, tool_name), starts in tuple(state.tool_starts.items()):
+                    for started_at in starts:
+                        self.store.append(
+                            TraceSpan.create(
+                                trace_id=event.run_id,
+                                name=f"tool.{tool_name}",
+                                kind=SpanKind.TOOL,
+                                parent_span_id=state.root_span_id,
+                                status=SpanStatus.ERROR,
+                                started_at=started_at,
+                                ended_at=event.occurred_at,
+                                attributes={
+                                    "turn": turn,
+                                    "tool_name": tool_name,
+                                    "error_type": event.error_type or "RunTerminated",
+                                },
+                            )
+                        )
+                self.store.append(
+                    TraceSpan(
+                        trace_id=event.run_id,
+                        span_id=state.root_span_id,
+                        name="agent.run",
+                        kind=SpanKind.AGENT,
+                        status=SpanStatus.ERROR if failed else SpanStatus.OK,
+                        started_at=state.started_at,
+                        ended_at=event.occurred_at,
+                        attributes=(
+                            ("error_type", event.error_type),
+                        ) if event.error_type else (),
+                    )
+                )
+                self._active.pop(event.run_id, None)
+
+    def _finish_model(
+        self,
+        run_id: str,
+        state: _ActiveAgentTrace,
+        turn: int | None,
+        ended_at: str,
+        status: SpanStatus,
+        error_type: str | None,
+    ) -> None:
+        if turn is None:
+            return
+        started_at = state.model_starts.pop(turn, None)
+        if started_at is None:
+            return
+        attributes: dict[str, Scalar] = {"turn": turn}
+        if error_type:
+            attributes["error_type"] = error_type
+        self.store.append(
+            TraceSpan.create(
+                trace_id=run_id,
+                name="model.complete",
+                kind=SpanKind.MODEL,
+                parent_span_id=state.root_span_id,
+                status=status,
+                started_at=started_at,
+                ended_at=ended_at,
+                attributes=attributes,
+            )
+        )
