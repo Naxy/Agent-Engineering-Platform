@@ -581,6 +581,7 @@ class Agent:
             budget_tokens=result.budget_tokens,
             retained_messages=result.retained_messages,
             dropped_messages=result.dropped_messages,
+            compacted_messages=result.compacted_messages,
         )
         return list(result.messages), result.summary
 
@@ -685,6 +686,7 @@ class Agent:
         budget_tokens: int | None = None,
         retained_messages: int | None = None,
         dropped_messages: int | None = None,
+        compacted_messages: int | None = None,
     ) -> None:
         if self.event_handler is None:
             return
@@ -699,6 +701,7 @@ class Agent:
             budget_tokens=budget_tokens,
             retained_messages=retained_messages,
             dropped_messages=dropped_messages,
+            compacted_messages=compacted_messages,
         )
         try:
             self.event_handler(event)
