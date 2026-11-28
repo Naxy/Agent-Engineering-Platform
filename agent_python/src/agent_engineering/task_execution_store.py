@@ -60,7 +60,7 @@ class SQLiteTaskExecutionStore:
             connection.execute(
                 """
                 INSERT INTO task_lease_fences(plan_id, task_id, fencing_token)
-                SELECT plan_id, task_id, fencing_token FROM task_leases
+                SELECT plan_id, task_id, fencing_token FROM task_leases WHERE 1
                 ON CONFLICT(plan_id, task_id) DO UPDATE SET
                     fencing_token=MAX(
                         task_lease_fences.fencing_token,
