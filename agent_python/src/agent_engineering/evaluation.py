@@ -34,12 +34,14 @@ class EvaluationCase:
             self.expected_output, str
         ):
             raise ValueError("expected_output must be a string or None")
-        for name, phrases in (
-            ("required_phrases", self.required_phrases),
-            ("forbidden_phrases", self.forbidden_phrases),
-        ):
-            if any(not isinstance(item, str) or not item for item in phrases):
+        for name in ("required_phrases", "forbidden_phrases"):
+            phrases = getattr(self, name)
+            if isinstance(phrases, str):
+                raise ValueError(f"{name} must be a sequence of non-empty strings")
+            normalized = tuple(phrases)
+            if any(not isinstance(item, str) or not item for item in normalized):
                 raise ValueError(f"{name} must contain non-empty strings")
+            object.__setattr__(self, name, normalized)
         if self.max_turns is not None and (
             not isinstance(self.max_turns, int)
             or isinstance(self.max_turns, bool)
@@ -210,6 +212,8 @@ class EvaluationSuite:
         for case in cases:
             try:
                 run_result = runner(case.input)
+                if not isinstance(run_result, AgentRunResult):
+                    raise TypeError("runner must return an AgentRunResult")
             except Exception as exc:
                 results.append(
                     CaseEvaluation(
