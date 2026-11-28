@@ -12,7 +12,6 @@ from agent_engineering.task_execution import (
     TaskLeaseLost,
 )
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
-from agent_engineering.tracing import InMemoryTraceStore, SpanKind, SpanStatus
 from agent_engineering.task_planning import (
     InMemoryTaskPlanStore,
     SQLiteTaskPlanStore,
@@ -20,6 +19,7 @@ from agent_engineering.task_planning import (
     TaskPlan,
     TaskStatus,
 )
+from agent_engineering.tracing import InMemoryTraceStore, SpanKind, SpanStatus
 
 
 def make_plan() -> TaskPlan:
