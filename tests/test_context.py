@@ -243,6 +243,7 @@ def test_context_compacts_older_groups_and_carries_summary_forward() -> None:
     assert first.summary.covered_messages > 0
     assert first.compacted_messages == first.summary.covered_messages
     assert first.estimated_tokens <= first.budget_tokens
+    assert first.retained_messages == len(first.messages)
     assert len(summarizer.calls) == 1
     assert first.messages[1].role == "user"
     assert "Earlier conversation summary" in (first.messages[1].content or "")
