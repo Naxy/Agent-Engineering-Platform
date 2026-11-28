@@ -159,17 +159,15 @@ class ContextManager:
         if self._count(base) > self.budget_tokens:
             raise ContextBudgetExceeded("system context and persisted summary exceed the context budget")
 
-        selected = self._select_recent(base, available_groups)
-        if selected is not None:
-            result_messages = tuple(base + selected)
-            retained_raw = sum(len(group) for group in available_groups)
+        all_messages = [message for group in available_groups for message in group]
+        if self._count(base + all_messages) <= self.budget_tokens:
             return self._result(
                 messages,
-                result_messages,
+                tuple(base + all_messages),
                 summary=summary,
                 compacted_messages=0,
                 retained_groups=len(available_groups),
-                retained_raw=retained_raw,
+                retained_raw=len(all_messages),
             )
 
         if self.summarizer is not None:
@@ -178,7 +176,6 @@ class ContextManager:
                 pinned=pinned,
                 groups=available_groups,
                 previous_summary=summary,
-                covered_groups=covered_groups,
             )
 
         # Preserve the original V1 behavior when compaction is not configured.
@@ -213,7 +210,6 @@ class ContextManager:
         pinned: list[Message],
         groups: list[list[Message]],
         previous_summary: ContextSummary | None,
-        covered_groups: int,
     ) -> ContextBuildResult:
         assert self.summary_max_tokens is not None
         pinned_cost = self._count(pinned)
@@ -268,21 +264,6 @@ class ContextManager:
             summary=updated_summary,
             compacted_messages=updated_summary.covered_messages,
         )
-
-    def _select_recent(
-        self, base: list[Message], groups: list[list[Message]]
-    ) -> list[Message] | None:
-        selected_reversed: list[list[Message]] = []
-        selected_flat: list[Message] = []
-        for group in reversed(groups):
-            candidate = base + selected_flat + group
-            if self._count(candidate) > self.budget_tokens:
-                if not selected_reversed:
-                    return None
-                break
-            selected_reversed.append(group)
-            selected_flat.extend(group)
-        return [message for group in reversed(selected_reversed) for message in group]
 
     def _result(
         self,
