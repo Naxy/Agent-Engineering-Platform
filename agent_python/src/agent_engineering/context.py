@@ -267,7 +267,7 @@ class ContextManager:
             budget_tokens=self.budget_tokens,
             dropped_messages=total_raw - retained_raw,
             total_messages=len(messages),
-            retained_messages=len(pinned) + retained_raw,
+            retained_messages=len(result_messages),
             retained_groups=len(recent_groups),
             summary=updated_summary,
             compacted_messages=updated_summary.covered_messages,
@@ -293,7 +293,7 @@ class ContextManager:
                 - retained_raw
             ),
             total_messages=len(original),
-            retained_messages=len([m for m in original if m.role == "system"]) + retained_raw,
+            retained_messages=len(result_messages),
             retained_groups=retained_groups,
             summary=summary,
             compacted_messages=compacted_messages,
