@@ -36,11 +36,9 @@ Provider exceptions (including timeouts) propagate. The adapter does not silentl
 ## API
 
 ```python
-from agent_engineering import (
-    ContextManager,
-    OpenAICompatibleChatClient,
-    ProviderContextSummarizer,
-)
+from agent_engineering.context import ContextManager
+from agent_engineering.provider import OpenAICompatibleChatClient
+from agent_engineering.summarization import ProviderContextSummarizer
 
 provider = OpenAICompatibleChatClient()
 summarizer = ProviderContextSummarizer(provider)
