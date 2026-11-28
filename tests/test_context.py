@@ -281,11 +281,20 @@ def test_context_summary_requires_complete_group_boundary() -> None:
 def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
     from agent_engineering.agent import Agent
     from agent_engineering.checkpoint import AgentRunState, InMemoryCheckpointStore, RunStatus
+    from agent_engineering.execution import ToolOutcomeUnknown
     from agent_engineering.tools import ToolRegistry
 
     class RecordingSummarizer:
         def summarize(self, messages, *, previous_summary=None) -> str:
             return "durable key facts"
+
+    class UnexpectedSummarizer:
+        def summarize(self, messages, *, previous_summary=None) -> str:
+            raise AssertionError("already summarized history must not be summarized again")
+
+    class InterruptingProvider:
+        def complete(self, messages, tools=()):
+            raise ToolOutcomeUnknown("simulated interruption after summary checkpoint")
 
     class CapturingProvider:
         def __init__(self) -> None:
@@ -313,13 +322,12 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
             current_turn=1,
         )
     )
-    provider = CapturingProvider()
-    events = []
-    agent = Agent(
-        provider=provider,
+    first_events = []
+    first_agent = Agent(
+        provider=InterruptingProvider(),
         tools=ToolRegistry(),
         checkpoint_store=store,
-        event_handler=events.append,
+        event_handler=first_events.append,
         context_manager=ContextManager(
             max_tokens=125,
             summary_max_tokens=110,
@@ -328,7 +336,37 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
         ),
     )
 
-    result = agent.resume("compaction-resume")
+    with pytest.raises(ToolOutcomeUnknown, match="simulated interruption"):
+        first_agent.resume("compaction-resume")
+
+    interrupted = store.load("compaction-resume")
+    assert interrupted is not None
+    assert interrupted.status == RunStatus.RUNNING
+    assert interrupted.context_summary is not None
+    assert interrupted.context_summary.text == "durable key facts"
+    assert interrupted.messages == tuple(messages)
+    first_context_events = [
+        event for event in first_events if event.event_type.value == "context.built"
+    ]
+    assert len(first_context_events) == 1
+    assert first_context_events[0].compacted_messages == interrupted.context_summary.covered_messages
+
+    provider = CapturingProvider()
+    resumed_events = []
+    resumed_agent = Agent(
+        provider=provider,
+        tools=ToolRegistry(),
+        checkpoint_store=store,
+        event_handler=resumed_events.append,
+        context_manager=ContextManager(
+            max_tokens=125,
+            summary_max_tokens=110,
+            token_counter=CharacterCounter(),
+            summarizer=UnexpectedSummarizer(),
+        ),
+    )
+
+    result = resumed_agent.resume("compaction-resume")
 
     assert result.output == "done"
     assert any(
@@ -337,12 +375,11 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
     )
     saved = store.load("compaction-resume")
     assert saved is not None
-    assert saved.context_summary is not None
-    assert saved.context_summary.text == "durable key facts"
-    context_events = [
-        event for event in events if event.event_type.value == "context.built"
-    ]
-    assert len(context_events) == 1
-    assert context_events[0].compacted_messages == saved.context_summary.covered_messages
+    assert saved.context_summary == interrupted.context_summary
     assert len(saved.messages) == len(messages) + 1
     assert saved.messages[: len(messages)] == tuple(messages)
+    resumed_context_events = [
+        event for event in resumed_events if event.event_type.value == "context.built"
+    ]
+    assert len(resumed_context_events) == 1
+    assert resumed_context_events[0].compacted_messages == 0
