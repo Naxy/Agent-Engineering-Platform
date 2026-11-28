@@ -9,6 +9,13 @@ from agent_engineering.checkpoint import (
     RunStatus,
     SQLiteCheckpointStore,
 )
+from agent_engineering.context import (
+    ContextBuildResult,
+    ContextManager,
+    ContextSummarizer,
+    ContextSummary,
+    TokenCounter,
+)
 from agent_engineering.dispatcher import DispatchResult, RunDispatcher
 from agent_engineering.execution import (
     ExecutionLedger,
@@ -52,6 +59,10 @@ __all__ = [
     "InMemoryRunQueue",
     "CheckpointConflict",
     "CheckpointStore",
+    "ContextBuildResult",
+    "ContextManager",
+    "ContextSummary",
+    "ContextSummarizer",
     "ExecutionLedger",
     "FunctionTool",
     "InMemoryExecutionLedger",
@@ -76,6 +87,7 @@ __all__ = [
     "ToolExecutionStatus",
     "ToolOutcomeUnknown",
     "ToolRegistry",
+    "TokenCounter",
     "WorkerLease",
     "WorkerLeaseLost",
     "WorkerLeaseStore",

@@ -108,7 +108,7 @@ agent-engineering-platform/
 
 ## Context Management（Phase 2）
 
-Agent 支持可选的 `ContextManager`，按预算构建发送给 Provider 的近期上下文视图；系统指令固定保留，工具调用与对应工具结果作为整体保留。Checkpoint 仍保存完整对话历史，裁剪仅作用于模型请求。ContextManager 提供保留/丢弃消息数与 token 估算等诊断信息；Agent 可通过 `context.built` 事件输出不含对话正文的上下文指标。默认 Token Counter 是近似估算，生产使用应注入目标模型对应的 Tokenizer。详见 [Context Management V1.1](docs/phase-2/context-management.md) 和 [ADR-0007](docs/decisions/ADR-0007-context-management.md)。
+Agent 支持可选的 `ContextManager`，按预算构建发送给 Provider 的上下文视图；系统指令固定保留，工具调用与对应工具结果作为整体保留。可选注入 `ContextSummarizer`，在历史超预算时压缩较早的完整对话组，并把摘要及覆盖边界持久化到 Checkpoint；原始完整 transcript 始终保留，恢复时从已保存摘要继续增量压缩。Agent 可通过 `context.built` 事件输出不含对话正文和摘要正文的上下文指标。默认 Token Counter 是近似估算，生产使用应注入目标模型对应的 Tokenizer。详见 [Context Management V1.2](docs/phase-2/context-management.md) 和 [ADR-0007](docs/decisions/ADR-0007-context-management.md)。
 
 ## 安全说明
 

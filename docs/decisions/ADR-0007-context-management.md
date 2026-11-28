@@ -1,6 +1,6 @@
 # ADR-0007: Provider-independent Context Management
 
-- Status: Proposed for Phase 2 implementation
+- Status: Accepted
 - Date: 2026-11-25
 
 ## Context
@@ -17,6 +17,9 @@ Introduce an optional, provider-independent `ContextManager` that builds a bound
 - If the pinned system context or newest conversation group cannot fit, raise `ContextBudgetExceeded` instead of silently truncating it.
 - Checkpoints continue to store the full transcript. Context selection only affects messages passed to the LLM provider.
 - The Agent integration is opt-in to preserve existing behavior for callers that do not configure a manager.
+- An optional `ContextSummarizer` compacts only older, complete conversation groups when raw history exceeds the configured budget; recent groups remain verbatim.
+- Summary text and an exact covered-message boundary are persisted in `AgentRunState`. The original transcript remains intact, and resume reuses the summary while compacting only newly aged messages.
+- Summary content is included as background context rather than system instructions. It is untrusted content and must not be treated as an authorization source.
 
 ## Token estimation
 
@@ -33,6 +36,8 @@ Positive:
 - Deterministic tests can use an injected counter.
 
 Limitations:
-- No summarization, semantic retrieval, or long-term memory in this increment.
+- No built-in LLM summarizer, summarization prompt, retry policy, or model selection; callers inject a `ContextSummarizer`.
+- No semantic retrieval or long-term memory.
 - No automatic model tokenizer discovery.
-- A single oversized newest turn fails explicitly and requires a later summarization/retrieval strategy.
+- A single oversized newest group fails explicitly even when compaction is enabled.
+- Summary quality and prompt-injection resistance depend on the injected summarizer and application policy.

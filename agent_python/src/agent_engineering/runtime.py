@@ -35,6 +35,7 @@ class AgentEvent:
     budget_tokens: int | None = None
     retained_messages: int | None = None
     dropped_messages: int | None = None
+    compacted_messages: int | None = None
 
     @classmethod
     def create(
@@ -50,6 +51,7 @@ class AgentEvent:
         budget_tokens: int | None = None,
         retained_messages: int | None = None,
         dropped_messages: int | None = None,
+        compacted_messages: int | None = None,
     ) -> AgentEvent:
         return cls(
             run_id=run_id,
@@ -63,6 +65,7 @@ class AgentEvent:
             budget_tokens=budget_tokens,
             retained_messages=retained_messages,
             dropped_messages=dropped_messages,
+            compacted_messages=compacted_messages,
         )
 
 
