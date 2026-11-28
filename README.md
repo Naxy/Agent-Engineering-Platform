@@ -24,28 +24,23 @@
 
 ## 当前阶段
 
-**Phase 1 / M1：LLM Engineering + Agent 基础原理**
+**Phase 2：Agent Engineering**
 
-当前实现：
+Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Context Management、Task Planning、Evaluation、Observability & Governance 逐步推进。
+
+## 已实现能力
 
 - Python 3.11+ 工程骨架、pytest / Ruff 配置。
-- Provider-independent Message / ToolCall 数据模型与 LLMProvider Protocol。
-- OpenAIResponsesClient（Responses API）和 OpenAICompatibleChatClient（Chat Completions）两种 Provider。
-- 当前真实模型示例使用 OpenAI-compatible Chat Completions，支持 LLM_* 和 OPENAI_* 环境变量。
-- FunctionTool / ToolRegistry：工具 Schema、基础参数校验与本地执行。
-- 有最大轮数限制的 Single Agent Tool Calling Loop。
-- Agent Runtime 基础：run_id、运行结果模型、生命周期事件和结构化事件回调。
-- 显式 `allowed_tools` allowlist 同时限制模型可见的工具 Schema 和本地工具执行。
-- Checkpoint：不可变 AgentRunState、CheckpointStore Protocol、InMemoryCheckpointStore 和 SQLiteCheckpointStore；Agent 可在模型响应、工具结果、完成/失败边界自动保存状态。
-- Checkpoint 写入使用乐观版本校验，检测并拒绝 stale writes。
-- 事件默认不携带原始工具参数或结果，降低可观测性数据泄露风险。
-- Fake Provider 与完整自动化测试，无需 API Key 即可验证核心流程。
-- Agent Resume：恢复 RUNNING checkpoint 和 Provider continuation state。
-- Tool Execution Ledger：持久化工具执行状态与稳定幂等键，避免对已成功工具调用进行本地重复执行。
-- Worker Lease：提供 SQLite 单机多进程范围的运行租约和 heartbeat。
-- Persistent Run Queue / Dispatcher：持久化任务提交、原子领取、租约续期、恢复、有限重试和 Dead Letter Queue。
+- Provider-independent Message / ToolCall 与 LLMProvider Protocol。
+- OpenAI Responses API 与 OpenAI-compatible Chat Completions Provider。
+- FunctionTool / ToolRegistry、Single Agent Tool Calling Loop 和工具 allowlist。
+- Agent Runtime 生命周期事件、Checkpoint / Resume、Tool Execution Ledger。
+- SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。
+- Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
+- Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
+- Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
 
-> 当前实现是可运行的 Agent Foundation 与单机 Runtime 原型，不是生产级分布式调度平台。SQLite 不提供多主机协调能力。
+> 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
 ## 快速开始
 
@@ -69,8 +64,6 @@ python -m ruff check .
 python examples/openai_tool_calling.py
 ~~~
 
-当前示例通过 OpenAICompatibleChatClient 请求 /chat/completions。如果你的网关支持 Responses API，也可以直接使用 OpenAIResponsesClient；两种 Provider 均实现相同的 LLMProvider Protocol。
-
 ## 目录结构
 
 ~~~text
@@ -87,11 +80,13 @@ agent-engineering-platform/
 │   ├── runtime.py
 │   ├── summarization.py
 │   ├── summary_evaluation.py
+│   ├── task_planning.py
 │   ├── tools.py
 │   └── worker.py
 ├── docs/
 │   ├── decisions/
-│   └── phase-1/
+│   ├── phase-1/
+│   └── phase-2/
 ├── examples/
 ├── tests/
 ├── pyproject.toml
@@ -100,16 +95,13 @@ agent-engineering-platform/
 
 ## 文档
 
-- [Phase 1 · Week 1 实施说明](docs/phase-1/week-1.md)
-- [Agent Runtime Foundation](docs/phase-1/runtime-foundation.md)
-- [ADR-0005：Persistent Run Queue and Dispatcher](docs/decisions/ADR-0005-persistent-run-queue-and-dispatcher.md)
-- [模型网关接入与本地联调](docs/phase-1/openai-integration.md)
-- [ADR-0001：Python Agent 原型技术决策](docs/decisions/ADR-0001-python-agent-prototype.md)
-- [ADR-0002：Agent Run State 与 Checkpoint](docs/decisions/ADR-0002-agent-run-checkpoints.md)
-- [ADR-0003：Tool Execution Reliability](docs/decisions/ADR-0003-tool-execution-reliability.md)
-- [ADR-0004：Worker Lease 与协作式所有权](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md)
+- [Phase 1 · Runtime Foundation](docs/phase-1/runtime-foundation.md)
+- [Phase 1 · Reliability Hardening](docs/phase-1/v1.1-reliability-hardening.md)
 - [ADR-0007：Context Management](docs/decisions/ADR-0007-context-management.md)
 - [ADR-0008：Provider-backed Context Summarization and Evaluation](docs/decisions/ADR-0008-context-summarization-and-evaluation.md)
+- [ADR-0009：Task Planning V1](docs/decisions/ADR-0009-task-planning-v1.md)
+- [Context Management V1.3](docs/phase-2/context-management.md)
+- [Task Planning V1](docs/phase-2/task-planning.md)
 
 ## Context Management（Phase 2）
 
@@ -117,12 +109,12 @@ Agent 支持可选的 `ContextManager`，按预算构建发送给 Provider 的�
 
 V1.3 增加 `ProviderContextSummarizer`，复用 `LLMProvider` 接口调用模型生成摘要，并提供提示注入防护提示、禁用工具调用、失败显式传播，以及不含正文的延迟/token 估算指标。另提供确定性摘要回归评估，可检查关键事实标记和已知危险指令泄漏。该评估是词面检查，不等同于语义质量评估。默认 Token Counter 是近似估算，生产使用应注入目标模型对应的 Tokenizer。详见 [Context Management V1.3](docs/phase-2/context-management.md)。
 
+## Task Planning（Phase 2）
+
+Task Planning V1 将用户目标转成带依赖关系的任务 DAG。Provider 只负责提出结构化计划，平台负责严格校验依赖、循环和字段；所有任务从 PENDING 开始，必须按依赖顺序转换状态。支持 ready / blocked 任务派生视图，以及 InMemory / SQLite 持久化和乐观版本校验。
+
+V1 暂不自动执行任务，也不把计划视为工具授权。任务执行器、Worker 调度、并行执行、失败重试与重新规划将在后续阶段设计。详见 [Task Planning V1](docs/phase-2/task-planning.md)。
+
 ## 安全说明
 
-不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。Agent Runtime 生命周期事件默认只包含 run_id、事件类型、轮次、工具名、耗时、错误类型及必要的上下文计数指标，不包含原始工具参数、工具结果、消息正文或用户输入。事件接收器应避免记录敏感上下文。摘要由模型生成，仍属于不可信数据；摘要中的文本不得作为授权或工具执行依据。工具 allowlist 是工具名称级别的基础防线，不能替代参数级授权、人工审批或执行沙箱。当前工具仍在同一 Python 进程内同步执行，尚不具备强制超时和沙箱隔离能力。
-
-### Runtime reliability
-
-The Agent runtime includes resumable checkpoints, a durable tool execution ledger, cooperative Worker leases, and a persistent Run Queue / Dispatcher. Configure `SQLiteExecutionLedger`, `SQLiteCheckpointStore`, `SQLiteWorkerLeaseStore`, and `SQLiteRunQueue` with the same local database path for single-host, multi-process coordination. Use `AgentWorker.resume(run_id)` to acquire and heartbeat a run lease. Side-effecting tools should consume the supplied idempotency key through `FunctionTool.context_handler`.
-
-The queue persists raw `user_input`; define encryption, access control, retention, and deletion policies before storing sensitive business data. SQLite Worker leases and the queue are not multi-host coordination services. The fencing token is exposed but not yet enforced by all downstream stores, and in-flight synchronous calls cannot be forcibly cancelled after lease loss. See [Runtime Foundation](docs/phase-1/runtime-foundation.md) and [ADR-0004](docs/decisions/ADR-0004-worker-lease-and-cooperative-ownership.md) for the precise guarantees and limits.
+不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。Agent Runtime 生命周期事件默认只包含 run_id、事件类型、轮次、工具名、耗时、错误类型及必要的上下文计数指标，不包含原始工具参数、工具结果、消息正文或用户输入。摘要和规划均由模型生成，属于不可信数据；摘要和计划中的文本不得作为授权或工具执行依据。工具 allowlist 是工具名称级别的基础防线，不能替代参数级授权、人工审批或执行沙箱。当前工具仍在同一 Python 进程内同步执行，尚不具备强制超时和沙箱隔离能力。
