@@ -284,21 +284,23 @@ class TaskExecutionEngine:
             if lease is None:
                 continue
             try:
+                task_id = candidate.task_id
                 current = self._load(plan_id)
-                task = current._get_task(candidate.task_id)
+                task = current._get_task(task_id)
                 if task.status == TaskStatus.RUNNING:
                     current = self._mutate(
-                        plan_id, lambda value: value.reset_running_task(candidate.task_id)
+                        plan_id,
+                        lambda value, selected=task_id: value.reset_running_task(selected),
                     )
-                    task = current._get_task(candidate.task_id)
+                    task = current._get_task(task_id)
                 if task.status != TaskStatus.PENDING or task not in current.ready_tasks:
                     self.lease_store.release(lease)
                     continue
                 current = self._mutate(
-                    plan_id, lambda value: value.start_task(candidate.task_id)
+                    plan_id, lambda value, selected=task_id: value.start_task(selected)
                 )
                 return TaskClaim(
-                    current._get_task(candidate.task_id), lease, current.version
+                    current._get_task(task_id), lease, current.version
                 )
             except Exception:
                 self.lease_store.release(lease)
@@ -326,8 +328,8 @@ class TaskExecutionEngine:
                     raise TaskLeaseLost("task lease was lost while executing") from exc
                 plan = self._mutate(
                     claim.lease.plan_id,
-                    lambda value: value.fail_task(
-                        claim.lease.task_id, _error_text(exc)
+                    lambda value, error=_error_text(exc): value.fail_task(
+                        claim.lease.task_id, error
                     ),
                 )
                 return TaskExecutionResult(
@@ -380,7 +382,9 @@ def _validate_lease_request(
         not plan_id or not task_id or not owner_id
         or not math.isfinite(lease_seconds) or lease_seconds <= 0
     ):
-        raise ValueError("plan_id, task_id, owner_id and finite positive lease_seconds are required")
+        raise ValueError(
+            "plan_id, task_id, owner_id and finite positive lease_seconds are required"
+        )
 
 
 def _timestamp(now: float | None) -> float:
