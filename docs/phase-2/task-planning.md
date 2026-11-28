@@ -132,8 +132,20 @@ if claim is not None:
   has at most one unexpired lease at a time.
 - `execute_claim` invokes the injected executor and persists COMPLETED or FAILED.
   Executor exceptions are converted to a task error; they are not silently retried.
-- `renew` returns a new `TaskClaim` carrying the renewed lease. Long-running
-  workers must renew before lease expiry.
+- `renew` returns a new `TaskClaim` carrying the renewed lease. Callers may
+  still renew manually when using explicit clock values or disabling automatic
+  heartbeat.
+- In normal execution (`execute_claim(claim)` without an explicit `now`),
+  the engine starts a background heartbeat. By default it renews every
+  one-third of the lease duration; `heartbeat_interval` can override this
+  with a finite positive interval shorter than `lease_seconds`.
+- The heartbeat runs independently of the synchronous executor. It stops and
+  joins before result persistence, and the engine validates the latest lease
+  snapshot before committing the result. If renewal fails or ownership is
+  lost, `execute_claim` raises `TaskLeaseLost` and does not persist a result.
+- Passing an explicit `now` disables automatic heartbeat to preserve
+  deterministic/manual-clock behavior. Set `automatic_heartbeat=False` to
+  disable it explicitly.
 - If a worker disappears, another worker can take over an expired RUNNING task.
   The task is reset to PENDING and started under a higher fencing token.
 - The idempotency key is stable for a given `plan_id/task_id`, across attempts.
@@ -152,6 +164,11 @@ External side effects must be idempotent or reconcilable.
 SQLite lease coordination is single-host / multi-process, not multi-host
 distributed coordination. The engine does not provide automatic retry,
 backoff, DLQ, cancellation, compensation, heartbeat threads, or Agent Run
-checkpoint integration. The caller is responsible for renewing long-running
-claims and for authorizing every external action independently.
+checkpoint integration. Automatic heartbeat preserves a lease while a
+synchronous executor is running, but it cannot safely terminate a blocked or
+unresponsive Python function. A lost lease prevents the engine from committing
+the returning worker's result; it does not undo external side effects already
+performed. External actions still require stable idempotency and independent
+authorization. The separate Plan Store / Lease Store transaction boundary and
+its narrow check-then-write race remain unchanged.
 
