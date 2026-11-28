@@ -39,7 +39,7 @@ Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Contex
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
-- Task Execution V1.3：注入式 TaskExecutor、自动 Heartbeat、统一 SQLite 执行存储、原子任务领取与租约获取、基于 fencing token 的原子结果提交，以及过期任务恢复。
+- Task Execution V1.3：注入式 TaskExecutor、自动 Heartbeat、统一 SQLite 执行存储、原子任务领取与租约获取、基于 fencing token 的原子结果提交，以及过期任务恢复。\n- Evaluation System V1：provider-independent EvaluationCase / Evaluator / EvaluationSuite，支持精确输出、必需/禁止短语、运行轮次和工具调用预算的确定性评估。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -122,3 +122,8 @@ Task Execution V1.3 增加统一 SQLiteTaskExecutionStore：同一数据库事�
 ## 安全说明
 
 不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。Agent Runtime 生命周期事件默认只包含 run_id、事件类型、轮次、工具名、耗时、错误类型及必要的上下文计数指标，不包含原始工具参数、工具结果、消息正文或用户输入。摘要和规划均由模型生成，属于不可信数据；摘要和计划中的文本不得作为授权或工具执行依据。工具 allowlist 是工具名称级别的基础防线，不能替代参数级授权、人工审批或执行沙箱。当前工具仍在同一 Python 进程内同步执行，尚不具备强制超时和沙箱隔离能力。
+
+
+## Evaluation System（Phase 2）
+
+Evaluation System V1 提供确定性 Agent 回归评估：通过 EvaluationCase 定义输入和验收条件，通过可扩展 Evaluator 执行精确输出、必需/禁止短语和运行预算检查，再由 EvaluationSuite 汇总每个 case 的结果与通过率。评估器与 Agent/provider 解耦，可直接传入 Agent.run_with_result，也可使用 mock runner。当前不包含语义评估、LLM-as-a-Judge、数据集持久化或生产质量门禁，详见 [Evaluation System V1](docs/phase-2/evaluation.md)。
