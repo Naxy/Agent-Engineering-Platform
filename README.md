@@ -105,7 +105,7 @@ agent-engineering-platform/
 - [Context Management V1.3](docs/phase-2/context-management.md)
 - [Task Planning V1](docs/phase-2/task-planning.md)
 - [ADR-0010：Leased Task Execution](docs/decisions/ADR-0010-leased-task-execution.md)
-- [ADR-0011：Automatic Task Lease Heartbeat](docs/decisions/ADR-0011-automatic-task-lease-heartbeat.md)
+- [ADR-0011：Automatic Task Lease Heartbeat](docs/decisions/ADR-0011-automatic-task-lease-heartbeat.md)\n- [Evaluation System V1.1](docs/phase-2/evaluation-persistence.md)\n- [ADR-0014：Versioned Evaluation Datasets and Reports](docs/decisions/ADR-0014-versioned-evaluation-datasets-and-reports.md)
 
 ## Context Management（Phase 2）
 
@@ -126,4 +126,4 @@ Task Execution V1.3 增加统一 SQLiteTaskExecutionStore：同一数据库事�
 
 ## Evaluation System（Phase 2）
 
-Evaluation System V1 提供确定性 Agent 回归评估：通过 EvaluationCase 定义输入和验收条件，通过可扩展 Evaluator 执行精确输出、必需/禁止短语和运行预算检查，再由 EvaluationSuite 汇总每个 case 的结果与通过率。评估器与 Agent/provider 解耦，可直接传入 Agent.run_with_result，也可使用 mock runner。当前不包含语义评估、LLM-as-a-Judge、数据集持久化或生产质量门禁，详见 [Evaluation System V1](docs/phase-2/evaluation.md)。
+Evaluation System 提供确定性 Agent 回归评估：通过 EvaluationCase 定义输入和验收条件，通过可扩展 Evaluator 执行精确输出、必需/禁止短语和运行预算检查，再由 EvaluationSuite 汇总每个 case 的结果与通过率。V1.1 增加版本化 EvaluationDataset、SQLite 数据集版本存储、评估报告持久化，以及按数据集和版本回溯历史运行。评估器与 Agent/provider 解耦，可直接传入 Agent.run_with_result，也可使用 mock runner。当前仍不包含语义评估、LLM-as-a-Judge、并发评估调度或生产质量门禁，详见 [Evaluation System V1](docs/phase-2/evaluation.md) 和 [Evaluation System V1.1](docs/phase-2/evaluation-persistence.md)。
