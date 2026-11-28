@@ -209,3 +209,132 @@ def test_agent_sends_bounded_context_but_keeps_full_checkpoint() -> None:
         latest_user,
         Message(role="assistant", content="done"),
     )
+
+
+def test_context_compacts_older_groups_and_carries_summary_forward() -> None:
+    class RecordingSummarizer:
+        def __init__(self) -> None:
+            self.calls = []
+
+        def summarize(self, messages, *, previous_summary=None) -> str:
+            self.calls.append((tuple(messages), previous_summary))
+            return "key facts"
+
+    summarizer = RecordingSummarizer()
+    manager = ContextManager(
+        max_tokens=180,
+        summary_max_tokens=120,
+        token_counter=CharacterCounter(),
+        summarizer=summarizer,
+    )
+    messages = [Message(role="system", content="policy")]
+    for index in range(20):
+        messages.extend(
+            (
+                Message(role="user", content=f"q{index}"),
+                Message(role="assistant", content=f"a{index}"),
+            )
+        )
+
+    first = manager.build(messages)
+
+    assert first.summary is not None
+    assert first.summary.covered_messages > 0
+    assert first.compacted_messages == first.summary.covered_messages
+    assert first.estimated_tokens <= first.budget_tokens
+    assert len(summarizer.calls) == 1
+    assert first.messages[1].role == "user"
+    assert "Earlier conversation summary" in (first.messages[1].content or "")
+
+    messages.extend(
+        (
+            Message(role="user", content="new question"),
+            Message(role="assistant", content="new answer"),
+        )
+    )
+    second = manager.build(messages, summary=first.summary)
+
+    assert second.summary is not None
+    assert second.summary.covered_messages > first.summary.covered_messages
+    assert summarizer.calls[1][1] == "key facts"
+    assert second.estimated_tokens <= second.budget_tokens
+
+
+def test_context_summary_requires_complete_group_boundary() -> None:
+    from agent_engineering.context import ContextSummary
+
+    manager = ContextManager(max_tokens=1000, token_counter=CharacterCounter())
+    messages = (
+        Message(role="user", content="question"),
+        Message(role="assistant", content="answer"),
+    )
+
+    with pytest.raises(ValueError, match="complete conversation-group boundary"):
+        manager.build(
+            messages,
+            summary=ContextSummary(text="summary", covered_messages=3),
+        )
+
+
+def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
+    from agent_engineering.agent import Agent
+    from agent_engineering.checkpoint import AgentRunState, InMemoryCheckpointStore, RunStatus
+    from agent_engineering.context import ContextSummary
+    from agent_engineering.tools import ToolRegistry
+
+    class RecordingSummarizer:
+        def summarize(self, messages, *, previous_summary=None) -> str:
+            return "durable key facts"
+
+    class CapturingProvider:
+        def __init__(self) -> None:
+            self.seen = ()
+
+        def complete(self, messages, tools=()):
+            self.seen = tuple(messages)
+            return Message(role="assistant", content="done")
+
+    messages = [Message(role="system", content="policy")]
+    for index in range(20):
+        messages.extend(
+            (
+                Message(role="user", content=f"q{index}"),
+                Message(role="assistant", content=f"a{index}"),
+            )
+        )
+    messages.append(Message(role="user", content="continue"))
+    store = InMemoryCheckpointStore()
+    store.save(
+        AgentRunState(
+            run_id="compaction-resume",
+            status=RunStatus.RUNNING,
+            messages=tuple(messages),
+            current_turn=1,
+        )
+    )
+    provider = CapturingProvider()
+    agent = Agent(
+        provider=provider,
+        tools=ToolRegistry(),
+        checkpoint_store=store,
+        context_manager=ContextManager(
+            max_tokens=180,
+            summary_max_tokens=120,
+            token_counter=CharacterCounter(),
+            summarizer=RecordingSummarizer(),
+        ),
+    )
+
+    result = agent.resume("compaction-resume")
+
+    assert result.output == "done"
+    assert any(
+        "Earlier conversation summary" in (message.content or "")
+        for message in provider.seen
+    )
+    saved = store.load("compaction-resume")
+    assert saved is not None
+    assert saved.context_summary is not None
+    assert saved.context_summary.text == "durable key facts"
+    assert len(saved.messages) == len(messages) + 1
+    assert saved.messages[: len(messages)] == tuple(messages)
