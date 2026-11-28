@@ -47,6 +47,27 @@ class SQLiteTaskExecutionStore:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS task_lease_fences (
+                    plan_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    fencing_token INTEGER NOT NULL,
+                    PRIMARY KEY(plan_id, task_id)
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO task_lease_fences(plan_id, task_id, fencing_token)
+                SELECT plan_id, task_id, fencing_token FROM task_leases
+                ON CONFLICT(plan_id, task_id) DO UPDATE SET
+                    fencing_token=MAX(
+                        task_lease_fences.fencing_token,
+                        excluded.fencing_token
+                    )
+                """
+            )
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.database, timeout=10.0)
@@ -116,7 +137,7 @@ class SQLiteTaskExecutionStore:
             ).fetchone()
             if row is not None and float(row["expires_at"]) > timestamp:
                 return None
-            token = 1 if row is None else int(row["fencing_token"]) + 1
+            token = self._next_fencing_token(connection, plan_id, task_id)
             lease = TaskLease(
                 plan_id, task_id, owner_id, timestamp + lease_seconds, token
             )
@@ -215,7 +236,7 @@ class SQLiteTaskExecutionStore:
                 plan = plan.reset_running_task(task_id)
             if plan._get_task(task_id) not in plan.ready_tasks:
                 return None
-            token = 1 if lease_row is None else int(lease_row["fencing_token"]) + 1
+            token = self._next_fencing_token(connection, plan_id, task_id)
             lease = TaskLease(
                 plan_id, task_id, owner_id, timestamp + lease_seconds, token
             )
@@ -283,6 +304,26 @@ class SQLiteTaskExecutionStore:
             if deleted.rowcount != 1:
                 raise TaskLeaseLost("task lease changed during finalization")
             return committed
+
+    @staticmethod
+    def _next_fencing_token(
+        connection: sqlite3.Connection, plan_id: str, task_id: str
+    ) -> int:
+        row = connection.execute(
+            "SELECT fencing_token FROM task_lease_fences WHERE plan_id=? AND task_id=?",
+            (plan_id, task_id),
+        ).fetchone()
+        token = 1 if row is None else int(row["fencing_token"]) + 1
+        connection.execute(
+            """
+            INSERT INTO task_lease_fences(plan_id, task_id, fencing_token)
+            VALUES (?, ?, ?)
+            ON CONFLICT(plan_id, task_id) DO UPDATE SET
+                fencing_token=excluded.fencing_token
+            """,
+            (plan_id, task_id, token),
+        )
+        return token
 
     @staticmethod
     def _write_lease(connection: sqlite3.Connection, lease: TaskLease) -> None:
