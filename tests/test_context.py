@@ -249,7 +249,7 @@ def test_context_compacts_older_groups_and_carries_summary_forward() -> None:
 
     messages.extend(
         (
-            Message(role="user", content="new question"),
+            Message(role="user", content="q20"),
             Message(role="assistant", content="a20"),
         )
     )
