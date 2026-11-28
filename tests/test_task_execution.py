@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from agent_engineering.task_execution import (
+    InMemoryTaskLeaseStore,
+    SQLiteTaskLeaseStore,
+    TaskExecutionContext,
+    TaskExecutionEngine,
+    TaskLeaseLost,
+)
+from agent_engineering.task_planning import (
+    InMemoryTaskPlanStore,
+    SQLiteTaskPlanStore,
+    Task,
+    TaskPlan,
+    TaskStatus,
+)
+
+
+def make_plan() -> TaskPlan:
+    return TaskPlan(
+        plan_id="plan-exec",
+        goal="Build and verify a service",
+        tasks=(
+            Task("design", "Design", "Design the service"),
+            Task("build", "Build", "Build the service", dependencies=("design",)),
+            Task("docs", "Docs", "Write docs", dependencies=("design",)),
+        ),
+    )
+
+
+class RecordingExecutor:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, TaskExecutionContext]] = []
+
+    def execute(self, task: Task, context: TaskExecutionContext) -> str:
+        self.calls.append((task.task_id, context))
+        return f"completed:{task.task_id}"
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_engine_executes_tasks_and_unlocks_dependents(store_kind, tmp_path) -> None:
+    plan_store = (
+        InMemoryTaskPlanStore()
+        if store_kind == "memory"
+        else SQLiteTaskPlanStore(tmp_path / "plans.db")
+    )
+    lease_store = (
+        InMemoryTaskLeaseStore()
+        if store_kind == "memory"
+        else SQLiteTaskLeaseStore(tmp_path / "leases.db")
+    )
+    plan_store.save(make_plan())
+    executor = RecordingExecutor()
+    engine = TaskExecutionEngine(plan_store, lease_store, executor, lease_seconds=10)
+
+    first = engine.claim_next("plan-exec", "worker-a", now=100)
+    assert first is not None
+    assert first.task.task_id == "design"
+    result = engine.execute_claim(first, now=101)
+    assert result.succeeded
+    assert result.task.status == TaskStatus.COMPLETED
+    assert result.plan.version == 3
+
+    ready_ids = [task.task_id for task in plan_store.load("plan-exec").ready_tasks]
+    assert ready_ids == ["build", "docs"]
+    assert executor.calls[0][1].idempotency_key == "plan-exec:design"
+
+    second = engine.claim_next("plan-exec", "worker-b", now=102)
+    third = engine.claim_next("plan-exec", "worker-c", now=102)
+    assert {second.task.task_id, third.task.task_id} == {"build", "docs"}
+    engine.execute_claim(second, now=103)
+    engine.execute_claim(third, now=103)
+    assert plan_store.load("plan-exec").is_completed
+
+
+def test_concurrent_workers_cannot_claim_the_same_ready_task() -> None:
+    plans = InMemoryTaskPlanStore()
+    plans.save(make_plan())
+    leases = InMemoryTaskLeaseStore()
+    engine = TaskExecutionEngine(plans, leases, RecordingExecutor(), lease_seconds=30)
+
+    def claim(index: int):
+        return engine.claim_next("plan-exec", f"worker-{index}", now=100)
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        claims = list(pool.map(claim, range(12)))
+    winners = [claim for claim in claims if claim is not None]
+    assert len(winners) == 1
+    assert winners[0].task.task_id == "design"
+
+
+def test_expired_lease_recovers_running_task_and_fences_stale_worker() -> None:
+    plans = InMemoryTaskPlanStore()
+    plans.save(make_plan())
+    leases = InMemoryTaskLeaseStore()
+    executor = RecordingExecutor()
+    first_engine = TaskExecutionEngine(plans, leases, executor, lease_seconds=5)
+    second_engine = TaskExecutionEngine(plans, leases, executor, lease_seconds=5)
+
+    old_claim = first_engine.claim_next("plan-exec", "worker-old", now=100)
+    assert old_claim is not None
+    assert plans.load("plan-exec")._get_task("design").status == TaskStatus.RUNNING
+
+    new_claim = second_engine.claim_next("plan-exec", "worker-new", now=106)
+    assert new_claim is not None
+    assert new_claim.lease.fencing_token == old_claim.lease.fencing_token + 1
+    with pytest.raises(TaskLeaseLost, match="no longer current"):
+        first_engine.execute_claim(old_claim, now=106)
+
+    completed = second_engine.execute_claim(new_claim, now=107)
+    assert completed.succeeded
+    assert completed.task.status == TaskStatus.COMPLETED
+
+
+def test_executor_failure_marks_task_failed_and_blocks_dependents() -> None:
+    class BrokenExecutor:
+        def execute(self, task, context):
+            raise RuntimeError("external service unavailable")
+
+    plans = InMemoryTaskPlanStore()
+    plans.save(make_plan())
+    engine = TaskExecutionEngine(plans, InMemoryTaskLeaseStore(), BrokenExecutor())
+
+    claim = engine.claim_next("plan-exec", "worker", now=100)
+    result = engine.execute_claim(claim, now=101)
+    assert not result.succeeded
+    assert result.task.status == TaskStatus.FAILED
+    assert "external service unavailable" in result.task.error
+    assert [task.task_id for task in result.plan.blocked_tasks] == ["build", "docs"]
+
+
+def test_sqlite_lease_survives_store_recreation_and_rejects_stale_owner(tmp_path) -> None:
+    database = tmp_path / "leases.db"
+    first = SQLiteTaskLeaseStore(database)
+    lease = first.acquire("p", "t", "worker-a", 5, now=10)
+    assert lease is not None
+
+    second = SQLiteTaskLeaseStore(database)
+    assert second.acquire("p", "t", "worker-b", 5, now=12) is None
+    takeover = second.acquire("p", "t", "worker-b", 5, now=16)
+    assert takeover is not None
+    assert takeover.fencing_token == lease.fencing_token + 1
+    assert not first.is_current(lease, now=16)
+    assert first.release(lease) is False
+    assert second.is_current(takeover, now=17)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_lease_store_rejects_non_finite_time(value: float) -> None:
+    store = InMemoryTaskLeaseStore()
+    with pytest.raises(ValueError, match="finite"):
+        store.acquire("p", "t", "worker", 10, now=value)
+
+
+def test_engine_renews_lease_and_rejects_invalid_configuration() -> None:
+    plans = InMemoryTaskPlanStore()
+    plans.save(make_plan())
+    leases = InMemoryTaskLeaseStore()
+    engine = TaskExecutionEngine(plans, leases, RecordingExecutor(), lease_seconds=5)
+    claim = engine.claim_next("plan-exec", "worker", now=10)
+    renewed = engine.renew(claim, now=14)
+    assert renewed.lease.expires_at == 19
+    assert leases.is_current(renewed.lease, now=18)
+    with pytest.raises(TaskLeaseLost):
+        engine.execute_claim(claim, now=15)
+    with pytest.raises(ValueError, match="finite and positive"):
+        TaskExecutionEngine(plans, leases, RecordingExecutor(), lease_seconds=float("inf"))
