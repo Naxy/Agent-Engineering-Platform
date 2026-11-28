@@ -61,7 +61,7 @@ agent = Agent(
 
 The default estimator is approximate. For production use, inject a TokenCounter implemented with the target model's tokenizer. The existing `TokenCounter` Protocol is the adapter boundary: implement `count(messages)` using the target model's tokenizer and pass that implementation to `ContextManager`. `max_tokens` is the total context budget and `reserve_tokens` is withheld for model output.
 
-When an Agent has an event handler and a ContextManager, each provider request emits `AgentEventType.CONTEXT_BUILT`. The event reports estimated tokens, configured budget, retained/dropped messages, and the number of messages covered by a newly generated summary. It deliberately excludes message text, summary text, user input, tool arguments, and tool outputs. These values are estimates/selection diagnostics, not provider-reported token usage.
+When an Agent has an event handler and a ContextManager, each provider request emits `AgentEventType.CONTEXT_BUILT`. The event reports estimated tokens, configured budget, provider-view message count, omitted raw-transcript message count, and the cumulative number of messages represented by a newly generated summary. The provider-view count includes the synthetic summary message when present. Events deliberately exclude message text, summary text, user input, tool arguments, and tool outputs. These values are estimates/selection diagnostics, not provider-reported token usage.
 
 ### Compaction and recovery
 
