@@ -251,6 +251,8 @@ def test_context_compacts_older_groups_and_carries_summary_forward() -> None:
         (
             Message(role="user", content="q20"),
             Message(role="assistant", content="a20"),
+            Message(role="user", content="q21"),
+            Message(role="assistant", content="a21"),
         )
     )
     second = manager.build(messages, summary=first.summary)
