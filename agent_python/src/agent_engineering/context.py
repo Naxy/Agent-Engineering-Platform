@@ -51,6 +51,9 @@ class ContextBuildResult:
     estimated_tokens: int
     budget_tokens: int
     dropped_messages: int
+    total_messages: int = 0
+    retained_messages: int = 0
+    retained_groups: int = 0
 
 
 class ContextBudgetExceeded(ValueError):
@@ -126,6 +129,9 @@ class ContextManager:
             estimated_tokens=final_cost,
             budget_tokens=self.budget_tokens,
             dropped_messages=len(messages) - len(result_messages),
+            total_messages=len(messages),
+            retained_messages=len(result_messages),
+            retained_groups=len(selected_reversed),
         )
 
     def _count(self, messages: Sequence[Message]) -> int:

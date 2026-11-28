@@ -29,6 +29,9 @@ def test_context_keeps_system_and_newest_messages_within_budget() -> None:
     assert result.messages == (messages[0], messages[3])
     assert result.estimated_tokens <= result.budget_tokens
     assert result.dropped_messages == 2
+    assert result.total_messages == 4
+    assert result.retained_messages == 2
+    assert result.retained_groups == 1
 
 
 def test_context_keeps_tool_call_and_outputs_as_one_group() -> None:
@@ -176,17 +179,27 @@ def test_agent_sends_bounded_context_but_keeps_full_checkpoint() -> None:
         )
     )
     provider = CapturingProvider()
+    events = []
     agent = Agent(
         provider=provider,
         tools=ToolRegistry(),
         checkpoint_store=store,
         context_manager=ContextManager(max_tokens=28, token_counter=CharacterCounter()),
+        event_handler=events.append,
     )
 
     result = agent.resume("context-resume")
 
     assert result.output == "done"
     assert provider.seen == (system, latest_user)
+    context_events = [
+        event for event in events if event.event_type.value == "context.built"
+    ]
+    assert len(context_events) == 1
+    assert context_events[0].estimated_tokens == 20
+    assert context_events[0].budget_tokens == 28
+    assert context_events[0].retained_messages == 2
+    assert context_events[0].dropped_messages == 2
     saved = store.load("context-resume")
     assert saved is not None
     assert saved.messages == (

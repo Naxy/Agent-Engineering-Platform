@@ -11,6 +11,7 @@ class AgentEventType(StrEnum):
     RUN_STARTED = "run.started"
     MODEL_REQUEST_STARTED = "model.request.started"
     MODEL_RESPONSE_RECEIVED = "model.response.received"
+    CONTEXT_BUILT = "context.built"
     TOOL_CALL_REQUESTED = "tool.call.requested"
     TOOL_EXECUTION_STARTED = "tool.execution.started"
     TOOL_EXECUTION_COMPLETED = "tool.execution.completed"
@@ -30,6 +31,10 @@ class AgentEvent:
     tool_name: str | None = None
     duration_ms: float | None = None
     error_type: str | None = None
+    estimated_tokens: int | None = None
+    budget_tokens: int | None = None
+    retained_messages: int | None = None
+    dropped_messages: int | None = None
 
     @classmethod
     def create(
@@ -41,6 +46,10 @@ class AgentEvent:
         tool_name: str | None = None,
         duration_ms: float | None = None,
         error_type: str | None = None,
+        estimated_tokens: int | None = None,
+        budget_tokens: int | None = None,
+        retained_messages: int | None = None,
+        dropped_messages: int | None = None,
     ) -> AgentEvent:
         return cls(
             run_id=run_id,
@@ -50,6 +59,10 @@ class AgentEvent:
             tool_name=tool_name,
             duration_ms=duration_ms,
             error_type=error_type,
+            estimated_tokens=estimated_tokens,
+            budget_tokens=budget_tokens,
+            retained_messages=retained_messages,
+            dropped_messages=dropped_messages,
         )
 
 
