@@ -111,6 +111,9 @@ agent-engineering-platform/
 - [ADR-0011：Automatic Task Lease Heartbeat](docs/decisions/ADR-0011-automatic-task-lease-heartbeat.md)
 - [Evaluation System V1.1](docs/phase-2/evaluation-persistence.md)
 - [ADR-0014：Versioned Evaluation Datasets and Reports](docs/decisions/ADR-0014-versioned-evaluation-datasets-and-reports.md)
+- [Evaluation System V1](docs/phase-2/evaluation.md)
+- [Evaluation System V1.2 · LLM-as-a-Judge](docs/phase-2/evaluation-llm-judge.md)
+- [ADR-0015：LLM-as-a-Judge Evaluation](docs/decisions/ADR-0015-llm-as-a-judge-evaluation.md)
 
 ## Context Management（Phase 2）
 
