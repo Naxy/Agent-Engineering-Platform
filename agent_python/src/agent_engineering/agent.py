@@ -92,7 +92,7 @@ class Agent:
                 started_at = time.perf_counter()
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
                 response = self.provider.complete(
-                    self._provider_messages(messages),
+                    self._provider_messages(messages, run_id=run_id, turn=turn),
                     self.tools.schemas(self.allowed_tools),
                 )
                 model_duration = (time.perf_counter() - started_at) * 1000
@@ -406,7 +406,7 @@ class Agent:
                 if run_guard is not None:
                     run_guard()
                 response = self.provider.complete(
-                    self._provider_messages(messages),
+                    self._provider_messages(messages, run_id=run_id, turn=turn),
                     self.tools.schemas(self.allowed_tools),
                 )
                 self._emit(
@@ -526,11 +526,23 @@ class Agent:
             )
             raise
 
-    def _provider_messages(self, messages: list[Message]) -> list[Message]:
-        """Build the provider view while keeping the durable transcript untouched."""
+    def _provider_messages(
+        self, messages: list[Message], *, run_id: str, turn: int
+    ) -> list[Message]:
+        """Build the provider view and emit privacy-conscious selection diagnostics."""
         if self.context_manager is None:
             return messages
-        return list(self.context_manager.build(messages).messages)
+        result = self.context_manager.build(messages)
+        self._emit(
+            run_id,
+            AgentEventType.CONTEXT_BUILT,
+            turn=turn,
+            estimated_tokens=result.estimated_tokens,
+            budget_tokens=result.budget_tokens,
+            retained_messages=result.retained_messages,
+            dropped_messages=result.dropped_messages,
+        )
+        return list(result.messages)
 
     def _execute_tool(
         self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]
@@ -624,6 +636,10 @@ class Agent:
         tool_name: str | None = None,
         duration_ms: float | None = None,
         error_type: str | None = None,
+        estimated_tokens: int | None = None,
+        budget_tokens: int | None = None,
+        retained_messages: int | None = None,
+        dropped_messages: int | None = None,
     ) -> None:
         if self.event_handler is None:
             return
@@ -634,6 +650,10 @@ class Agent:
             tool_name=tool_name,
             duration_ms=duration_ms,
             error_type=error_type,
+            estimated_tokens=estimated_tokens,
+            budget_tokens=budget_tokens,
+            retained_messages=retained_messages,
+            dropped_messages=dropped_messages,
         )
         try:
             self.event_handler(event)
