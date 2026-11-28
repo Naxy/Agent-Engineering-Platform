@@ -469,16 +469,18 @@ def test_agent_records_failed_model_and_root_spans():
             raise RuntimeError("provider unavailable")
 
     trace_store = InMemoryTraceStore()
+    events = []
     agent = Agent(
         provider=BrokenProvider(),
         tools=ToolRegistry(),
         trace_store=trace_store,
+        event_handler=events.append,
     )
 
     with pytest.raises(RuntimeError, match="provider unavailable"):
         agent.run("Trigger provider error")
 
-    spans = trace_store.get_trace(next(iter(trace_store._spans)))
+    spans = trace_store.get_trace(events[0].run_id)
     root = next(span for span in spans if span.kind == SpanKind.AGENT)
     model = next(span for span in spans if span.kind == SpanKind.MODEL)
     assert root.status == SpanStatus.ERROR
@@ -491,7 +493,7 @@ def test_trace_store_failure_does_not_break_agent_execution():
         def append(self, span: object) -> None:
             raise OSError("disk unavailable")
 
-        def get_trace(self, trace_id: str) -> tuple[()]:
+        def get_trace(self, trace_id: str) -> tuple:
             return ()
 
     agent = Agent(
