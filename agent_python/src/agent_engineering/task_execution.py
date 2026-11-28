@@ -335,6 +335,14 @@ class TaskExecutionEngine:
             )
         if mutation_retries < 1:
             raise ValueError("mutation_retries must be at least 1")
+        if (
+            callable(getattr(lease_store, "claim_task", None))
+            and plan_store is not lease_store
+        ):
+            raise ValueError(
+                "transactional task execution requires the same store instance "
+                "for plan_store and lease_store"
+            )
         self.plan_store = plan_store
         self.lease_store = lease_store
         self.executor = executor
@@ -355,6 +363,22 @@ class TaskExecutionEngine:
             task for task in plan.tasks if task.status == TaskStatus.RUNNING
         ]
         for candidate in candidates:
+            atomic_claim = getattr(self.lease_store, "claim_task", None)
+            if callable(atomic_claim):
+                claimed = atomic_claim(
+                    plan_id,
+                    candidate.task_id,
+                    owner_id,
+                    self.lease_seconds,
+                    now=timestamp,
+                )
+                if claimed is None:
+                    continue
+                current, lease = claimed
+                return TaskClaim(
+                    current._get_task(candidate.task_id), lease, current.version
+                )
+
             lease = self.lease_store.acquire(
                 plan_id, candidate.task_id, owner_id, self.lease_seconds,
                 now=timestamp,
@@ -425,6 +449,23 @@ class TaskExecutionEngine:
                     raise TaskLeaseLost(
                         "task lease was lost while executing"
                     ) from execution_error
+
+            atomic_finalize = getattr(self.lease_store, "finalize_task", None)
+            if callable(atomic_finalize):
+                if execution_error is not None:
+                    plan = atomic_finalize(
+                        active_lease,
+                        error=_error_text(execution_error),
+                        now=now,
+                    )
+                    return TaskExecutionResult(
+                        plan, plan._get_task(claim.lease.task_id), False
+                    )
+                assert result is not None
+                plan = atomic_finalize(active_lease, result=result, now=now)
+                return TaskExecutionResult(
+                    plan, plan._get_task(claim.lease.task_id), True
+                )
 
             if not self.lease_store.is_current(active_lease, now=now):
                 raise TaskLeaseLost("task lease was lost while executing") from execution_error

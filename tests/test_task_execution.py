@@ -11,6 +11,7 @@ from agent_engineering.task_execution import (
     TaskExecutionEngine,
     TaskLeaseLost,
 )
+from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import (
     InMemoryTaskPlanStore,
     SQLiteTaskPlanStore,
@@ -283,3 +284,95 @@ def test_heartbeat_configuration_must_be_shorter_than_lease() -> None:
             lease_seconds=10,
             heartbeat_interval=10,
         )
+
+
+
+def test_transactional_store_atomically_claims_and_finalizes_task(tmp_path) -> None:
+    database = tmp_path / "execution.db"
+    store = SQLiteTaskExecutionStore(database)
+    store.save(make_plan())
+    engine = TaskExecutionEngine(store, store, RecordingExecutor(), lease_seconds=10)
+
+    claim = engine.claim_next("plan-exec", "worker-a", now=100)
+    assert claim is not None
+    assert claim.task.task_id == "design"
+    assert store.load("plan-exec")._get_task("design").status == TaskStatus.RUNNING
+
+    result = engine.execute_claim(claim, now=101)
+    assert result.succeeded
+    assert result.task.status == TaskStatus.COMPLETED
+    assert result.plan.version == 3
+    assert not store.is_current(claim.lease, now=101)
+
+
+def test_transactional_store_recovers_expired_claim_and_fences_stale_finalizer(
+    tmp_path,
+) -> None:
+    database = tmp_path / "execution-recovery.db"
+    first_store = SQLiteTaskExecutionStore(database)
+    first_store.save(make_plan())
+    first_engine = TaskExecutionEngine(
+        first_store, first_store, RecordingExecutor(), lease_seconds=5
+    )
+    old_claim = first_engine.claim_next("plan-exec", "worker-old", now=100)
+    assert old_claim is not None
+
+    # A new process/store instance takes over after the old lease expires.
+    recovered_store = SQLiteTaskExecutionStore(database)
+    recovered_engine = TaskExecutionEngine(
+        recovered_store, recovered_store, RecordingExecutor(), lease_seconds=5
+    )
+    new_claim = recovered_engine.claim_next("plan-exec", "worker-new", now=106)
+    assert new_claim is not None
+    assert new_claim.lease.fencing_token == old_claim.lease.fencing_token + 1
+
+    with pytest.raises(TaskLeaseLost, match="no longer current"):
+        first_engine.execute_claim(old_claim, now=107)
+    with pytest.raises(TaskLeaseLost, match="no longer current"):
+        recovered_store.finalize_task(
+            old_claim.lease, result="stale result", now=107
+        )
+
+    # The stale worker cannot overwrite the RUNNING state owned by the new worker.
+    assert (
+        recovered_store.load("plan-exec")._get_task("design").status
+        == TaskStatus.RUNNING
+    )
+    completed = recovered_engine.execute_claim(new_claim, now=108)
+    assert completed.succeeded
+    assert completed.task.status == TaskStatus.COMPLETED
+
+
+def test_transactional_store_claims_one_task_across_concurrent_workers(tmp_path) -> None:
+    store = SQLiteTaskExecutionStore(tmp_path / "concurrent-execution.db")
+    store.save(make_plan())
+    engines = [
+        TaskExecutionEngine(store, store, RecordingExecutor(), lease_seconds=30)
+        for _ in range(10)
+    ]
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        claims = list(
+            pool.map(
+                lambda pair: pair[1].claim_next(
+                    "plan-exec", f"worker-{pair[0]}", now=100
+                ),
+                enumerate(engines),
+            )
+        )
+
+    winners = [claim for claim in claims if claim is not None]
+    assert len(winners) == 1
+    assert winners[0].task.task_id == "design"
+
+
+
+def test_transactional_store_preserves_fencing_counter_after_release(tmp_path) -> None:
+    store = SQLiteTaskExecutionStore(tmp_path / "fencing-counter.db")
+    first = store.acquire("plan", "task", "worker-a", 10, now=100)
+    assert first is not None
+    assert store.release(first) is True
+
+    second = store.acquire("plan", "task", "worker-b", 10, now=101)
+    assert second is not None
+    assert second.fencing_token == first.fencing_token + 1

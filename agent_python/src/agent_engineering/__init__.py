@@ -55,6 +55,7 @@ from agent_engineering.task_execution import (
     TaskLeaseLost,
     TaskLeaseStore,
 )
+from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import (
     InMemoryTaskPlanStore,
     ProviderTaskPlanner,
@@ -115,6 +116,7 @@ __all__ = [
     "SQLiteRunQueue",
     "SQLiteTaskPlanStore",
     "SQLiteTaskLeaseStore",
+    "SQLiteTaskExecutionStore",
     "QueueLeaseLost",
     "QueueTask",
     "QueueTaskStatus",

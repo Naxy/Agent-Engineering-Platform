@@ -39,7 +39,7 @@ Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Contex
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
-- Task Execution V1.2：注入式 TaskExecutor、基于租约的任务领取、并发 worker 协调、fencing token、过期任务恢复、自动 Heartbeat 和执行结果持久化。
+- Task Execution V1.3：注入式 TaskExecutor、自动 Heartbeat、统一 SQLite 执行存储、原子任务领取与租约获取、基于 fencing token 的原子结果提交，以及过期任务恢复。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -117,7 +117,7 @@ V1.3 增加 `ProviderContextSummarizer`，复用 `LLMProvider` 接口调用模�
 
 Task Planning V1 将用户目标转成带依赖关系的任务 DAG。Provider 只负责提出结构化计划，平台负责严格校验依赖、循环和字段；所有任务从 PENDING 开始，必须按依赖顺序转换状态。支持 ready / blocked 任务派生视图，以及 InMemory / SQLite 持久化和乐观版本校验。
 
-Task Execution V1.2 增加独立执行引擎：通过 TaskExecutor 注入实际工作逻辑，基于 Task Lease 领取 Ready Tasks，支持多个 Worker 并行领取独立任务、过期租约接管、fencing token、后台自动续租和结果持久化。同步执行器运行期间由独立线程续租；租约丢失后不提交该 Worker 的结果，但不会强制终止同步函数。失败任务仍为终态，不自动重试。执行引擎不会把计划当作授权；外部副作用必须由执行器提供幂等保障。详见 [Task Planning V1](docs/phase-2/task-planning.md) 和 ADR-0010。
+Task Execution V1.3 增加统一 SQLiteTaskExecutionStore：同一数据库事务内完成任务领取 + Lease 获取，以及 Lease 所有权校验 + 任务结果提交 + Lease 释放，消除统一存储模式下的 Plan Store / Lease Store check-then-write 竞态。自动 Heartbeat 仍负责同步执行期间续租。分离的 TaskPlanStore + TaskLeaseStore 仍兼容，但保留旧竞态。外部副作用与本地数据库无法跨系统原子提交；进程在外部动作后、本地提交前崩溃仍可能重放，因此依然是 at-least-once，必须使用稳定幂等键或下游对账。详见 [Task Planning V1](docs/phase-2/task-planning.md) 和 ADR-0012。
 
 ## 安全说明
 

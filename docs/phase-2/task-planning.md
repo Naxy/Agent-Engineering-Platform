@@ -172,3 +172,60 @@ performed. External actions still require stable idempotency and independent
 authorization. The separate Plan Store / Lease Store transaction boundary and
 its narrow check-then-write race remain unchanged.
 
+
+## Task Execution · V1.3 Transactional Store
+
+**SQLiteTaskExecutionStore** combines plan persistence and lease coordination
+behind one SQLite database. Pass the same store instance as both the engine's
+plan store and lease store to enable transactional execution:
+
+~~~python
+from agent_engineering.task_execution import TaskExecutionEngine
+from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
+
+store = SQLiteTaskExecutionStore("agent-runtime.db")
+store.save(plan)
+engine = TaskExecutionEngine(
+    store,
+    store,
+    ExampleExecutor(),
+    lease_seconds=60,
+)
+
+claim = engine.claim_next(plan.plan_id, owner_id="worker-1")
+if claim is not None:
+    result = engine.execute_claim(claim)
+~~~
+
+In this mode:
+
+- Claiming a task, acquiring its lease, and transitioning it to RUNNING happen
+  in one SQLite transaction.
+- Finalization verifies the exact owner, fencing token, lease snapshot, and
+  expiry, then persists COMPLETED / FAILED and deletes the lease in one
+  transaction.
+- A stale worker cannot commit a task result after a newer fencing token has
+  taken ownership.
+- Plan version increments and task state changes are committed together with
+  the lease transition.
+
+The existing separate TaskPlanStore + TaskLeaseStore combination remains
+supported for compatibility, but it retains the documented check-then-write
+race. Use the unified store when atomic claim/finalization is required. The
+unified store is still SQLite single-host / multi-process coordination, not a
+multi-host distributed database.
+
+### Crash and delivery semantics
+
+The transaction makes the platform's task state and lease finalization atomic;
+it cannot make an external side effect and a local SQLite commit one atomic
+operation. If a worker performs an external action and crashes before
+finalization commits, the task remains RUNNING until lease expiry and may be
+executed again after takeover. This is at-least-once delivery, not exactly-once.
+Executors must use the stable plan_id:task_id idempotency key with downstream
+systems, or provide a reconciliation operation for ambiguous outcomes. A
+fencing token only protects downstream systems that explicitly validate it.
+
+A crash before the external action is attempted is also recovered by lease
+expiry and takeover. A crash during the action has an unknown outcome; the
+platform deliberately does not guess whether the action succeeded.
