@@ -22,7 +22,7 @@ def test_context_keeps_system_and_newest_messages_within_budget() -> None:
         Message(role="system", content="policy"),
         Message(role="user", content="old question"),
         Message(role="assistant", content="old answer"),
-        Message(role="user", content="new question"),
+        Message(role="user", content="q20"),
     )
 
     result = manager.build(messages)
@@ -223,8 +223,8 @@ def test_context_compacts_older_groups_and_carries_summary_forward() -> None:
 
     summarizer = RecordingSummarizer()
     manager = ContextManager(
-        max_tokens=150,
-        summary_max_tokens=120,
+        max_tokens=125,
+        summary_max_tokens=110,
         token_counter=CharacterCounter(),
         summarizer=summarizer,
     )
@@ -250,7 +250,7 @@ def test_context_compacts_older_groups_and_carries_summary_forward() -> None:
     messages.extend(
         (
             Message(role="user", content="new question"),
-            Message(role="assistant", content="new answer"),
+            Message(role="assistant", content="a20"),
         )
     )
     second = manager.build(messages, summary=first.summary)
@@ -301,7 +301,7 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
                 Message(role="assistant", content=f"a{index}"),
             )
         )
-    messages.append(Message(role="user", content="continue"))
+    messages.append(Message(role="user", content="q20"))
     store = InMemoryCheckpointStore()
     store.save(
         AgentRunState(
@@ -319,8 +319,8 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
         checkpoint_store=store,
         event_handler=events.append,
         context_manager=ContextManager(
-            max_tokens=150,
-            summary_max_tokens=120,
+            max_tokens=125,
+            summary_max_tokens=110,
             token_counter=CharacterCounter(),
             summarizer=RecordingSummarizer(),
         ),
