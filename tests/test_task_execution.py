@@ -328,6 +328,10 @@ def test_transactional_store_recovers_expired_claim_and_fences_stale_finalizer(
 
     with pytest.raises(TaskLeaseLost, match="no longer current"):
         first_engine.execute_claim(old_claim, now=107)
+    with pytest.raises(TaskLeaseLost, match="no longer current"):
+        recovered_store.finalize_task(
+            old_claim.lease, result="stale result", now=107
+        )
 
     # The stale worker cannot overwrite the RUNNING state owned by the new worker.
     assert (
