@@ -53,7 +53,7 @@ def test_evaluation_suite_reports_each_deterministic_failure() -> None:
         case_id="bad-answer",
         input="Question",
         expected_output="42",
-        required_phrases=("42",),
+        required_phrases=("99",),
         forbidden_phrases=("answer",),
         max_turns=1,
         max_tool_calls=0,
