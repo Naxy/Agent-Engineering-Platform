@@ -282,6 +282,10 @@ class _TaskLeaseHeartbeat:
     def lost(self) -> bool:
         return self._lost.is_set()
 
+    @property
+    def is_alive(self) -> bool:
+        return self._thread.is_alive()
+
     def start(self) -> None:
         self._thread.start()
 
@@ -321,8 +325,14 @@ class TaskExecutionEngine:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
         interval = lease_seconds / 3 if heartbeat_interval is None else heartbeat_interval
-        if not math.isfinite(interval) or interval <= 0 or interval >= lease_seconds:
-            raise ValueError("heartbeat_interval must be finite, positive, and less than lease_seconds")
+        if (
+            not math.isfinite(interval)
+            or interval <= 0
+            or interval >= lease_seconds
+        ):
+            raise ValueError(
+                "heartbeat_interval must be finite, positive, and less than lease_seconds"
+            )
         if mutation_retries < 1:
             raise ValueError("mutation_retries must be at least 1")
         self.plan_store = plan_store
@@ -440,7 +450,7 @@ class TaskExecutionEngine:
                 plan, plan._get_task(claim.lease.task_id), True
             )
         finally:
-            if heartbeat is not None and heartbeat._thread.is_alive():
+            if heartbeat is not None and heartbeat.is_alive:
                 active_lease = heartbeat.stop()
             self.lease_store.release(active_lease)
 
