@@ -35,8 +35,8 @@ class ContextSummary:
     covered_messages: int
 
     def __post_init__(self) -> None:
-        if not self.text.strip():
-            raise ValueError("summary text must not be empty")
+        if not isinstance(self.text, str) or not self.text.strip():
+            raise ValueError("summary text must be a non-empty string")
         if (
             not isinstance(self.covered_messages, int)
             or isinstance(self.covered_messages, bool)
