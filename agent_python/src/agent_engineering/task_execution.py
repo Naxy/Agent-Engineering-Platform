@@ -183,11 +183,11 @@ class SQLiteTaskLeaseStore:
                 """
                 UPDATE task_leases SET expires_at=?
                 WHERE plan_id=? AND task_id=? AND owner_id=?
-                  AND fencing_token=? AND expires_at>?
+                  AND fencing_token=? AND expires_at=? AND expires_at>?
                 """,
                 (
                     renewed.expires_at, lease.plan_id, lease.task_id,
-                    lease.owner_id, lease.fencing_token, timestamp,
+                    lease.owner_id, lease.fencing_token, lease.expires_at, timestamp,
                 ),
             )
             return renewed if cursor.rowcount == 1 else None
@@ -199,11 +199,11 @@ class SQLiteTaskLeaseStore:
                 """
                 SELECT 1 FROM task_leases
                 WHERE plan_id=? AND task_id=? AND owner_id=?
-                  AND fencing_token=? AND expires_at>?
+                  AND fencing_token=? AND expires_at=? AND expires_at>?
                 """,
                 (
                     lease.plan_id, lease.task_id, lease.owner_id,
-                    lease.fencing_token, timestamp,
+                    lease.fencing_token, lease.expires_at, timestamp,
                 ),
             ).fetchone()
         return row is not None
@@ -213,9 +213,9 @@ class SQLiteTaskLeaseStore:
             cursor = connection.execute(
                 """
                 DELETE FROM task_leases
-                WHERE plan_id=? AND task_id=? AND owner_id=? AND fencing_token=?
+                WHERE plan_id=? AND task_id=? AND owner_id=? AND fencing_token=? AND expires_at=?
                 """,
-                (lease.plan_id, lease.task_id, lease.owner_id, lease.fencing_token),
+                (lease.plan_id, lease.task_id, lease.owner_id, lease.fencing_token, lease.expires_at),
             )
             return cursor.rowcount == 1
 
