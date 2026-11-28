@@ -349,7 +349,10 @@ def test_agent_persists_compaction_summary_and_keeps_full_transcript() -> None:
         event for event in first_events if event.event_type.value == "context.built"
     ]
     assert len(first_context_events) == 1
-    assert first_context_events[0].compacted_messages == interrupted.context_summary.covered_messages
+    assert (
+        first_context_events[0].compacted_messages
+        == interrupted.context_summary.covered_messages
+    )
 
     provider = CapturingProvider()
     resumed_events = []
