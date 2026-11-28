@@ -92,3 +92,66 @@ Plan persistence is separate from AgentRunState in V1. The application is respon
 - Concurrent stale writes are rejected by both stores.
 - SQLite state survives store recreation.
 - Planning calls expose no tools and reject provider tool-call responses.
+
+
+## Task Execution · V1.1
+
+Task Execution adds a provider-independent execution layer on top of a persisted
+TaskPlan. The application injects a `TaskExecutor`; the engine does not interpret
+task descriptions as executable code and does not grant tools or permissions.
+
+~~~python
+from agent_engineering.task_execution import (
+    InMemoryTaskLeaseStore,
+    TaskExecutionEngine,
+)
+from agent_engineering.task_planning import InMemoryTaskPlanStore
+
+class ExampleExecutor:
+    def execute(self, task, context):
+        # Replace with application-owned, authorized business logic.
+        return f"Finished {task.title}"
+
+plans = InMemoryTaskPlanStore()
+plans.save(plan)
+engine = TaskExecutionEngine(
+    plans, InMemoryTaskLeaseStore(), ExampleExecutor(), lease_seconds=60
+)
+
+claim = engine.claim_next(plan.plan_id, owner_id="worker-1")
+if claim is not None:
+    result = engine.execute_claim(claim)
+    print(result.task.status, result.task.result)
+~~~
+
+### Execution contract
+
+- `claim_next` selects a ready PENDING task, atomically acquires its lease,
+  then persists RUNNING using the plan store's optimistic version check.
+- Independent ready tasks can be claimed by different engine instances. A task
+  has at most one unexpired lease at a time.
+- `execute_claim` invokes the injected executor and persists COMPLETED or FAILED.
+  Executor exceptions are converted to a task error; they are not silently retried.
+- `renew` returns a new `TaskClaim` carrying the renewed lease. Long-running
+  workers must renew before lease expiry.
+- If a worker disappears, another worker can take over an expired RUNNING task.
+  The task is reset to PENDING and started under a higher fencing token.
+- The idempotency key is stable for a given `plan_id/task_id`, across attempts.
+  Executors must use it when calling external systems.
+
+### Reliability boundaries
+
+The lease store uses atomic conditional writes and monotonically increasing
+fencing tokens. The engine checks lease ownership before committing a result.
+However, the Plan Store and Lease Store are separate contracts and do not share
+an atomic transaction. A narrow race remains between ownership validation and
+plan persistence; the fencing token is supplied to the executor so cooperating
+downstream systems can reject stale owners. This is not exactly-once execution.
+External side effects must be idempotent or reconcilable.
+
+SQLite lease coordination is single-host / multi-process, not multi-host
+distributed coordination. The engine does not provide automatic retry,
+backoff, DLQ, cancellation, compensation, heartbeat threads, or Agent Run
+checkpoint integration. The caller is responsible for renewing long-running
+claims and for authorizing every external action independently.
+
