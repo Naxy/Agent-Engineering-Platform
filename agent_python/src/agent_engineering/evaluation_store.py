@@ -111,6 +111,7 @@ class SQLiteEvaluationStore:
                 CREATE TABLE IF NOT EXISTS evaluation_dataset_versions (
                     dataset_id TEXT NOT NULL,
                     version INTEGER NOT NULL,
+                    name TEXT NOT NULL,
                     cases_json TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (dataset_id, version),
@@ -149,6 +150,12 @@ class SQLiteEvaluationStore:
                 (dataset.dataset_id,),
             ).fetchone()
             actual = int(row["current_version"]) if row else 0
+            if expected_version is not None and (
+                not isinstance(expected_version, int)
+                or isinstance(expected_version, bool)
+                or expected_version < 0
+            ):
+                raise ValueError("expected_version must be a non-negative integer")
             expected = dataset.version if expected_version is None else expected_version
             if expected != actual:
                 raise EvaluationStoreConflict(
@@ -181,21 +188,27 @@ class SQLiteEvaluationStore:
             connection.execute(
                 """
                 INSERT INTO evaluation_dataset_versions(
-                    dataset_id, version, cases_json, created_at
-                ) VALUES (?, ?, ?, ?)
+                    dataset_id, version, name, cases_json, created_at
+                ) VALUES (?, ?, ?, ?, ?)
                 """,
-                (committed.dataset_id, committed.version, payload, now),
+                (committed.dataset_id, committed.version, committed.name, payload, now),
             )
             return committed
 
     def load_dataset(
         self, dataset_id: str, *, version: int | None = None
     ) -> EvaluationDataset | None:
+        if not isinstance(dataset_id, str) or not dataset_id.strip():
+            raise ValueError("dataset_id must be a non-empty string")
+        if version is not None and (
+            not isinstance(version, int) or isinstance(version, bool) or version < 1
+        ):
+            raise ValueError("version must be a positive integer or None")
         with self._connect() as connection:
             if version is None:
                 row = connection.execute(
                     """
-                    SELECT d.dataset_id, d.name, d.current_version AS version,
+                    SELECT d.dataset_id, v.name, d.current_version AS version,
                            v.cases_json
                     FROM evaluation_datasets AS d
                     JOIN evaluation_dataset_versions AS v
@@ -208,7 +221,7 @@ class SQLiteEvaluationStore:
             else:
                 row = connection.execute(
                     """
-                    SELECT d.dataset_id, d.name, v.version, v.cases_json
+                    SELECT d.dataset_id, v.name, v.version, v.cases_json
                     FROM evaluation_datasets AS d
                     JOIN evaluation_dataset_versions AS v
                       ON v.dataset_id = d.dataset_id
@@ -229,6 +242,8 @@ class SQLiteEvaluationStore:
     def save_report(
         self, dataset_id: str, dataset_version: int, report: EvaluationReport
     ) -> EvaluationRunRecord:
+        if not isinstance(dataset_id, str) or not dataset_id.strip():
+            raise ValueError("dataset_id must be a non-empty string")
         if not isinstance(report, EvaluationReport):
             raise TypeError("report must be an EvaluationReport")
         if (
