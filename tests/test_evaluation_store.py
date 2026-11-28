@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from agent_engineering.evaluation import (
@@ -133,7 +135,7 @@ def test_sqlite_store_persists_reports_and_links_them_to_dataset_versions(tmp_pa
 def test_report_must_reference_an_existing_dataset_version(tmp_path) -> None:
     store = SQLiteEvaluationStore(tmp_path / "evaluation.db")
 
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.IntegrityError):
         store.save_report("missing", 1, sample_report())
 
 
