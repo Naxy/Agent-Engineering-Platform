@@ -1,0 +1,262 @@
+"""Provider-independent trace and span primitives with lightweight persistence."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Protocol
+from uuid import uuid4
+
+Scalar = str | int | float | bool | None
+_SENSITIVE_KEY_PARTS = (
+    "authorization", "api_key", "apikey", "secret", "password", "token",
+    "prompt", "message", "content", "input", "output", "argument", "result",
+    "email", "phone",
+)
+
+
+class SpanKind(StrEnum):
+    INTERNAL = "internal"
+    AGENT = "agent"
+    MODEL = "model"
+    TOOL = "tool"
+    TASK = "task"
+
+
+class SpanStatus(StrEnum):
+    UNSET = "unset"
+    OK = "ok"
+    ERROR = "error"
+
+
+class TraceConflict(RuntimeError):
+    """Raised when a span ID is already present in a trace store."""
+
+
+def _timestamp(value: str, field_name: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"{field_name} must include a timezone")
+    return parsed
+
+
+def _safe_attributes(attributes: dict[str, Scalar]) -> tuple[tuple[str, Scalar], ...]:
+    if not isinstance(attributes, dict):
+        raise TypeError("attributes must be a dictionary")
+    safe: list[tuple[str, Scalar]] = []
+    for key, value in attributes.items():
+        if not isinstance(key, str) or not key.strip() or len(key) > 128:
+            raise ValueError("attribute keys must be non-empty strings up to 128 chars")
+        if not isinstance(value, (str, int, float, bool, type(None))):
+            raise TypeError("attribute values must be scalar")
+        lowered = key.casefold().replace("-", "_")
+        if any(part in lowered for part in _SENSITIVE_KEY_PARTS):
+            value = "[REDACTED]"
+        elif isinstance(value, str):
+            value = value[:256]
+        safe.append((key, value))
+    return tuple(sorted(safe))
+
+
+@dataclass(frozen=True, slots=True)
+class TraceSpan:
+    """A single span. Attributes are normalized and sensitive-key values redacted."""
+
+    trace_id: str
+    span_id: str
+    name: str
+    kind: SpanKind = SpanKind.INTERNAL
+    parent_span_id: str | None = None
+    status: SpanStatus = SpanStatus.UNSET
+    started_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    ended_at: str | None = None
+    attributes: tuple[tuple[str, Scalar], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.trace_id or not self.span_id or not self.name.strip():
+            raise ValueError("trace_id, span_id and name are required")
+        if self.parent_span_id == self.span_id:
+            raise ValueError("a span cannot be its own parent")
+        start = _timestamp(self.started_at, "started_at")
+        if self.ended_at is not None:
+            end = _timestamp(self.ended_at, "ended_at")
+            if end < start:
+                raise ValueError("ended_at cannot be earlier than started_at")
+        normalized = _safe_attributes(dict(self.attributes))
+        object.__setattr__(self, "attributes", normalized)
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        trace_id: str,
+        name: str,
+        kind: SpanKind = SpanKind.INTERNAL,
+        parent_span_id: str | None = None,
+        status: SpanStatus = SpanStatus.UNSET,
+        started_at: str | None = None,
+        ended_at: str | None = None,
+        attributes: dict[str, Scalar] | None = None,
+    ) -> TraceSpan:
+        return cls(
+            trace_id=trace_id,
+            span_id=uuid4().hex,
+            name=name,
+            kind=kind,
+            parent_span_id=parent_span_id,
+            status=status,
+            started_at=started_at or datetime.now(UTC).isoformat(),
+            ended_at=ended_at,
+            attributes=tuple((attributes or {}).items()),
+        )
+
+    @property
+    def duration_ms(self) -> float | None:
+        if self.ended_at is None:
+            return None
+        start = _timestamp(self.started_at, "started_at")
+        end = _timestamp(self.ended_at, "ended_at")
+        return (end - start).total_seconds() * 1000
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "trace_id": self.trace_id,
+            "span_id": self.span_id,
+            "parent_span_id": self.parent_span_id,
+            "name": self.name,
+            "kind": self.kind.value,
+            "status": self.status.value,
+            "started_at": self.started_at,
+            "ended_at": self.ended_at,
+            "attributes": dict(self.attributes),
+        }
+
+    @classmethod
+    def from_dict(cls, value: dict[str, object]) -> TraceSpan:
+        attrs = value.get("attributes") or {}
+        if not isinstance(attrs, dict):
+            raise ValueError("attributes must be an object")
+        return cls(
+            trace_id=str(value["trace_id"]),
+            span_id=str(value["span_id"]),
+            parent_span_id=value.get("parent_span_id"),  # type: ignore[arg-type]
+            name=str(value["name"]),
+            kind=SpanKind(str(value.get("kind", SpanKind.INTERNAL.value))),
+            status=SpanStatus(str(value.get("status", SpanStatus.UNSET.value))),
+            started_at=str(value["started_at"]),
+            ended_at=value.get("ended_at"),  # type: ignore[arg-type]
+            attributes=tuple(attrs.items()),
+        )
+
+
+class TraceStore(Protocol):
+    def append(self, span: TraceSpan) -> None: ...
+
+    def get_trace(self, trace_id: str) -> tuple[TraceSpan, ...]: ...
+
+
+class InMemoryTraceStore:
+    """Thread-safe in-memory trace store for tests and local development."""
+
+    def __init__(self) -> None:
+        self._spans: dict[str, dict[str, TraceSpan]] = {}
+        self._lock = threading.RLock()
+
+    def append(self, span: TraceSpan) -> None:
+        with self._lock:
+            trace = self._spans.setdefault(span.trace_id, {})
+            if span.span_id in trace:
+                raise TraceConflict(f"span already exists: {span.span_id}")
+            trace[span.span_id] = span
+
+    def get_trace(self, trace_id: str) -> tuple[TraceSpan, ...]:
+        with self._lock:
+            spans = tuple(self._spans.get(trace_id, {}).values())
+        return tuple(sorted(spans, key=lambda item: (item.started_at, item.span_id)))
+
+
+class SQLiteTraceStore:
+    """SQLite-backed trace store for single-host persistence."""
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = str(database)
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database, timeout=10)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def _initialize(self) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS trace_spans (
+                    span_id TEXT PRIMARY KEY,
+                    trace_id TEXT NOT NULL,
+                    parent_span_id TEXT,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT,
+                    attributes_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_trace_spans_trace "
+                "ON trace_spans(trace_id, started_at, span_id)"
+            )
+
+    def append(self, span: TraceSpan) -> None:
+        try:
+            with self._connect() as connection:
+                connection.execute(
+                    """
+                    INSERT INTO trace_spans (
+                        span_id, trace_id, parent_span_id, name, kind, status,
+                        started_at, ended_at, attributes_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        span.span_id, span.trace_id, span.parent_span_id, span.name,
+                        span.kind.value, span.status.value, span.started_at,
+                        span.ended_at,
+                        json.dumps(dict(span.attributes), ensure_ascii=False, allow_nan=False),
+                    ),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise TraceConflict(f"span already exists: {span.span_id}") from exc
+
+    def get_trace(self, trace_id: str) -> tuple[TraceSpan, ...]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM trace_spans WHERE trace_id = ? "
+                "ORDER BY started_at, span_id",
+                (trace_id,),
+            ).fetchall()
+        return tuple(
+            TraceSpan.from_dict(
+                {
+                    "trace_id": row["trace_id"],
+                    "span_id": row["span_id"],
+                    "parent_span_id": row["parent_span_id"],
+                    "name": row["name"],
+                    "kind": row["kind"],
+                    "status": row["status"],
+                    "started_at": row["started_at"],
+                    "ended_at": row["ended_at"],
+                    "attributes": json.loads(row["attributes_json"]),
+                }
+            )
+            for row in rows
+        )
