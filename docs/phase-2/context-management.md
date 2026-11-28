@@ -1,4 +1,4 @@
-# Context Management · V1
+# Context Management · V1.1
 
 ## Goal
 
@@ -13,6 +13,8 @@ Build a bounded, provider-independent context view while preserving the complete
 5. Fail explicitly if pinned instructions or the newest group cannot fit.
 6. Keep the full transcript in CheckpointStore; trim only the provider request view.
 7. Allow injection of a model-specific TokenCounter.
+8. Expose deterministic selection diagnostics: total/retained/dropped message counts and retained conversation-group count.
+9. Emit a privacy-conscious `context.built` Agent event with estimated tokens, budget, and retained/dropped message counts.
 
 ## Reliability guarantees
 
@@ -46,7 +48,9 @@ agent = Agent(
 )
 ```
 
-The default estimator is approximate. For production use, inject a TokenCounter implemented with the target model's tokenizer. `max_tokens` is the total context budget and `reserve_tokens` is withheld for model output.
+The default estimator is approximate. For production use, inject a TokenCounter implemented with the target model's tokenizer. The existing `TokenCounter` Protocol is the adapter boundary: implement `count(messages)` using the target model's tokenizer and pass that implementation to `ContextManager`. `max_tokens` is the total context budget and `reserve_tokens` is withheld for model output.
+
+When an Agent has an event handler and a ContextManager, each provider request emits `AgentEventType.CONTEXT_BUILT`. The event reports estimated tokens, configured budget, retained messages, and dropped messages. It deliberately excludes message text, user input, tool arguments, and tool outputs. These values are estimates/selection diagnostics, not provider-reported token usage.
 
 ## Acceptance criteria
 
@@ -57,3 +61,5 @@ The default estimator is approximate. For production use, inject a TokenCounter 
 - Selected input stays within the configured budget.
 - Oversized pinned/newest content fails explicitly.
 - Checkpoint history remains complete after a resumed run sends a trimmed provider view.
+- Context selection diagnostics match the built provider view.
+- Agent emits context metrics without including transcript content.
