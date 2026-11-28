@@ -14,7 +14,6 @@ from typing import Protocol
 
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
-
 from agent_engineering.runtime import AgentRunResult
 
 
