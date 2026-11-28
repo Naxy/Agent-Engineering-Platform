@@ -44,7 +44,7 @@ def sample_report() -> EvaluationReport:
             CaseEvaluation(
                 case_id="greeting",
                 run_id="run-1",
-                checks=(EvaluationCheck("required_phrase", True, "phrase found"),),
+                checks=(EvaluationCheck("llm_judge", True, "accurate", score=0.92),),
             ),
             CaseEvaluation(
                 case_id="refund",
@@ -125,6 +125,7 @@ def test_sqlite_store_persists_reports_and_links_them_to_dataset_versions(tmp_pa
     assert saved.dataset_id == dataset.dataset_id
     assert saved.dataset_version == dataset.version
     assert saved.report == report
+    assert saved.report.results[0].checks[0].score == 0.92
     assert saved.created_at.endswith("+00:00")
 
     reopened = SQLiteEvaluationStore(database)
