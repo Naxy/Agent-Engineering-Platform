@@ -10,7 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
-from agent_engineering.context import ContextManager
+from agent_engineering.context import ContextManager, ContextSummary
 from agent_engineering.execution import (
     ExecutionLedger,
     InMemoryExecutionLedger,
@@ -77,6 +77,7 @@ class Agent:
             Message(role="user", content=user_input),
         ]
         checkpoint: AgentRunState | None = None
+        context_summary: ContextSummary | None = None
         if self.checkpoint_store is not None:
             checkpoint = self.checkpoint_store.save(
                 AgentRunState(
@@ -91,8 +92,24 @@ class Agent:
             for turn in range(1, self.max_turns + 1):
                 started_at = time.perf_counter()
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
+                provider_messages, context_summary = self._provider_messages(
+                    messages,
+                    run_id=run_id,
+                    turn=turn,
+                    summary=context_summary,
+                )
+                if checkpoint is not None and context_summary != checkpoint.context_summary:
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=turn - 1,
+                        tool_call_count=tool_call_count,
+                        context_summary=context_summary,
+                    )
                 response = self.provider.complete(
-                    self._provider_messages(messages, run_id=run_id, turn=turn),
+                    provider_messages,
                     self.tools.schemas(self.allowed_tools),
                 )
                 model_duration = (time.perf_counter() - started_at) * 1000
@@ -296,6 +313,7 @@ class Agent:
         current_turn = state.current_turn
         tool_call_count = state.tool_call_count
         checkpoint = state
+        context_summary = state.context_summary
         self._emit(run_id, AgentEventType.RUN_STARTED)
 
         try:
@@ -405,8 +423,25 @@ class Agent:
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
                 if run_guard is not None:
                     run_guard()
+                provider_messages, context_summary = self._provider_messages(
+                    messages,
+                    run_id=run_id,
+                    turn=turn,
+                    summary=context_summary,
+                )
+                if context_summary != checkpoint.context_summary:
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=turn - 1,
+                        tool_call_count=tool_call_count,
+                        context_summary=context_summary,
+                        run_guard=run_guard,
+                    )
                 response = self.provider.complete(
-                    self._provider_messages(messages, run_id=run_id, turn=turn),
+                    provider_messages,
                     self.tools.schemas(self.allowed_tools),
                 )
                 self._emit(
@@ -527,12 +562,17 @@ class Agent:
             raise
 
     def _provider_messages(
-        self, messages: list[Message], *, run_id: str, turn: int
-    ) -> list[Message]:
-        """Build the provider view and emit privacy-conscious selection diagnostics."""
+        self,
+        messages: list[Message],
+        *,
+        run_id: str,
+        turn: int,
+        summary: ContextSummary | None = None,
+    ) -> tuple[list[Message], ContextSummary | None]:
+        """Build a bounded provider view and return updated durable summary state."""
         if self.context_manager is None:
-            return messages
-        result = self.context_manager.build(messages)
+            return messages, summary
+        result = self.context_manager.build(messages, summary=summary)
         self._emit(
             run_id,
             AgentEventType.CONTEXT_BUILT,
@@ -542,7 +582,7 @@ class Agent:
             retained_messages=result.retained_messages,
             dropped_messages=result.dropped_messages,
         )
-        return list(result.messages)
+        return list(result.messages), result.summary
 
     def _execute_tool(
         self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]
@@ -594,6 +634,7 @@ class Agent:
         current_turn: int,
         tool_call_count: int,
         output: str | None = None,
+        context_summary: ContextSummary | None = None,
         run_guard: Callable[[], None] | None = None,
     ) -> AgentRunState | None:
         if self.checkpoint_store is None:
@@ -606,6 +647,10 @@ class Agent:
             tool_call_count=tool_call_count,
             output=output,
             provider_state=self._export_provider_state(),
+            context_summary=(
+                context_summary if context_summary is not None
+                else (previous.context_summary if previous else None)
+            ),
             version=previous.version if previous else 0,
             created_at=previous.created_at if previous else AgentRunState(
                 run_id=run_id,
