@@ -9,6 +9,7 @@ from agent_engineering.checkpoint import InMemoryCheckpointStore, RunStatus
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.runtime import AgentEventType
 from agent_engineering.tools import FunctionTool, ToolError, ToolRegistry
+from agent_engineering.tracing import InMemoryTraceStore, SpanKind, SpanStatus
 
 
 class FakeProvider:
@@ -430,3 +431,73 @@ def test_initialize_run_is_idempotent_but_rejects_conflicting_input() -> None:
     assert agent.initialize_run("original request", run_id="stable-run") == "stable-run"
     with pytest.raises(ValueError, match="different input"):
         agent.initialize_run("different request", run_id="stable-run")
+
+
+
+def test_agent_records_hierarchical_trace_without_event_handler():
+    trace_store = InMemoryTraceStore()
+    agent = Agent(
+        provider=FakeProvider(),
+        tools=make_registry(),
+        trace_store=trace_store,
+    )
+
+    result = agent.run_with_result("Check the status")
+
+    spans = trace_store.get_trace(result.run_id)
+    root = next(span for span in spans if span.kind == SpanKind.AGENT)
+    models = [span for span in spans if span.kind == SpanKind.MODEL]
+    tools = [span for span in spans if span.kind == SpanKind.TOOL]
+
+    assert root.name == "agent.run"
+    assert root.status == SpanStatus.OK
+    assert root.ended_at is not None
+    assert len(models) == 2
+    assert all(span.parent_span_id == root.span_id for span in models + tools)
+    assert all(span.status == SpanStatus.OK for span in models + tools)
+    assert len(tools) == 1
+    assert tools[0].name == "tool.lookup"
+    assert dict(tools[0].attributes)["tool_name"] == "lookup"
+    assert all(span.duration_ms is not None for span in spans)
+
+
+def test_agent_records_failed_model_and_root_spans():
+    class BrokenProvider:
+        def complete(
+            self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        ) -> Message:
+            raise RuntimeError("provider unavailable")
+
+    trace_store = InMemoryTraceStore()
+    agent = Agent(
+        provider=BrokenProvider(),
+        tools=ToolRegistry(),
+        trace_store=trace_store,
+    )
+
+    with pytest.raises(RuntimeError, match="provider unavailable"):
+        agent.run("Trigger provider error")
+
+    spans = trace_store.get_trace(next(iter(trace_store._spans)))
+    root = next(span for span in spans if span.kind == SpanKind.AGENT)
+    model = next(span for span in spans if span.kind == SpanKind.MODEL)
+    assert root.status == SpanStatus.ERROR
+    assert model.status == SpanStatus.ERROR
+    assert dict(model.attributes)["error_type"] == "RuntimeError"
+
+
+def test_trace_store_failure_does_not_break_agent_execution():
+    class BrokenTraceStore:
+        def append(self, span: object) -> None:
+            raise OSError("disk unavailable")
+
+        def get_trace(self, trace_id: str) -> tuple[()]:
+            return ()
+
+    agent = Agent(
+        provider=FakeProvider(),
+        tools=make_registry(),
+        trace_store=BrokenTraceStore(),  # type: ignore[arg-type]
+    )
+
+    assert agent.run("Check the status") == "The status is ready."
