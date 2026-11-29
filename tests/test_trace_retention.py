@@ -16,7 +16,10 @@ def _span(trace_id: str, span_id: str, started_at: str) -> TraceSpan:
     )
 
 
-@pytest.mark.parametrize("store_factory", [lambda _: InMemoryTraceStore(), lambda path: SQLiteTraceStore(path)])
+@pytest.mark.parametrize(
+    "store_factory",
+    [lambda _: InMemoryTraceStore(), lambda path: SQLiteTraceStore(path)],
+)
 def test_delete_trace_removes_only_requested_trace(store_factory, tmp_path):
     store = store_factory(tmp_path / "traces.db")
     store.append(_span("trace-a", "span-a", "2026-11-29T10:00:00+00:00"))
