@@ -12,6 +12,7 @@ from agent_engineering.correlation import (
     correlation_context,
     current_correlation_context,
 )
+
 _ALLOWED_FIELDS = frozenset(
     {
         "correlation_id",
