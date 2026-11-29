@@ -11,7 +11,9 @@ def test_observability_demo_runs_without_external_services(capsys) -> None:
     )
 
     module["main"]()
-    output = capsys.readouterr().out
+    captured = capsys.readouterr()
+    output = captured.out
+    logs = captured.err
 
     assert "Agent execution" in output
     assert "Task execution" in output
@@ -21,3 +23,7 @@ def test_observability_demo_runs_without_external_services(capsys) -> None:
     assert '"name": "agent.run"' in output
     assert '"name": "tool.format_greeting"' in output
     assert '"name": "task.execute"' in output
+    assert '"correlation_id": "observability-demo"' in logs
+    metrics_output = output.split("=== Metrics summary", maxsplit=1)[1]
+    for identifier in ("run_id", "trace_id", "plan_id", "task_id", "worker_id", "correlation_id"):
+        assert identifier not in metrics_output
