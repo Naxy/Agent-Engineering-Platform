@@ -7,9 +7,11 @@ This demo connects the existing Agent, Task Execution Engine, Trace, Structured 
 From the repository root:
 
 ```bash
-python -m pip install -e ./agent_python
+python -m pip install -e ".[dev]"
 python examples/observability_end_to_end.py
 ```
+
+The editable install is configured by the repository-root `pyproject.toml`; `agent_python/src` is the package source directory, not a standalone installable project.
 
 No API key or network connection is needed. The provider and task executor are deterministic local fakes. The Agent tool only formats a greeting; the task performs an in-process string operation. Task state uses a temporary SQLite database that is removed when the demo exits. Trace spans and metric samples are held in memory.
 
