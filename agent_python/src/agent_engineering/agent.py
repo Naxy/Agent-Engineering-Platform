@@ -23,6 +23,7 @@ from agent_engineering.execution import (
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.structured_logging import log_event
 from agent_engineering.tools import ToolRegistry
 from agent_engineering.tracing import AgentTraceRecorder, TraceStore
 
@@ -691,8 +692,6 @@ class Agent:
         dropped_messages: int | None = None,
         compacted_messages: int | None = None,
     ) -> None:
-        if self.event_handler is None and self.trace_recorder is None:
-            return
         event = AgentEvent.create(
             run_id=run_id,
             event_type=event_type,
@@ -705,6 +704,21 @@ class Agent:
             retained_messages=retained_messages,
             dropped_messages=dropped_messages,
             compacted_messages=compacted_messages,
+        )
+        log_event(
+            logger,
+            logging.DEBUG,
+            event.event_type.value,
+            run_id=event.run_id,
+            turn=event.turn,
+            tool_name=event.tool_name,
+            duration_ms=event.duration_ms,
+            error_type=event.error_type,
+            estimated_tokens=event.estimated_tokens,
+            budget_tokens=event.budget_tokens,
+            retained_messages=event.retained_messages,
+            dropped_messages=event.dropped_messages,
+            compacted_messages=event.compacted_messages,
         )
         if self.trace_recorder is not None:
             try:

@@ -7,6 +7,7 @@ side effects.
 """
 from __future__ import annotations
 
+import logging
 import math
 import sqlite3
 import threading
@@ -16,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from agent_engineering.structured_logging import log_event
 from agent_engineering.task_planning import (
     Task,
     TaskPlan,
@@ -417,6 +419,7 @@ class TaskExecutionEngine:
         self, claim: TaskClaim, *, now: float | None = None,
     ) -> TaskExecutionResult:
         started_at = datetime.now(UTC).isoformat()
+        monotonic_started = time.perf_counter()
         status = SpanStatus.ERROR
         task_status = "unknown"
         try:
@@ -425,6 +428,19 @@ class TaskExecutionEngine:
             status = SpanStatus.OK if result.succeeded else SpanStatus.ERROR
             return result
         finally:
+            log_event(
+                logging.getLogger(__name__),
+                logging.INFO,
+                "task.execution.finished",
+                trace_id=claim.lease.plan_id,
+                plan_id=claim.lease.plan_id,
+                task_id=claim.lease.task_id,
+                worker_id=claim.lease.owner_id,
+                fencing_token=claim.lease.fencing_token,
+                task_status=task_status,
+                status=status.value,
+                duration_ms=(time.perf_counter() - monotonic_started) * 1000,
+            )
             if self.trace_store is not None:
                 try:
                     self.trace_store.append(
@@ -446,7 +462,6 @@ class TaskExecutionEngine:
                     )
                 except Exception as exc:
                     # Observability must never change task execution semantics.
-                    import logging
                     logging.getLogger(__name__).warning(
                         "Task trace recording failed: error_type=%s",
                         type(exc).__name__,
