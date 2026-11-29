@@ -76,3 +76,17 @@ def test_sqlite_store_round_trips_spans_and_redacts_sensitive_values(tmp_path):
 
 def test_trace_store_returns_empty_for_unknown_trace(tmp_path):
     assert SQLiteTraceStore(tmp_path / "traces.db").get_trace("missing") == ()
+
+
+
+def test_fencing_token_is_retained_as_non_secret_coordination_metadata() -> None:
+    span = TraceSpan.create(
+        trace_id="trace-fencing",
+        name="task.execute",
+        attributes={"fencing_token": 7, "api_token": "do-not-store"},
+    )
+
+    assert dict(span.attributes) == {
+        "api_token": "[REDACTED]",
+        "fencing_token": 7,
+    }

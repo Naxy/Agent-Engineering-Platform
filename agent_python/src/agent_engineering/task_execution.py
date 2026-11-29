@@ -12,6 +12,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -22,6 +23,7 @@ from agent_engineering.task_planning import (
     TaskPlanStore,
     TaskStatus,
 )
+from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +323,7 @@ class TaskExecutionEngine:
         heartbeat_interval: float | None = None,
         automatic_heartbeat: bool = True,
         mutation_retries: int = 8,
+        trace_store: TraceStore | None = None,
     ) -> None:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
@@ -350,6 +353,7 @@ class TaskExecutionEngine:
         self.heartbeat_interval = interval
         self.automatic_heartbeat = automatic_heartbeat
         self.mutation_retries = mutation_retries
+        self.trace_store = trace_store
 
     def claim_next(
         self, plan_id: str, owner_id: str, *, now: float | None = None,
@@ -410,6 +414,45 @@ class TaskExecutionEngine:
         return None
 
     def execute_claim(
+        self, claim: TaskClaim, *, now: float | None = None,
+    ) -> TaskExecutionResult:
+        started_at = datetime.now(UTC).isoformat()
+        status = SpanStatus.ERROR
+        task_status = "unknown"
+        try:
+            result = self._execute_claim(claim, now=now)
+            task_status = result.task.status.value
+            status = SpanStatus.OK if result.succeeded else SpanStatus.ERROR
+            return result
+        finally:
+            if self.trace_store is not None:
+                try:
+                    self.trace_store.append(
+                        TraceSpan.create(
+                            trace_id=claim.lease.plan_id,
+                            name="task.execute",
+                            kind=SpanKind.TASK,
+                            status=status,
+                            started_at=started_at,
+                            ended_at=datetime.now(UTC).isoformat(),
+                            attributes={
+                                "plan_id": claim.lease.plan_id,
+                                "task_id": claim.lease.task_id,
+                                "worker_id": claim.lease.owner_id,
+                                "fencing_token": claim.lease.fencing_token,
+                                "task_status": task_status,
+                            },
+                        )
+                    )
+                except Exception as exc:
+                    # Observability must never change task execution semantics.
+                    import logging
+                    logging.getLogger(__name__).warning(
+                        "Task trace recording failed: error_type=%s",
+                        type(exc).__name__,
+                    )
+
+    def _execute_claim(
         self, claim: TaskClaim, *, now: float | None = None,
     ) -> TaskExecutionResult:
         heartbeat: _TaskLeaseHeartbeat | None = None

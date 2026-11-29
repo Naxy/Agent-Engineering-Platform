@@ -43,6 +43,7 @@ Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Contex
 - Evaluation System V1.2：确定性评估、版本化数据集与 SQLite 报告持久化，并提供可选 LLM-as-a-Judge 语义评分；模型评分是启发式信号，不替代事实核验或人工审核。
 - Observability Trace Foundation V1：Provider-independent TraceSpan、父子 Span 关联、敏感属性键脱敏，以及 InMemory / SQLite TraceStore。
 - Agent Trace Instrumentation V1：可选注入 TraceStore，自动记录 Agent 根 Span、模型调用 Span 和工具执行 Span；只采集运行元数据，Trace 写入失败不影响 Agent。
+- Task / Worker Trace Correlation V1：TaskExecutionEngine 记录 task.execute Span，AgentWorker 记录 worker.resume Span；包含 worker ID、task ID、fencing token 和执行状态，不记录业务正文。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -120,6 +121,8 @@ agent-engineering-platform/
 - [ADR-0016：Trace Model and Local Persistence](docs/decisions/ADR-0016-trace-model-and-local-persistence.md)
 - [Observability · Agent Trace Instrumentation V1](docs/phase-2/observability-agent-tracing.md)
 - [ADR-0017：Agent Lifecycle Trace Instrumentation](docs/decisions/ADR-0017-agent-lifecycle-trace-instrumentation.md)
+- [Observability · Task and Worker Trace Correlation V1](docs/phase-2/observability-task-worker-tracing.md)
+- [ADR-0018：Task and Worker Trace Correlation](docs/decisions/ADR-0018-task-worker-trace-correlation.md)
 
 ## Context Management（Phase 2）
 

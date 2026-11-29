@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import sqlite3
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
 
 from agent_engineering.agent import RunGuardRejected
+from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,6 +218,7 @@ class AgentWorker:
         owner_id: str | None = None,
         lease_seconds: float = 30.0,
         heartbeat_interval: float | None = None,
+        trace_store: TraceStore | None = None,
     ) -> None:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
@@ -228,11 +232,14 @@ class AgentWorker:
         self.owner_id = owner_id or str(uuid4())
         self.lease_seconds = lease_seconds
         self.heartbeat_interval = interval
+        self.trace_store = trace_store
 
     def resume(
         self, run_id: str, *, run_guard: Callable[[], None] | None = None
     ):
         """Acquire exclusive ownership, renew it in the background, and resume the run."""
+        started_at = datetime.now(UTC).isoformat()
+        status = SpanStatus.ERROR
         lease = self.lease_store.acquire(
             run_id, self.owner_id, self.lease_seconds
         )
@@ -275,12 +282,35 @@ class AgentWorker:
         try:
             result = self.agent.resume(run_id, run_guard=ensure_lease)
             ensure_lease()
+            status = SpanStatus.OK
             return result
         finally:
             stop.set()
             thread.join(timeout=max(1.0, self.heartbeat_interval * 2))
             with lease_lock:
                 self.lease_store.release(current_lease[0])
+            if self.trace_store is not None:
+                try:
+                    self.trace_store.append(
+                        TraceSpan.create(
+                            trace_id=run_id,
+                            name="worker.resume",
+                            kind=SpanKind.INTERNAL,
+                            status=status,
+                            started_at=started_at,
+                            ended_at=datetime.now(UTC).isoformat(),
+                            attributes={
+                                "run_id": run_id,
+                                "worker_id": self.owner_id,
+                                "fencing_token": lease.fencing_token,
+                            },
+                        )
+                    )
+                except Exception as exc:
+                    logging.getLogger(__name__).warning(
+                        "Worker trace recording failed: error_type=%s",
+                        type(exc).__name__,
+                    )
 
 
 def _validate_request(run_id: str, owner_id: str, lease_seconds: float) -> None:

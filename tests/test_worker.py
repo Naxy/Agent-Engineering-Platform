@@ -10,6 +10,7 @@ from agent_engineering.agent import Agent
 from agent_engineering.checkpoint import AgentRunState, InMemoryCheckpointStore, RunStatus
 from agent_engineering.models import Message
 from agent_engineering.tools import ToolRegistry
+from agent_engineering.tracing import InMemoryTraceStore, SpanKind, SpanStatus
 from agent_engineering.worker import (
     AgentWorker,
     InMemoryWorkerLeaseStore,
@@ -186,3 +187,57 @@ def test_sqlite_concurrent_acquire_has_single_winner(tmp_path: Any) -> None:
     winners = [lease for lease in leases if lease is not None]
     assert len(winners) == 1
     assert winners[0].fencing_token == 1
+
+
+
+def test_agent_worker_emits_run_correlated_trace_span() -> None:
+    class SimpleAgent:
+        def resume(self, run_id: str, *, run_guard=None) -> str:
+            if run_guard is not None:
+                run_guard()
+            return f"resumed:{run_id}"
+
+    trace_store = InMemoryTraceStore()
+    worker = AgentWorker(
+        SimpleAgent(),
+        InMemoryWorkerLeaseStore(),
+        owner_id="worker-observed",
+        trace_store=trace_store,
+    )
+
+    assert worker.resume("run-observed") == "resumed:run-observed"
+
+    spans = trace_store.get_trace("run-observed")
+    assert len(spans) == 1
+    span = spans[0]
+    assert span.name == "worker.resume"
+    assert span.kind == SpanKind.INTERNAL
+    assert span.status == SpanStatus.OK
+    assert span.ended_at is not None
+    assert dict(span.attributes) == {
+        "fencing_token": 1,
+        "run_id": "run-observed",
+        "worker_id": "worker-observed",
+    }
+
+
+def test_worker_trace_store_failure_does_not_change_resume() -> None:
+    class BrokenTraceStore:
+        def append(self, span):
+            raise OSError("trace database unavailable")
+
+        def get_trace(self, trace_id):
+            return ()
+
+    class SimpleAgent:
+        def resume(self, run_id: str, *, run_guard=None) -> str:
+            return f"resumed:{run_id}"
+
+    worker = AgentWorker(
+        SimpleAgent(),
+        InMemoryWorkerLeaseStore(),
+        owner_id="worker-observed",
+        trace_store=BrokenTraceStore(),
+    )
+
+    assert worker.resume("run-observed") == "resumed:run-observed"

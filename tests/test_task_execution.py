@@ -19,6 +19,7 @@ from agent_engineering.task_planning import (
     TaskPlan,
     TaskStatus,
 )
+from agent_engineering.tracing import InMemoryTraceStore, SpanKind, SpanStatus
 
 
 def make_plan() -> TaskPlan:
@@ -376,3 +377,61 @@ def test_transactional_store_preserves_fencing_counter_after_release(tmp_path) -
     second = store.acquire("plan", "task", "worker-b", 10, now=101)
     assert second is not None
     assert second.fencing_token == first.fencing_token + 1
+
+
+
+def test_task_execution_emits_trace_with_worker_and_fencing_metadata() -> None:
+    plans = InMemoryTaskPlanStore()
+    plans.save(make_plan())
+    trace_store = InMemoryTraceStore()
+    engine = TaskExecutionEngine(
+        plans,
+        InMemoryTaskLeaseStore(),
+        RecordingExecutor(),
+        trace_store=trace_store,
+    )
+
+    claim = engine.claim_next("plan-exec", "worker-trace", now=100)
+    assert claim is not None
+    result = engine.execute_claim(claim, now=101)
+
+    spans = trace_store.get_trace("plan-exec")
+    assert len(spans) == 1
+    span = spans[0]
+    assert span.kind == SpanKind.TASK
+    assert span.name == "task.execute"
+    assert span.status == SpanStatus.OK
+    assert span.ended_at is not None
+    assert dict(span.attributes) == {
+        "fencing_token": claim.lease.fencing_token,
+        "plan_id": "plan-exec",
+        "task_id": "design",
+        "task_status": "completed",
+        "worker_id": "worker-trace",
+    }
+    assert result.succeeded
+
+
+def test_task_trace_store_failure_does_not_change_execution() -> None:
+    class BrokenTraceStore:
+        def append(self, span):
+            raise OSError("trace database unavailable")
+
+        def get_trace(self, trace_id):
+            return ()
+
+    plans = InMemoryTaskPlanStore()
+    plans.save(make_plan())
+    engine = TaskExecutionEngine(
+        plans,
+        InMemoryTaskLeaseStore(),
+        RecordingExecutor(),
+        trace_store=BrokenTraceStore(),
+    )
+    claim = engine.claim_next("plan-exec", "worker-trace", now=100)
+    assert claim is not None
+
+    result = engine.execute_claim(claim, now=101)
+
+    assert result.succeeded
+    assert result.task.status == TaskStatus.COMPLETED
