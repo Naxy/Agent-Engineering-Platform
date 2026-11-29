@@ -46,6 +46,7 @@ Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Contex
 - Task / Worker Trace Correlation V1：TaskExecutionEngine 记录 task.execute Span，AgentWorker 记录 worker.resume Span；包含 worker ID、task ID、fencing token 和执行状态，不记录业务正文。
 - Structured Logging Foundation V1：基于标准库 LogRecord 提供结构化字段、ContextVar 关联上下文、字段 allowlist 与敏感字段过滤；Agent、Task、Worker 生命周期输出统一事件字段，不配置全局 Handler。
 - Metrics Foundation V1：提供 provider-neutral MetricPoint / MetricsRecorder、线程安全 InMemoryMetricsRecorder；Agent 事件、上下文 token 估算、Task 执行和 Worker resume 输出计数与耗时观测，默认限制低基数标签。
+- Observability Security V1：限制 Trace 元数据长度、扩展敏感键脱敏，并为 InMemory / SQLite TraceStore 提供按 trace 和 cutoff 显式删除能力；保留期调度与外部日志/指标后端清理由宿主应用负责。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -129,6 +130,7 @@ agent-engineering-platform/
 - [ADR-0019：Structured Logging Foundation](docs/decisions/ADR-0019-structured-logging-foundation.md)
 - [Observability · Metrics Foundation V1](docs/phase-2/observability-metrics.md)
 - [ADR-0020：Metrics Foundation](docs/decisions/ADR-0020-metrics-foundation.md)
+- [ADR-0021：Observability Data Minimization and Trace Retention](docs/decisions/ADR-0021-observability-data-minimization-and-retention.md)
 
 ## Context Management（Phase 2）
 

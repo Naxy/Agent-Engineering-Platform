@@ -37,4 +37,4 @@ for span in store.get_trace(trace_id):
 
 属性仅接受标量；字符串最多保留 256 个字符。敏感键（如 token、secret、prompt、message、content、input、output、arguments、result、email、phone）对应的值会被替换为 `[REDACTED]`。这属于纵深防御：调用方仍不应把原始提示词、消息正文、工具参数或结果放入属性。
 
-当前版本只提供模型和存储，不自动创建 Span、不接入 Agent/Task/Tool 生命周期、不导出 OpenTelemetry，也没有保留期清理策略。SQLite 适用于单机持久化，不是多主机分布式追踪后端。
+当前版本不导出 OpenTelemetry。`TraceStore` 提供 `delete_trace(trace_id)` 与 `delete_before(cutoff)`：前者删除指定 Trace 的全部 Span，后者按 Span 开始时间删除 cutoff 之前的数据；两者返回删除数量。cutoff 必须是带时区的 ISO-8601 时间，SQLite 会按时间点比较不同 UTC offset，删除在单条 SQL 事务中执行。清理是显式调用，不会自动启动后台任务；应用应自行配置保留期、定时执行和备份策略。删除不保证覆盖数据库备份、WAL 文件、文件系统快照或外部导出副本。SQLite 适用于单机持久化，不是多主机分布式追踪后端。
