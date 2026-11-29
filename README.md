@@ -24,9 +24,9 @@
 
 ## 当前阶段
 
-**Phase 2：Agent Engineering**
+**Phase 4：Agent Production Runtime（架构方案评审中）**
 
-Phase 1 已完成 Agent Foundation 与单机 Runtime 基础。Phase 2 按 Context Management、Task Planning、Evaluation、Observability & Governance 逐步推进。
+Phase 1 Agent Foundation、Phase 2 Agent Engineering 和 Phase 3 OpenTelemetry Integration 已完成技术验收。Phase 4 将推进运行时控制、原生异步执行、并发准入与优雅关闭。
 
 ## 已实现能力
 
@@ -106,6 +106,8 @@ agent-engineering-platform/
 
 ## 文档
 
+- [Phase 4 · Agent Production Runtime](docs/phase-4/production-runtime.md)
+- [ADR-0026：Production Runtime Evolution（Proposed）](docs/decisions/ADR-0026-production-runtime-evolution.md)
 - [Phase 1 · Runtime Foundation](docs/phase-1/runtime-foundation.md)
 - [Phase 1 · Reliability Hardening](docs/phase-1/v1.1-reliability-hardening.md)
 - [ADR-0007：Context Management](docs/decisions/ADR-0007-context-management.md)
