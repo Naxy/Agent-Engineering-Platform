@@ -12,12 +12,14 @@ import math
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Protocol
 
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.structured_logging import log_event
@@ -143,7 +145,7 @@ class SQLiteTaskLeaseStore:
         connection = sqlite3.connect(self.database, timeout=10.0)
         connection.row_factory = sqlite3.Row
         return connection
- 
+
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         """Provide a transaction-scoped connection and always close it."""
