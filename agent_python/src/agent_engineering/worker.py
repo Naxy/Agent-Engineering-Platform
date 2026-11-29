@@ -7,15 +7,13 @@ import math
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 
 from agent_engineering.agent import RunGuardRejected
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
