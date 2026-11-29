@@ -64,8 +64,14 @@ def test_agent_emits_event_and_duration_metrics() -> None:
         metrics_recorder=recorder,
     ).run_with_result("hello")
     points = recorder.snapshot()
-    assert any(p.name == "agent.events" and dict(p.labels).get("event_type") == "run.started" for p in points)
-    assert any(p.name == "agent.events" and dict(p.labels).get("event_type") == "run.completed" for p in points)
+    assert any(
+        p.name == "agent.events" and dict(p.labels).get("event_type") == "run.started"
+        for p in points
+    )
+    assert any(
+        p.name == "agent.events" and dict(p.labels).get("event_type") == "run.completed"
+        for p in points
+    )
     assert result.run_id
 
 
@@ -78,7 +84,13 @@ def test_task_execution_emits_execution_and_duration_metrics() -> None:
             return "done"
 
     plans = InMemoryTaskPlanStore()
-    plans.save(TaskPlan(plan_id="plan-metrics", goal="test", tasks=(Task("task-1", "Task", "Do it"),)))
+    plans.save(
+        TaskPlan(
+            plan_id="plan-metrics",
+            goal="test",
+            tasks=(Task("task-1", "Task", "Do it"),),
+        )
+    )
     recorder = InMemoryMetricsRecorder()
     engine = TaskExecutionEngine(
         plans,
