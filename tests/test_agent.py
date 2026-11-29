@@ -503,3 +503,60 @@ def test_trace_store_failure_does_not_break_agent_execution():
     )
 
     assert agent.run("Check the status") == "The status is ready."
+
+
+from agent_engineering.runtime_control import CancellationToken, RunCancelledError, RunControl
+
+
+def test_agent_cooperatively_cancels_before_provider_call() -> None:
+    provider = FakeProvider()
+    token = CancellationToken()
+    token.cancel("stop now")
+    agent = Agent(provider=provider, tools=make_registry())
+
+    with pytest.raises(RunCancelledError, match="stop now"):
+        agent.run_with_result("Check the status", run_control=RunControl(cancellation=token))
+
+    assert provider.calls == 0
+
+
+def test_agent_preserves_tool_result_checkpoint_when_cancelled_during_tool() -> None:
+    store = InMemoryCheckpointStore()
+    token = CancellationToken()
+    registry = ToolRegistry()
+    registry.register(
+        FunctionTool(
+            name="cancel_after_side_effect",
+            description="Perform a side effect then request cancellation",
+            parameters={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=lambda: (token.cancel("shutdown"), "side-effect-recorded")[1],
+        )
+    )
+
+    class ToolThenAnswerProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def complete(self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()) -> Message:
+            self.calls += 1
+            if self.calls == 1:
+                return Message(
+                    role="assistant",
+                    tool_calls=(ToolCall(id="call-side-effect", name="cancel_after_side_effect", arguments={}),),
+                )
+            raise AssertionError("provider must not be called after cancellation")
+
+    provider = ToolThenAnswerProvider()
+    agent = Agent(provider=provider, tools=registry, checkpoint_store=store)
+
+    with pytest.raises(RunCancelledError, match="shutdown"):
+        agent.run_with_result("Do the side effect", run_control=RunControl(cancellation=token))
+
+    states = [store.load(event.run_id) for event in []]
+    saved_states = list(store._states.values())
+    assert len(saved_states) == 1
+    state = saved_states[0]
+    assert state.status == RunStatus.RUNNING
+    assert state.messages[-1].role == "tool"
+    assert state.messages[-1].content == '"side-effect-recorded"'
+    assert provider.calls == 1
