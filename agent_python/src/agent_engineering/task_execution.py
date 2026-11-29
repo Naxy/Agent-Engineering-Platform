@@ -17,8 +17,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Protocol
 
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
