@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-_CONTEXT: ContextVar[dict[str, object]] = ContextVar("agent_log_context", default={})
+_CONTEXT: ContextVar[dict[str, object] | None] = ContextVar("agent_log_context", default=None)
 _ALLOWED_FIELDS = frozenset(
     {
         "run_id",
@@ -66,7 +66,7 @@ def _safe_fields(fields: dict[str, Any]) -> dict[str, object]:
 @contextmanager
 def log_context(**fields: Any) -> Iterator[None]:
     """Bind allowlisted correlation fields to the current execution context."""
-    current = _CONTEXT.get()
+    current = _CONTEXT.get() or {}
     token = _CONTEXT.set({**current, **_safe_fields(fields)})
     try:
         yield
@@ -87,7 +87,7 @@ def log_event(
     """
     if not isinstance(event_type, str) or not event_type or len(event_type) > 128:
         raise ValueError("event_type must be a non-empty string of at most 128 characters")
-    payload = {"event_type": event_type, **_CONTEXT.get(), **_safe_fields(fields)}
+    payload = {"event_type": event_type, **(_CONTEXT.get() or {}), **_safe_fields(fields)}
     try:
         logger.log(level, event_type, extra=payload)
     except Exception:
