@@ -58,3 +58,11 @@ def run_with_correlation_context(
     """
     context = copy_context()
     return context.run(callback, *args, **kwargs)
+
+
+def submit_with_correlation_context(
+    executor: Any, callback: Callable[..., T], *args: Any, **kwargs: Any
+):
+    """Submit work with the caller's current correlation context copied safely."""
+    context = copy_context()
+    return executor.submit(context.run, callback, *args, **kwargs)
