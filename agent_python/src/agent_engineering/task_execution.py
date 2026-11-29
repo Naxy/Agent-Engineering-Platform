@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Protocol
 
 from agent_engineering.structured_logging import log_event
+from agent_engineering.metrics import MetricsRecorder, MetricKind, record_metric
 from agent_engineering.task_planning import (
     Task,
     TaskPlan,
@@ -326,6 +327,7 @@ class TaskExecutionEngine:
         automatic_heartbeat: bool = True,
         mutation_retries: int = 8,
         trace_store: TraceStore | None = None,
+        metrics_recorder: MetricsRecorder | None = None,
     ) -> None:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
@@ -356,6 +358,7 @@ class TaskExecutionEngine:
         self.automatic_heartbeat = automatic_heartbeat
         self.mutation_retries = mutation_retries
         self.trace_store = trace_store
+        self.metrics_recorder = metrics_recorder
 
     def claim_next(
         self, plan_id: str, owner_id: str, *, now: float | None = None,
@@ -428,6 +431,18 @@ class TaskExecutionEngine:
             status = SpanStatus.OK if result.succeeded else SpanStatus.ERROR
             return result
         finally:
+            record_metric(
+                self.metrics_recorder,
+                "task.executions",
+                1,
+                labels={"status": status.value, "task_status": task_status},
+            )
+            record_metric(
+                self.metrics_recorder,
+                "task.execution.duration_ms",
+                (time.perf_counter() - monotonic_started) * 1000,
+                kind=MetricKind.OBSERVATION,
+            )
             log_event(
                 logging.getLogger(__name__),
                 logging.INFO,
