@@ -62,5 +62,8 @@ The recorder is best-effort and does not own the injected provider's lifecycle.
 Applications must explicitly flush and shut down their SDK providers.
 
 Task lifecycle spans and metrics mapping are implemented in
-[opentelemetry-task-and-metrics.md](opentelemetry-task-and-metrics.md). The OTLP
-Collector deployment example and end-to-end verification remain follow-up work.
+[opentelemetry-task-and-metrics.md](opentelemetry-task-and-metrics.md). The local
+OTLP Collector deployment and deterministic end-to-end example are implemented
+in [opentelemetry-collector.md](opentelemetry-collector.md). The example can be
+used to verify Agent spans, independent Task spans, and exported metrics against
+a local Collector.
