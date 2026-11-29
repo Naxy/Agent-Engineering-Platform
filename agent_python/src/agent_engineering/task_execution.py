@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
+from contextlib import contextmanager
+from collections.abc import Iterator
 import threading
 import time
 from dataclasses import dataclass
@@ -123,7 +125,7 @@ class SQLiteTaskLeaseStore:
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
         self._lock = threading.RLock()
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS task_leases (
@@ -141,6 +143,16 @@ class SQLiteTaskLeaseStore:
         connection = sqlite3.connect(self.database, timeout=10.0)
         connection.row_factory = sqlite3.Row
         return connection
+ 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Provide a transaction-scoped connection and always close it."""
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def acquire(
         self, plan_id: str, task_id: str, owner_id: str, lease_seconds: float,
@@ -148,7 +160,7 @@ class SQLiteTaskLeaseStore:
     ) -> TaskLease | None:
         _validate_lease_request(plan_id, task_id, owner_id, lease_seconds)
         timestamp = _timestamp(now)
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT * FROM task_leases WHERE plan_id=? AND task_id=?",
@@ -183,7 +195,7 @@ class SQLiteTaskLeaseStore:
             lease.plan_id, lease.task_id, lease.owner_id,
             timestamp + lease_seconds, lease.fencing_token,
         )
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             cursor = connection.execute(
                 """
                 UPDATE task_leases SET expires_at=?
@@ -199,7 +211,7 @@ class SQLiteTaskLeaseStore:
 
     def is_current(self, lease: TaskLease, *, now: float | None = None) -> bool:
         timestamp = _timestamp(now)
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 """
                 SELECT 1 FROM task_leases
@@ -214,7 +226,7 @@ class SQLiteTaskLeaseStore:
         return row is not None
 
     def release(self, lease: TaskLease) -> bool:
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             cursor = connection.execute(
                 """
                 DELETE FROM task_leases
