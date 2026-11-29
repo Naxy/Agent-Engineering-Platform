@@ -16,7 +16,7 @@ Scalar = str | int | float | bool | None
 _SENSITIVE_KEY_PARTS = (
     "authorization", "api_key", "apikey", "secret", "password", "token",
     "prompt", "message", "content", "input", "output", "argument", "result",
-    "email", "phone",
+    "email", "phone", "cookie", "credential", "private_key",
 )
 
 
@@ -59,8 +59,9 @@ def _safe_attributes(attributes: dict[str, Scalar]) -> tuple[tuple[str, Scalar],
             raise TypeError("attribute values must be scalar")
         lowered = key.casefold().replace("-", "_")
         # A fencing token is a coordination epoch, not an authentication secret.
-        if lowered != "fencing_token" and any(
-            part in lowered for part in _SENSITIVE_KEY_PARTS
+        normalized_key = lowered.replace(".", "_")
+        if normalized_key != "fencing_token" and any(
+            part in normalized_key for part in _SENSITIVE_KEY_PARTS
         ):
             value = "[REDACTED]"
         elif isinstance(value, str):
@@ -84,8 +85,20 @@ class TraceSpan:
     attributes: tuple[tuple[str, Scalar], ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.trace_id or not self.span_id or not self.name.strip():
-            raise ValueError("trace_id, span_id and name are required")
+        if (
+            not isinstance(self.trace_id, str) or not self.trace_id
+            or len(self.trace_id) > 128
+            or not isinstance(self.span_id, str) or not self.span_id
+            or len(self.span_id) > 128
+            or not isinstance(self.name, str) or not self.name.strip()
+            or len(self.name) > 128
+        ):
+            raise ValueError("trace_id, span_id and name must be non-empty strings up to 128 chars")
+        if self.parent_span_id is not None and (
+            not isinstance(self.parent_span_id, str) or not self.parent_span_id
+            or len(self.parent_span_id) > 128
+        ):
+            raise ValueError("parent_span_id must be a non-empty string up to 128 chars")
         if self.parent_span_id == self.span_id:
             raise ValueError("a span cannot be its own parent")
         start = _timestamp(self.started_at, "started_at")
@@ -165,6 +178,10 @@ class TraceStore(Protocol):
 
     def get_trace(self, trace_id: str) -> tuple[TraceSpan, ...]: ...
 
+    def delete_trace(self, trace_id: str) -> int: ...
+
+    def delete_before(self, cutoff: str) -> int: ...
+
 
 class InMemoryTraceStore:
     """Thread-safe in-memory trace store for tests and local development."""
@@ -184,6 +201,27 @@ class InMemoryTraceStore:
         with self._lock:
             spans = tuple(self._spans.get(trace_id, {}).values())
         return tuple(sorted(spans, key=lambda item: (item.started_at, item.span_id)))
+
+    def delete_trace(self, trace_id: str) -> int:
+        if not isinstance(trace_id, str) or not trace_id:
+            raise ValueError("trace_id must be a non-empty string")
+        with self._lock:
+            removed = self._spans.pop(trace_id, {})
+            return len(removed)
+
+    def delete_before(self, cutoff: str) -> int:
+        boundary = _timestamp(cutoff, "cutoff")
+        with self._lock:
+            expired: list[tuple[str, str]] = []
+            for trace_id, spans in self._spans.items():
+                for span_id, span in spans.items():
+                    if _timestamp(span.started_at, "started_at") < boundary:
+                        expired.append((trace_id, span_id))
+            for trace_id, span_id in expired:
+                del self._spans[trace_id][span_id]
+                if not self._spans[trace_id]:
+                    del self._spans[trace_id]
+            return len(expired)
 
 
 class SQLiteTraceStore:
@@ -264,6 +302,25 @@ class SQLiteTraceStore:
             for row in rows
         )
 
+    def delete_trace(self, trace_id: str) -> int:
+        if not isinstance(trace_id, str) or not trace_id:
+            raise ValueError("trace_id must be a non-empty string")
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM trace_spans WHERE trace_id = ?", (trace_id,)
+            )
+            return cursor.rowcount
+
+    def delete_before(self, cutoff: str) -> int:
+        boundary = _timestamp(cutoff, "cutoff").astimezone(UTC).isoformat()
+        # julianday compares instants correctly even when stored ISO timestamps
+        # use different UTC offsets; lexical text comparison would not.
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM trace_spans WHERE julianday(started_at) < julianday(?)",
+                (boundary,),
+            )
+            return cursor.rowcount
 
 
 @dataclass(slots=True)
