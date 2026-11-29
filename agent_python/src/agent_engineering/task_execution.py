@@ -17,8 +17,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.structured_logging import log_event
-from agent_engineering.metrics import MetricsRecorder, MetricKind, record_metric
 from agent_engineering.task_planning import (
     Task,
     TaskPlan,
