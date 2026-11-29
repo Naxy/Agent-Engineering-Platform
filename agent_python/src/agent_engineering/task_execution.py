@@ -10,14 +10,14 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
-from contextlib import contextmanager
-from collections.abc import Iterator
 import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.structured_logging import log_event
