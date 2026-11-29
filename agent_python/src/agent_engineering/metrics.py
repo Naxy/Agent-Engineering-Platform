@@ -30,7 +30,8 @@ class MetricPoint:
     labels: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.name or len(self.name) > 128 or not self.name.replace(".", "_").replace("_", "").isalnum():
+        normalized_name = self.name.replace(".", "_").replace("_", "")
+        if not self.name or len(self.name) > 128 or not normalized_name.isalnum():
             raise ValueError("metric name must be a non-empty identifier up to 128 characters")
         if not math.isfinite(self.value):
             raise ValueError("metric value must be finite")
