@@ -8,8 +8,6 @@ from __future__ import annotations
 import logging
 import math
 from threading import RLock
-from typing import TYPE_CHECKING
-
 try:
     from opentelemetry import trace
     from opentelemetry.trace import Span, Status, StatusCode, Tracer, TracerProvider
@@ -20,9 +18,6 @@ except ImportError as exc:  # pragma: no cover - exercised in base-install tests
     ) from exc
 
 from agent_engineering.runtime import AgentEvent, AgentEventType
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 logger = logging.getLogger(__name__)
 
