@@ -6,12 +6,18 @@ import logging
 import math
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from typing import Any
 
-_CONTEXT: ContextVar[dict[str, object] | None] = ContextVar("agent_log_context", default=None)
+from agent_engineering.correlation import (
+    correlation_context,
+    current_correlation_context,
+)
+
 _ALLOWED_FIELDS = frozenset(
     {
+        "correlation_id",
+        "span_id",
+        "parent_span_id",
         "run_id",
         "trace_id",
         "plan_id",
@@ -66,12 +72,8 @@ def _safe_fields(fields: dict[str, Any]) -> dict[str, object]:
 @contextmanager
 def log_context(**fields: Any) -> Iterator[None]:
     """Bind allowlisted correlation fields to the current execution context."""
-    current = _CONTEXT.get() or {}
-    token = _CONTEXT.set({**current, **_safe_fields(fields)})
-    try:
+    with correlation_context(**_safe_fields(fields)):
         yield
-    finally:
-        _CONTEXT.reset(token)
 
 
 def log_event(
@@ -87,7 +89,7 @@ def log_event(
     """
     if not isinstance(event_type, str) or not event_type or len(event_type) > 128:
         raise ValueError("event_type must be a non-empty string of at most 128 characters")
-    payload = {"event_type": event_type, **(_CONTEXT.get() or {}), **_safe_fields(fields)}
+    payload = {"event_type": event_type, **current_correlation_context(), **_safe_fields(fields)}
     try:
         logger.log(level, event_type, extra=payload)
     except Exception:
