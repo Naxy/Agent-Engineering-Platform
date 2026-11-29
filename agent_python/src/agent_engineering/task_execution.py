@@ -462,7 +462,6 @@ class TaskExecutionEngine:
                     )
                 except Exception as exc:
                     # Observability must never change task execution semantics.
-                    import logging
                     logging.getLogger(__name__).warning(
                         "Task trace recording failed: error_type=%s",
                         type(exc).__name__,
