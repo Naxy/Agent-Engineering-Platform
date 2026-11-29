@@ -100,3 +100,69 @@ def test_log_event_fails_open_when_logger_raises() -> None:
 
     logger = BrokenLogger("broken", logging.INFO)
     assert not log_event(logger, logging.INFO, "agent.run.started", run_id="run-3")
+
+
+def test_agent_emits_structured_lifecycle_events(caplog) -> None:
+    from agent_engineering.agent import Agent
+    from agent_engineering.models import Message
+    from agent_engineering.tools import ToolRegistry
+
+    class FinalProvider:
+        def complete(self, messages, tools=()):
+            return Message(role="assistant", content="done")
+
+    logger_name = "agent_engineering.agent"
+    caplog.set_level(logging.DEBUG, logger=logger_name)
+    result = Agent(provider=FinalProvider(), tools=ToolRegistry()).run_with_result("hello")
+
+    records = [r for r in caplog.records if r.name == logger_name]
+    assert result.run_id
+    assert any(r.event_type == "run.started" and r.run_id == result.run_id for r in records)
+    assert any(r.event_type == "run.completed" and r.run_id == result.run_id for r in records)
+
+
+def test_task_execution_emits_structured_completion(caplog) -> None:
+    from agent_engineering.task_execution import (
+        InMemoryTaskLeaseStore,
+        TaskExecutionEngine,
+    )
+    from agent_engineering.task_planning import InMemoryTaskPlanStore, Task, TaskPlan
+
+    class Executor:
+        def execute(self, task, context):
+            return "done"
+
+    plans = InMemoryTaskPlanStore()
+    plans.save(TaskPlan(plan_id="plan-log", goal="test", tasks=(Task("task-1", "Task", "Do it"),)))
+    engine = TaskExecutionEngine(plans, InMemoryTaskLeaseStore(), Executor())
+    claim = engine.claim_next("plan-log", "worker-log", now=100)
+    assert claim is not None
+
+    caplog.set_level(logging.INFO, logger="agent_engineering.task_execution")
+    engine.execute_claim(claim, now=101)
+
+    record = next(r for r in caplog.records if r.name == "agent_engineering.task_execution")
+    assert record.event_type == "task.execution.finished"
+    assert record.plan_id == "plan-log"
+    assert record.task_id == "task-1"
+    assert record.worker_id == "worker-log"
+    assert record.task_status == "completed"
+
+
+def test_worker_resume_emits_structured_completion(caplog) -> None:
+    from agent_engineering.worker import AgentWorker, InMemoryWorkerLeaseStore
+
+    class Resumable:
+        def resume(self, run_id, *, run_guard=None):
+            if run_guard is not None:
+                run_guard()
+            return "done"
+
+    caplog.set_level(logging.INFO, logger="agent_engineering.worker")
+    AgentWorker(Resumable(), InMemoryWorkerLeaseStore(), owner_id="worker-log").resume("run-log")
+
+    record = next(r for r in caplog.records if r.name == "agent_engineering.worker")
+    assert record.event_type == "worker.resume.finished"
+    assert record.run_id == "run-log"
+    assert record.worker_id == "worker-log"
+    assert record.status == "ok"
