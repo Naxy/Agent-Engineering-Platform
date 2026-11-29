@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import math
 from threading import RLock
+
 try:
     from opentelemetry import trace
     from opentelemetry.trace import Span, Status, StatusCode, Tracer, TracerProvider
