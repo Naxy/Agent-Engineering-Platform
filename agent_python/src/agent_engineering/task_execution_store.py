@@ -9,8 +9,10 @@ import json
 import math
 import sqlite3
 import time
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Iterator
 
 from agent_engineering.task_execution import TaskLease, TaskLeaseLost
 from agent_engineering.task_planning import (
@@ -25,7 +27,7 @@ class SQLiteTaskExecutionStore:
 
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS task_plans (
@@ -74,9 +76,24 @@ class SQLiteTaskExecutionStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Commit/rollback and always close a short-lived SQLite connection.
+
+        sqlite3.Connection.__exit__ handles transaction completion but does
+        not close the connection. Explicit close is required for Windows to
+        release the database file before temporary-directory cleanup.
+        """
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
     # TaskPlanStore
     def save(self, plan: TaskPlan, *, expected_version: int | None = None) -> TaskPlan:
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT version FROM task_plans WHERE plan_id=?", (plan.plan_id,)
@@ -92,7 +109,7 @@ class SQLiteTaskExecutionStore:
             return committed
 
     def load(self, plan_id: str) -> TaskPlan | None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT plan_json FROM task_plans WHERE plan_id=?", (plan_id,)
             ).fetchone()
@@ -129,7 +146,7 @@ class SQLiteTaskExecutionStore:
     ) -> TaskLease | None:
         _validate_request(plan_id, task_id, owner_id, lease_seconds)
         timestamp = _timestamp(now)
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT * FROM task_leases WHERE plan_id=? AND task_id=?",
@@ -158,7 +175,7 @@ class SQLiteTaskExecutionStore:
             lease.plan_id, lease.task_id, lease.owner_id,
             timestamp + lease_seconds, lease.fencing_token,
         )
-        with self._connect() as connection:
+        with self._connection() as connection:
             cursor = connection.execute(
                 """
                 UPDATE task_leases SET expires_at=?
@@ -174,7 +191,7 @@ class SQLiteTaskExecutionStore:
 
     def is_current(self, lease: TaskLease, *, now: float | None = None) -> bool:
         timestamp = _timestamp(now)
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 """
                 SELECT 1 FROM task_leases
@@ -189,7 +206,7 @@ class SQLiteTaskExecutionStore:
         return row is not None
 
     def release(self, lease: TaskLease) -> bool:
-        with self._connect() as connection:
+        with self._connection() as connection:
             cursor = connection.execute(
                 """
                 DELETE FROM task_leases
@@ -215,7 +232,7 @@ class SQLiteTaskExecutionStore:
         """Atomically acquire a lease and transition a ready task to RUNNING."""
         _validate_request(plan_id, task_id, owner_id, lease_seconds)
         timestamp = _timestamp(now)
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             plan_row = connection.execute(
                 "SELECT plan_json FROM task_plans WHERE plan_id=?", (plan_id,)
@@ -262,7 +279,7 @@ class SQLiteTaskExecutionStore:
             raise ValueError("result must be a non-empty string")
         if error is not None and (not isinstance(error, str) or not error.strip()):
             raise ValueError("error must be a non-empty string")
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 """
