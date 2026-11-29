@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from contextlib import contextmanager
+from collections.abc import Iterator
 import threading
 import time
 from dataclasses import dataclass
@@ -237,7 +239,7 @@ class SQLiteRunQueue:
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
         self._lock = threading.RLock()
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS agent_run_queue (
@@ -267,6 +269,16 @@ class SQLiteRunQueue:
         connection = sqlite3.connect(self.database, timeout=10.0)
         connection.row_factory = sqlite3.Row
         return connection
+ 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Provide a transaction-scoped connection and always close it."""
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def submit(
         self, run_id: str, user_input: str, *, max_attempts: int = 3,
@@ -274,7 +286,7 @@ class SQLiteRunQueue:
     ) -> QueueTask:
         _validate_submission(run_id, user_input, max_attempts)
         timestamp = _resolve_timestamp(now)
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
@@ -307,7 +319,7 @@ class SQLiteRunQueue:
     ) -> QueueTask | None:
         _validate_claim(owner_id, lease_seconds)
         timestamp = _resolve_timestamp(now)
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute(
                 """
@@ -367,7 +379,7 @@ class SQLiteRunQueue:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
         timestamp = _resolve_timestamp(now)
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute(
                 """
@@ -403,7 +415,7 @@ class SQLiteRunQueue:
         timestamp = _resolve_timestamp(now)
         if task.attempts >= task.max_attempts:
             return self.dead_letter(task, error, now=timestamp)
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._assert_claim(connection, task, timestamp)
             connection.execute(
@@ -435,7 +447,7 @@ class SQLiteRunQueue:
         self, task: QueueTask, status: QueueTaskStatus, error: str | None,
         timestamp: float, last_error: str | None,
     ) -> QueueTask:
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._assert_claim(connection, task, timestamp)
             connection.execute(
@@ -468,7 +480,7 @@ class SQLiteRunQueue:
             raise QueueLeaseLost(f"queue claim lost for run: {task.run_id}")
 
     def load(self, run_id: str) -> QueueTask | None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
             ).fetchone()
@@ -477,7 +489,7 @@ class SQLiteRunQueue:
     def list_dead_letters(self, limit: int = 100) -> list[QueueTask]:
         if limit < 1:
             raise ValueError("limit must be positive")
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(
                 """
                 SELECT * FROM agent_run_queue WHERE status = ?
