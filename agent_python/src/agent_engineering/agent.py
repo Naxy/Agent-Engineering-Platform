@@ -49,6 +49,7 @@ class Agent:
         execution_ledger: ExecutionLedger | None = None,
         context_manager: ContextManager | None = None,
         trace_store: TraceStore | None = None,
+        metrics_recorder: MetricsRecorder | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -62,6 +63,7 @@ class Agent:
         self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
         self.context_manager = context_manager
         self.trace_recorder = AgentTraceRecorder(trace_store) if trace_store is not None else None
+        self.metrics_recorder = metrics_recorder
         # Validate the policy at construction time, not after a model requests a tool.
         self.tools.schemas(self.allowed_tools)
 
@@ -720,6 +722,12 @@ class Agent:
             dropped_messages=event.dropped_messages,
             compacted_messages=event.compacted_messages,
         )
+        labels = {"event_type": event.event_type.value}
+        record_metric(self.metrics_recorder, "agent.events", 1, labels=labels)
+        if event.duration_ms is not None:
+            record_metric(self.metrics_recorder, "agent.event.duration_ms", event.duration_ms, kind=MetricKind.OBSERVATION, labels=labels)
+        if event.estimated_tokens is not None:
+            record_metric(self.metrics_recorder, "agent.context.estimated_tokens", event.estimated_tokens, kind=MetricKind.OBSERVATION)
         if self.trace_recorder is not None:
             try:
                 self.trace_recorder(event)
