@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import math
 import sqlite3
-from contextlib import contextmanager
-from collections.abc import Iterator
 import threading
 import time
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 
 class QueueTaskStatus(StrEnum):
