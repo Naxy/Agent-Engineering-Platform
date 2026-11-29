@@ -31,7 +31,10 @@ def test_delete_trace_removes_only_requested_trace(store_factory, tmp_path):
     assert store.delete_trace("trace-a") == 0
 
 
-@pytest.mark.parametrize("store_factory", [lambda _: InMemoryTraceStore(), lambda path: SQLiteTraceStore(path)])
+@pytest.mark.parametrize(
+    "store_factory",
+    [lambda _: InMemoryTraceStore(), lambda path: SQLiteTraceStore(path)],
+)
 def test_delete_before_uses_timezone_aware_instant(store_factory, tmp_path):
     store = store_factory(tmp_path / "traces.db")
     # 10:30 at +02:00 is 08:30 UTC and is older than the cutoff.
@@ -43,7 +46,10 @@ def test_delete_before_uses_timezone_aware_instant(store_factory, tmp_path):
     assert len(store.get_trace("new")) == 1
 
 
-@pytest.mark.parametrize("store_factory", [lambda _: InMemoryTraceStore(), lambda path: SQLiteTraceStore(path)])
+@pytest.mark.parametrize(
+    "store_factory",
+    [lambda _: InMemoryTraceStore(), lambda path: SQLiteTraceStore(path)],
+)
 def test_delete_before_rejects_naive_cutoff_without_mutation(store_factory, tmp_path):
     store = store_factory(tmp_path / "traces.db")
     store.append(_span("trace", "span", "2026-11-29T08:00:00+00:00"))
