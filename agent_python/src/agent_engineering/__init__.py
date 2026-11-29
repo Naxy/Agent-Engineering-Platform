@@ -57,6 +57,7 @@ from agent_engineering.queue import (
     SQLiteRunQueue,
 )
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.structured_logging import log_context, log_event
 from agent_engineering.summarization import (
     ContextSummarizationError,
     ProviderContextSummarizer,
@@ -114,6 +115,8 @@ __all__ = [
     "AgentEvent",
     "AgentEventType",
     "AgentRunResult",
+    "log_context",
+    "log_event",
     "AgentRunState",
     "CaseEvaluation",
     "EvaluationCase",
