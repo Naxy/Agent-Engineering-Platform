@@ -15,8 +15,8 @@ from typing import Protocol
 from uuid import uuid4
 
 from agent_engineering.agent import RunGuardRejected
+from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.structured_logging import log_event
-from agent_engineering.metrics import MetricsRecorder, MetricKind, record_metric
 from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
 
 
