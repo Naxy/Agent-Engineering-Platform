@@ -12,10 +12,11 @@ import math
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
@@ -57,6 +58,29 @@ class TaskLeaseStore(Protocol):
 
 class TaskLeaseLost(RuntimeError):
     """Raised when a worker can no longer prove ownership of a task."""
+
+
+class TaskExecutionEventType(StrEnum):
+    EXECUTION_STARTED = "execution_started"
+    EXECUTION_FINISHED = "execution_finished"
+
+
+@dataclass(frozen=True, slots=True)
+class TaskExecutionEvent:
+    """Metadata-only lifecycle event emitted by one claimed task execution."""
+
+    event_type: TaskExecutionEventType
+    plan_id: str
+    task_id: str
+    worker_id: str
+    fencing_token: int
+    status: str | None = None
+    task_status: str | None = None
+    duration_ms: float | None = None
+    error_type: str | None = None
+
+
+TaskExecutionEventHandler = Callable[[TaskExecutionEvent], None]
 
 
 class InMemoryTaskLeaseStore:
@@ -340,6 +364,7 @@ class TaskExecutionEngine:
         mutation_retries: int = 8,
         trace_store: TraceStore | None = None,
         metrics_recorder: MetricsRecorder | None = None,
+        event_handler: TaskExecutionEventHandler | None = None,
     ) -> None:
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
@@ -371,6 +396,7 @@ class TaskExecutionEngine:
         self.mutation_retries = mutation_retries
         self.trace_store = trace_store
         self.metrics_recorder = metrics_recorder
+        self.event_handler = event_handler
 
     def claim_next(
         self, plan_id: str, owner_id: str, *, now: float | None = None,
@@ -437,12 +463,26 @@ class TaskExecutionEngine:
         monotonic_started = time.perf_counter()
         status = SpanStatus.ERROR
         task_status = "unknown"
+        error_type: str | None = None
+        self._emit_event(TaskExecutionEventType.EXECUTION_STARTED, claim)
         try:
             result = self._execute_claim(claim, now=now)
             task_status = result.task.status.value
             status = SpanStatus.OK if result.succeeded else SpanStatus.ERROR
             return result
+        except Exception as exc:
+            error_type = type(exc).__name__
+            raise
         finally:
+            duration_ms = (time.perf_counter() - monotonic_started) * 1000
+            self._emit_event(
+                TaskExecutionEventType.EXECUTION_FINISHED,
+                claim,
+                status=status.value,
+                task_status=task_status,
+                duration_ms=duration_ms,
+                error_type=error_type,
+            )
             record_metric(
                 self.metrics_recorder,
                 "task.executions",
@@ -452,7 +492,7 @@ class TaskExecutionEngine:
             record_metric(
                 self.metrics_recorder,
                 "task.execution.duration_ms",
-                (time.perf_counter() - monotonic_started) * 1000,
+                duration_ms,
                 kind=MetricKind.OBSERVATION,
             )
             log_event(
@@ -466,7 +506,7 @@ class TaskExecutionEngine:
                 fencing_token=claim.lease.fencing_token,
                 task_status=task_status,
                 status=status.value,
-                duration_ms=(time.perf_counter() - monotonic_started) * 1000,
+                duration_ms=duration_ms,
             )
             if self.trace_store is not None:
                 try:
@@ -488,7 +528,6 @@ class TaskExecutionEngine:
                         )
                     )
                 except Exception as exc:
-                    # Observability must never change task execution semantics.
                     logging.getLogger(__name__).warning(
                         "Task trace recording failed: error_type=%s",
                         type(exc).__name__,
@@ -587,6 +626,37 @@ class TaskExecutionEngine:
         if renewed is None:
             raise TaskLeaseLost("task lease could not be renewed")
         return TaskClaim(claim.task, renewed, claim.plan_version)
+
+    def _emit_event(
+        self,
+        event_type: TaskExecutionEventType,
+        claim: TaskClaim,
+        *,
+        status: str | None = None,
+        task_status: str | None = None,
+        duration_ms: float | None = None,
+        error_type: str | None = None,
+    ) -> None:
+        if self.event_handler is None:
+            return
+        event = TaskExecutionEvent(
+            event_type=event_type,
+            plan_id=claim.lease.plan_id,
+            task_id=claim.lease.task_id,
+            worker_id=claim.lease.owner_id,
+            fencing_token=claim.lease.fencing_token,
+            status=status,
+            task_status=task_status,
+            duration_ms=duration_ms,
+            error_type=error_type,
+        )
+        try:
+            self.event_handler(event)
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Task lifecycle event handler failed: error_type=%s",
+                type(exc).__name__,
+            )
 
     def _load(self, plan_id: str) -> TaskPlan:
         plan = self.plan_store.load(plan_id)

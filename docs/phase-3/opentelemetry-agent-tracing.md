@@ -61,5 +61,6 @@ arguments, tool results, credentials, and raw user content are not exported.
 The recorder is best-effort and does not own the injected provider's lifecycle.
 Applications must explicitly flush and shut down their SDK providers.
 
-Task lifecycle spans, metrics mapping, and the OTLP Collector deployment
-example are separate follow-up steps.
+Task lifecycle spans and metrics mapping are implemented in
+[opentelemetry-task-and-metrics.md](opentelemetry-task-and-metrics.md). The OTLP
+Collector deployment example and end-to-end verification remain follow-up work.
