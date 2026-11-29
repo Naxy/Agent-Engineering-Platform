@@ -9,10 +9,10 @@ import json
 import math
 import sqlite3
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Iterator
 
 from agent_engineering.task_execution import TaskLease, TaskLeaseLost
 from agent_engineering.task_planning import (
