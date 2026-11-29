@@ -18,6 +18,6 @@ def test_observability_demo_runs_without_external_services(capsys) -> None:
     assert "Trace summary" in output
     assert "Metrics summary" in output
     assert "Demo complete" in output
-    assert '"name": "agent"' in output
+    assert '"name": "agent.run"' in output
     assert '"name": "tool.format_greeting"' in output
     assert '"name": "task.execute"' in output
