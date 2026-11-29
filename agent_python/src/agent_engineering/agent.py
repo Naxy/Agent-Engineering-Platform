@@ -205,7 +205,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected, RunCancelledError):
                         raise
                     except Exception as exc:
                         content = json.dumps(
@@ -301,12 +301,17 @@ class Agent:
         return run_id
 
     def resume(
-        self, run_id: str, *, run_guard: Callable[[], None] | None = None
+        self,
+        run_id: str,
+        *,
+        run_guard: Callable[[], None] | None = None,
+        run_control: RunControl | None = None,
     ) -> AgentRunResult:
         """Resume a RUNNING run from its latest durable checkpoint.
 
         A supplied run_guard is checked before model/tool work and checkpoint writes.
         Worker runtimes use it to stop a worker after lease ownership is lost.
+        A supplied run_control adds cooperative cancellation and deadline checks.
         """
         if self.checkpoint_store is None:
             raise RuntimeError("resume requires a configured checkpoint_store")
@@ -328,6 +333,8 @@ class Agent:
 
         if run_guard is not None:
             run_guard()
+        if run_control is not None:
+            run_control.check()
         messages = list(state.messages)
         current_turn = state.current_turn
         tool_call_count = state.tool_call_count
@@ -353,6 +360,8 @@ class Agent:
                     if message.role == "tool" and message.tool_call_id
                 }
                 for call in pending_response.tool_calls:
+                    if run_control is not None:
+                        run_control.check()
                     if call.id in completed_ids:
                         continue
                     self._emit(
@@ -372,6 +381,8 @@ class Agent:
                     try:
                         if run_guard is not None:
                             run_guard()
+                        if run_control is not None:
+                            run_control.check()
                         result = self._execute_tool(
                             run_id, call.id, call.name, call.arguments
                         )
@@ -384,7 +395,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected, RunCancelledError):
                         raise
                     except Exception as exc:
                         content = json.dumps({"error": str(exc)}, ensure_ascii=False)
@@ -419,6 +430,8 @@ class Agent:
             # final assistant response was stored but before COMPLETED was stored.
             if messages and messages[-1].role == "assistant" and not messages[-1].tool_calls:
                 output = messages[-1].content or ""
+                if run_control is not None:
+                    run_control.check()
                 self._save_checkpoint(
                     checkpoint,
                     run_id=run_id,
@@ -438,10 +451,14 @@ class Agent:
                 )
 
             for turn in range(current_turn + 1, self.max_turns + 1):
+                if run_control is not None:
+                    run_control.check()
                 started_at = time.perf_counter()
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
                 if run_guard is not None:
                     run_guard()
+                if run_control is not None:
+                    run_control.check()
                 provider_messages, context_summary = self._provider_messages(
                     messages,
                     run_id=run_id,
@@ -459,6 +476,8 @@ class Agent:
                         context_summary=context_summary,
                         run_guard=run_guard,
                     )
+                if run_control is not None:
+                    run_control.check()
                 response = self.provider.complete(
                     provider_messages,
                     self.tools.schemas(self.allowed_tools),
@@ -481,6 +500,8 @@ class Agent:
                 )
                 if not response.tool_calls:
                     output = response.content or ""
+                    if run_control is not None:
+                        run_control.check()
                     self._save_checkpoint(
                         checkpoint,
                         run_id=run_id,
@@ -500,6 +521,8 @@ class Agent:
                     )
 
                 for call in response.tool_calls:
+                    if run_control is not None:
+                        run_control.check()
                     self._emit(
                         run_id,
                         AgentEventType.TOOL_CALL_REQUESTED,
@@ -517,6 +540,8 @@ class Agent:
                     try:
                         if run_guard is not None:
                             run_guard()
+                        if run_control is not None:
+                            run_control.check()
                         result = self._execute_tool(
                             run_id, call.id, call.name, call.arguments
                         )
@@ -529,7 +554,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected, RunCancelledError):
                         raise
                     except Exception as exc:
                         content = json.dumps({"error": str(exc)}, ensure_ascii=False)
@@ -561,7 +586,7 @@ class Agent:
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
-        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected, RunCancelledError):
             raise
         except Exception as exc:
             self._save_checkpoint(

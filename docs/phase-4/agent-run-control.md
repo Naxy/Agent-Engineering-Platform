@@ -32,3 +32,12 @@ A provider response is checkpointed before a subsequent safe-point check. This a
 - The cancellation token and monotonic deadline are process-local and are not serialized into checkpoints.
 - A cancelled run remains RUNNING; durable terminal cancellation state and cancellation propagation across process restarts are future work.
 - Existing worker fencing/run guards remain separate and continue to protect durable ownership.
+
+
+## Resume behavior
+
+`Agent.resume` accepts the same optional `run_control` keyword as `Agent.run` and `Agent.run_with_result`. The existing `run_guard` remains independent and continues to enforce worker ownership/fencing.
+
+Resume checks cancellation/deadline before beginning recovery work, before replaying each pending tool, before starting model requests, and before committing a completed terminal state. If cancellation is requested while a replayed tool is running, the tool result is checkpointed first; cancellation is then observed at the next safe point. The checkpoint remains RUNNING and can be explicitly resumed again with a fresh control.
+
+Cancellation and deadline state are still process-local. They are not restored from the checkpoint, and this change does not add durable cancellation state.

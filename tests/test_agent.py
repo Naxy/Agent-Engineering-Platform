@@ -571,3 +571,98 @@ def test_agent_preserves_tool_result_checkpoint_when_cancelled_during_tool() -> 
     assert state.messages[-1].role == "tool"
     assert state.messages[-1].content == '"side-effect-recorded"'
     assert provider.calls == 1
+
+
+
+def test_agent_resume_honors_cancellation_before_provider_call() -> None:
+    from agent_engineering.checkpoint import AgentRunState
+
+    store = InMemoryCheckpointStore()
+    store.save(
+        AgentRunState(
+            run_id="resume-cancel-before-provider",
+            status=RunStatus.RUNNING,
+            messages=(
+                Message(role="system", content="Be helpful"),
+                Message(role="user", content="Continue"),
+            ),
+        )
+    )
+    provider = FakeProvider()
+    token = CancellationToken()
+    token.cancel("resume stopped")
+    agent = Agent(provider=provider, tools=make_registry(), checkpoint_store=store)
+
+    with pytest.raises(RunCancelledError, match="resume stopped"):
+        agent.resume(
+            "resume-cancel-before-provider",
+            run_control=RunControl(cancellation=token),
+        )
+
+    saved = store.load("resume-cancel-before-provider")
+    assert saved is not None
+    assert saved.status == RunStatus.RUNNING
+    assert provider.calls == 0
+
+
+def test_agent_resume_checkpoints_tool_result_before_observing_cancellation() -> None:
+    from agent_engineering.checkpoint import AgentRunState
+
+    store = InMemoryCheckpointStore()
+    store.save(
+        AgentRunState(
+            run_id="resume-cancel-during-tool",
+            status=RunStatus.RUNNING,
+            messages=(
+                Message(role="system", content="Be helpful"),
+                Message(role="user", content="Continue"),
+                Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(
+                            id="resume-side-effect",
+                            name="cancel_after_side_effect",
+                            arguments={},
+                        ),
+                    ),
+                ),
+            ),
+            current_turn=1,
+        )
+    )
+    token = CancellationToken()
+    registry = ToolRegistry()
+    registry.register(
+        FunctionTool(
+            name="cancel_after_side_effect",
+            description="Perform a side effect then request cancellation",
+            parameters={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=lambda: (token.cancel("resume shutdown"), "side-effect-recorded")[1],
+        )
+    )
+
+    class NeverCalledProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def complete(
+            self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        ) -> Message:
+            self.calls += 1
+            raise AssertionError("provider must not be called after cancellation")
+
+    provider = NeverCalledProvider()
+    agent = Agent(provider=provider, tools=registry, checkpoint_store=store)
+
+    with pytest.raises(RunCancelledError, match="resume shutdown"):
+        agent.resume(
+            "resume-cancel-during-tool",
+            run_control=RunControl(cancellation=token),
+        )
+
+    saved = store.load("resume-cancel-during-tool")
+    assert saved is not None
+    assert saved.status == RunStatus.RUNNING
+    assert saved.messages[-1].role == "tool"
+    assert saved.messages[-1].content == '"side-effect-recorded"'
+    assert provider.calls == 0
