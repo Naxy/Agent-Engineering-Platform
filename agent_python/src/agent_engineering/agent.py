@@ -205,7 +205,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected, RunCancelledError):
                         raise
                     except Exception as exc:
                         content = json.dumps(
@@ -395,7 +395,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected, RunCancelledError):
                         raise
                     except Exception as exc:
                         content = json.dumps({"error": str(exc)}, ensure_ascii=False)
@@ -554,7 +554,7 @@ class Agent:
                             tool_name=call.name,
                             duration_ms=duration_ms,
                         )
-                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected):
+                    except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunGuardRejected, RunCancelledError):
                         raise
                     except Exception as exc:
                         content = json.dumps({"error": str(exc)}, ensure_ascii=False)
