@@ -24,7 +24,8 @@ from agent_engineering.task_planning import (
     TaskPlanStore,
     TaskStatus,
 )
-from agent_engineering.structured_logging import log_event\nfrom agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
+from agent_engineering.structured_logging import log_event
+from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
 
 
 @dataclass(frozen=True, slots=True)
