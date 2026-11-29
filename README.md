@@ -152,3 +152,8 @@ Task Execution V1.3 增加统一 SQLiteTaskExecutionStore：同一数据库事�
 ## Evaluation System（Phase 2）
 
 Evaluation System 提供确定性 Agent 回归评估：通过 EvaluationCase 定义输入和验收条件，通过可扩展 Evaluator 执行精确输出、必需/禁止短语和运行预算检查，再由 EvaluationSuite 汇总每个 case 的结果与通过率。V1.1 增加版本化 EvaluationDataset、SQLite 数据集版本存储、评估报告持久化，以及按数据集和版本回溯历史运行。评估器与 Agent/provider 解耦，可直接传入 Agent.run_with_result，也可使用 mock runner。V1.2 增加可选 LLMJudgeEvaluator，与确定性检查并列执行，严格校验 JSON 评分结果并将模型评分作为启发式信号；评估器失败按 case 隔离，不影响后续用例。详见 [Evaluation System V1](docs/phase-2/evaluation.md)、[V1.1 持久化](docs/phase-2/evaluation-persistence.md) 和 [V1.2 LLM-as-a-Judge](docs/phase-2/evaluation-llm-judge.md)。
+
+
+## Observability Correlation
+
+See [Observability Correlation Context V1](docs/phase-2/observability-correlation.md) for shared log context, explicit thread-pool propagation, trace ID namespaces, and low-cardinality metrics guidance.
