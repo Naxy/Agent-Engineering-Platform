@@ -547,15 +547,14 @@ def test_agent_preserves_tool_result_checkpoint_when_cancelled_during_tool() -> 
             raise AssertionError("provider must not be called after cancellation")
 
     provider = ToolThenAnswerProvider()
-    agent = Agent(provider=provider, tools=registry, checkpoint_store=store)
+    events = []
+    agent = Agent(provider=provider, tools=registry, checkpoint_store=store, event_handler=events.append)
 
     with pytest.raises(RunCancelledError, match="shutdown"):
         agent.run_with_result("Do the side effect", run_control=RunControl(cancellation=token))
 
-    states = [store.load(event.run_id) for event in []]
-    saved_states = list(store._states.values())
-    assert len(saved_states) == 1
-    state = saved_states[0]
+    state = store.load(events[0].run_id)
+    assert state is not None
     assert state.status == RunStatus.RUNNING
     assert state.messages[-1].role == "tool"
     assert state.messages[-1].content == '"side-effect-recorded"'
