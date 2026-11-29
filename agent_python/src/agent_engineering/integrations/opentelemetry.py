@@ -299,4 +299,4 @@ class OpenTelemetryMetricsRecorder(MetricsRecorder):
                 )
             self._instruments[key] = instrument
             return instrument
-\n
+
