@@ -6,12 +6,14 @@ import math
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Protocol
 
 
 class QueueTaskStatus(StrEnum):
@@ -269,7 +271,7 @@ class SQLiteRunQueue:
         connection = sqlite3.connect(self.database, timeout=10.0)
         connection.row_factory = sqlite3.Row
         return connection
- 
+
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         """Provide a transaction-scoped connection and always close it."""
