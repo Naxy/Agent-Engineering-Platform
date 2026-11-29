@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import sqlite3
 
-from agent_engineering.queue import QueueTaskStatus, SQLiteRunQueue
+import pytest
+
+from agent_engineering.queue import QueueTaskStatus, RunQueueConflict, SQLiteRunQueue
 from agent_engineering.task_execution import SQLiteTaskLeaseStore
-from agent_engineering.tracing import SQLiteTraceStore, TraceSpan
+from agent_engineering.tracing import SQLiteTraceStore, TraceConflict, TraceSpan
 from agent_engineering.worker import SQLiteWorkerLeaseStore
 
 
@@ -48,6 +50,8 @@ def test_trace_store_closes_connections_for_all_operations(tmp_path, monkeypatch
     )
 
     store.append(span)
+    with pytest.raises(TraceConflict):
+        store.append(span)
     assert store.get_trace("trace") == (span,)
     assert store.delete_before("2026-01-02T00:00:00+00:00") == 1
     assert store.delete_trace("trace") == 0
@@ -78,6 +82,8 @@ def test_run_queue_closes_connections_across_queue_lifecycle(tmp_path, monkeypat
 
     submitted = queue.submit("run", "hello", max_attempts=2, now=100)
     assert queue.submit("run", "hello", max_attempts=2, now=100) == submitted
+    with pytest.raises(RunQueueConflict):
+        queue.submit("run", "different", max_attempts=2, now=100)
     claimed = queue.claim("worker", 30, now=100)
     assert claimed is not None
     renewed = queue.renew(claimed, 30, now=101)
