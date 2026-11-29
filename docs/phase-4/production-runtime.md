@@ -1,0 +1,68 @@
+# Phase 4 · Agent Production Runtime
+
+## Goal
+
+Evolve the existing Agent and task-execution foundations into a runtime with explicit execution controls, bounded resource usage, predictable lifecycle management, and safe shutdown. Keep the project as a modular monolith with injected infrastructure contracts; do not prematurely split it into microservices.
+
+## Existing foundation
+
+Phase 1–3 already provide:
+- Synchronous Agent loop and provider/tool contracts.
+- Checkpoint and resume, plus a durable tool-execution ledger.
+- Persistent run queue, worker leases, heartbeat, fencing, retry and dead-letter behavior.
+- Task DAG planning and leased task execution.
+- Evaluation, structured logs, traces, metrics, optional OpenTelemetry SDK, and OTLP Collector integration.
+
+The existing queue and SQLite stores are local/single-host foundations, not a multi-host distributed runtime. Tool execution remains in-process and synchronous in the current Agent API.
+
+## Workstreams
+
+### 4.1 Runtime control primitives
+Introduce explicit cooperative cancellation and total-run deadline/budget abstractions. Use monotonic time for in-process checks. Define safe points before provider requests, tool execution, and durable state transitions. Keep durable conversation checkpoints separate from process-local control signals.
+
+Acceptance:
+- Cancellation and deadline behavior is deterministic and testable.
+- Cancellation is not reported as successful completion.
+- Existing synchronous API remains compatible.
+- Blocking synchronous work is not falsely described as forcibly cancellable.
+
+### 4.2 Native async Agent execution
+Add async provider and tool contracts and an async Agent execution path that awaits genuine asynchronous operations. Keep sync execution intact. Any sync adapter must document its cancellation limitations.
+
+Acceptance:
+- The event loop is not blocked by async provider/tool operations.
+- Async cancellation is propagated at safe points.
+- Sync and async paths share policy and lifecycle semantics without duplicating business rules unnecessarily.
+
+### 4.3 Bounded runtime admission and concurrency
+Add process-local active-run limits and admission policy. Reuse persistent queue/lease ownership for durable work; do not confuse a local semaphore with distributed coordination.
+
+Acceptance:
+- Capacity is always released after success, failure, or cancellation.
+- Saturation behavior is explicit (reject, wait, or queue).
+- Concurrent runs cannot corrupt shared Agent/provider state.
+
+### 4.4 Graceful shutdown and draining
+Stop admission, apply a documented drain/cancel policy, wait for a bounded grace period, and report unfinished runs accurately. Do not mark unfinished work complete.
+
+Acceptance:
+- Shutdown is idempotent.
+- In-flight tasks are either completed, cooperatively cancelled, or left recoverable.
+- Lease ownership and checkpoint consistency remain intact.
+
+### 4.5 Operational integration
+Add a runnable runtime example, lifecycle documentation, and operational guidance for limits, deadlines, shutdown, recovery, and telemetry. Keep service frameworks in host applications rather than the core.
+
+## Engineering sequence
+1. Review and accept ADR-0026.
+2. Implement 4.1 as a small vertical slice with unit tests and a focused example.
+3. Add native async execution in a separate PR.
+4. Add concurrency/admission and graceful shutdown in separate PRs.
+5. Complete end-to-end acceptance and update project status/versioning.
+
+## Important semantic constraints
+- Execution is at-least-once when external side effects cannot be atomically committed with local state.
+- Idempotency keys, downstream fencing, and/or reconciliation remain required for side-effecting tools.
+- Python threads cannot be safely force-killed. Hard isolation/time limits require a process/container boundary and are not part of the first slice.
+- SQLite implementations remain single-host/local infrastructure.
+- Observability is optional, metadata-only, low-cardinality, and best-effort.
