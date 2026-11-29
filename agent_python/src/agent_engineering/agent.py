@@ -724,11 +724,24 @@ class Agent:
             compacted_messages=event.compacted_messages,
         )
         labels = {"event_type": event.event_type.value}
-        record_metric(self.metrics_recorder, "agent.events", 1, labels=labels)
+        record_metric(
+            self.metrics_recorder, "agent.events", 1, labels=labels
+        )
         if event.duration_ms is not None:
-            record_metric(self.metrics_recorder, "agent.event.duration_ms", event.duration_ms, kind=MetricKind.OBSERVATION, labels=labels)
+            record_metric(
+                self.metrics_recorder,
+                "agent.event.duration_ms",
+                event.duration_ms,
+                kind=MetricKind.OBSERVATION,
+                labels=labels,
+            )
         if event.estimated_tokens is not None:
-            record_metric(self.metrics_recorder, "agent.context.estimated_tokens", event.estimated_tokens, kind=MetricKind.OBSERVATION)
+            record_metric(
+                self.metrics_recorder,
+                "agent.context.estimated_tokens",
+                event.estimated_tokens,
+                kind=MetricKind.OBSERVATION,
+            )
         if self.trace_recorder is not None:
             try:
                 self.trace_recorder(event)
