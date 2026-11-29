@@ -15,7 +15,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from agent_engineering.agent import RunGuardRejected
-from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
+from agent_engineering.structured_logging import log_event\nfrom agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,6 +289,16 @@ class AgentWorker:
             thread.join(timeout=max(1.0, self.heartbeat_interval * 2))
             with lease_lock:
                 self.lease_store.release(current_lease[0])
+            log_event(
+                logging.getLogger(__name__),
+                logging.INFO,
+                "worker.resume.finished",
+                trace_id=run_id,
+                run_id=run_id,
+                worker_id=self.owner_id,
+                fencing_token=lease.fencing_token,
+                status=status.value,
+            )
             if self.trace_store is not None:
                 try:
                     self.trace_store.append(
