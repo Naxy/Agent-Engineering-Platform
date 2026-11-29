@@ -11,7 +11,9 @@ T = TypeVar("T")
 
 _ALLOWED_FIELDS = frozenset(
     {"correlation_id", "trace_id", "span_id", "parent_span_id", "run_id",
-     "plan_id", "task_id", "worker_id", "fencing_token"}
+     "plan_id", "task_id", "worker_id", "fencing_token", "tool_name", "turn",
+     "duration_ms", "status", "task_status", "error_type", "estimated_tokens",
+     "budget_tokens", "retained_messages", "dropped_messages", "compacted_messages"}
 )
 _CONTEXT: ContextVar[dict[str, object] | None] = ContextVar(
     "agent_correlation_context", default=None
