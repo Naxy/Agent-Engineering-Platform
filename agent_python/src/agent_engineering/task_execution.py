@@ -7,6 +7,7 @@ side effects.
 """
 from __future__ import annotations
 
+import logging
 import math
 import sqlite3
 import threading
