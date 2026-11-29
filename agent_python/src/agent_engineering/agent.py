@@ -24,6 +24,7 @@ from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.runtime_control import RunCancelledError, RunControl
 from agent_engineering.structured_logging import log_event
 from agent_engineering.tools import ToolRegistry
 from agent_engineering.tracing import AgentTraceRecorder, TraceStore
@@ -68,11 +69,13 @@ class Agent:
         # Validate the policy at construction time, not after a model requests a tool.
         self.tools.schemas(self.allowed_tools)
 
-    def run(self, user_input: str) -> str:
+    def run(self, user_input: str, *, run_control: RunControl | None = None) -> str:
         """Run the Agent and return only its final text, preserving the original API."""
-        return self.run_with_result(user_input).output
+        return self.run_with_result(user_input, run_control=run_control).output
 
-    def run_with_result(self, user_input: str) -> AgentRunResult:
+    def run_with_result(
+        self, user_input: str, *, run_control: RunControl | None = None
+    ) -> AgentRunResult:
         """Run the Agent and return its output, run ID, and execution counters."""
         if not user_input.strip():
             raise ValueError("user_input must not be empty")
@@ -97,6 +100,8 @@ class Agent:
 
         try:
             for turn in range(1, self.max_turns + 1):
+                if run_control is not None:
+                    run_control.check()
                 started_at = time.perf_counter()
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
                 provider_messages, context_summary = self._provider_messages(
@@ -115,6 +120,8 @@ class Agent:
                         tool_call_count=tool_call_count,
                         context_summary=context_summary,
                     )
+                if run_control is not None:
+                    run_control.check()
                 response = self.provider.complete(
                     provider_messages,
                     self.tools.schemas(self.allowed_tools),
@@ -138,6 +145,8 @@ class Agent:
 
                 if not response.tool_calls:
                     output = response.content or ""
+                    if run_control is not None:
+                        run_control.check()
                     checkpoint = self._save_checkpoint(
                         checkpoint,
                         run_id=run_id,
@@ -160,6 +169,8 @@ class Agent:
                     )
 
                 for call in response.tool_calls:
+                    if run_control is not None:
+                        run_control.check()
                     tool_call_count += 1
                     self._emit(
                         run_id,
@@ -234,7 +245,8 @@ class Agent:
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
-        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed):
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunCancelledError):
+            # Keep the last durable checkpoint RUNNING so the run remains recoverable.
             raise
         except Exception as exc:
             self._save_checkpoint(
