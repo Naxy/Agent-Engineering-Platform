@@ -8,7 +8,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from agent_engineering.correlation import correlation_context, current_correlation_context
+from agent_engineering.correlation import (
+    correlation_context,
+    current_correlation_context,
+)
 _ALLOWED_FIELDS = frozenset(
     {
         "correlation_id",
