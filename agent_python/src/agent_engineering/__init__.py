@@ -46,6 +46,13 @@ from agent_engineering.execution import (
     ToolExecutionStatus,
     ToolOutcomeUnknown,
 )
+from agent_engineering.metrics import (
+    InMemoryMetricsRecorder,
+    MetricKind,
+    MetricPoint,
+    MetricsRecorder,
+    record_metric,
+)
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.queue import (
     InMemoryRunQueue,
@@ -117,6 +124,11 @@ __all__ = [
     "AgentRunResult",
     "log_context",
     "log_event",
+    "InMemoryMetricsRecorder",
+    "MetricKind",
+    "MetricPoint",
+    "MetricsRecorder",
+    "record_metric",
     "AgentRunState",
     "CaseEvaluation",
     "EvaluationCase",
