@@ -54,10 +54,11 @@ inspected with:
 docker compose -f compose.otel.yaml logs --follow otel-collector
 ```
 
-Expected evidence includes `agent.run`, `agent.model_request`,
-`agent.tool_execution`, `task.execute`, and metrics such as
-`agent_engineering_agent_runs` / `agent_engineering_task_executions`
-(the exact Prometheus names are normalized by the exporter).
+Expected trace evidence includes `agent.run`, `agent.model_request`,
+`agent.tool_execution`, and `task.execute`. Metrics should include the
+Agent event counter (`agent.events`) and Task execution counter
+(`task.executions`); the Prometheus exporter normalizes metric names and
+may append type-specific suffixes.
 
 ## 3. Inspect metrics and health
 
