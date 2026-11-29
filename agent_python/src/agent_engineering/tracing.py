@@ -9,10 +9,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
-from uuid import uuid4
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Protocol
+from uuid import uuid4
 
 Scalar = str | int | float | bool | None
 _SENSITIVE_KEY_PARTS = (
@@ -237,7 +237,7 @@ class SQLiteTraceStore:
         connection = sqlite3.connect(self.database, timeout=10)
         connection.row_factory = sqlite3.Row
         return connection
- 
+
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         """Provide a transaction-scoped connection and always close it."""
