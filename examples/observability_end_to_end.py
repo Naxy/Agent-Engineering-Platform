@@ -1,7 +1,7 @@
 """Run a local, deterministic Agent + Task observability walkthrough.
 
 From the repository root after installing the package:
-    python -m pip install -e ./agent_python
+    python -m pip install -e ".[dev]"
     python examples/observability_end_to_end.py
 
 No API key, network access, or external side effects are required.
