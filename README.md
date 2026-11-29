@@ -157,3 +157,8 @@ Evaluation System 提供确定性 Agent 回归评估：通过 EvaluationCase 定
 ## Observability Correlation
 
 See [Observability Correlation Context V1](docs/phase-2/observability-correlation.md) for shared log context, explicit thread-pool propagation, trace ID namespaces, and low-cardinality metrics guidance.
+
+
+## Observability Demo
+
+Run the offline [end-to-end observability demo](examples/observability_end_to_end.py) to see correlated structured logs, Agent/Task traces, and low-cardinality metrics. See [the walkthrough](docs/phase-2/observability-demo.md) for setup and limitations.
