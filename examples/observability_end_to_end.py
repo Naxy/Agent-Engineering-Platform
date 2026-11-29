@@ -13,7 +13,8 @@ import json
 import logging
 import tempfile
 from pathlib import Path
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from agent_engineering import (
     Agent,
@@ -23,7 +24,6 @@ from agent_engineering import (
     Task,
     TaskExecutionEngine,
     TaskPlan,
-    TaskStatus,
     ToolCall,
     correlation_context,
 )
