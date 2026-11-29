@@ -7,7 +7,8 @@ import math
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -111,7 +112,7 @@ class SQLiteWorkerLeaseStore:
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
         self._lock = threading.RLock()
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS worker_leases (
@@ -128,12 +129,22 @@ class SQLiteWorkerLeaseStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Provide a transaction-scoped connection and always close it."""
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
     def acquire(
         self, run_id: str, owner_id: str, lease_seconds: float, *, now: float | None = None
     ) -> WorkerLease | None:
         _validate_request(run_id, owner_id, lease_seconds)
         timestamp = _resolve_timestamp(now)
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 "SELECT * FROM worker_leases WHERE run_id = ?", (run_id,)
@@ -161,7 +172,7 @@ class SQLiteWorkerLeaseStore:
         _validate_request(lease.run_id, lease.owner_id, lease_seconds)
         timestamp = _resolve_timestamp(now)
         expires_at = timestamp + lease_seconds
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute(
                 """
@@ -183,7 +194,7 @@ class SQLiteWorkerLeaseStore:
             )
 
     def release(self, lease: WorkerLease) -> bool:
-        with self._lock, self._connect() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute(
                 """
@@ -195,7 +206,7 @@ class SQLiteWorkerLeaseStore:
             return cursor.rowcount == 1
 
     def load(self, run_id: str) -> WorkerLease | None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT * FROM worker_leases WHERE run_id = ?", (run_id,)
             ).fetchone()

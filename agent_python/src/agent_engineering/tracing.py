@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -236,8 +238,18 @@ class SQLiteTraceStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Provide a transaction-scoped connection and always close it."""
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
     def _initialize(self) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS trace_spans (
@@ -260,7 +272,7 @@ class SQLiteTraceStore:
 
     def append(self, span: TraceSpan) -> None:
         try:
-            with self._connect() as connection:
+            with self._connection() as connection:
                 connection.execute(
                     """
                     INSERT INTO trace_spans (
@@ -279,7 +291,7 @@ class SQLiteTraceStore:
             raise TraceConflict(f"span already exists: {span.span_id}") from exc
 
     def get_trace(self, trace_id: str) -> tuple[TraceSpan, ...]:
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(
                 "SELECT * FROM trace_spans WHERE trace_id = ? "
                 "ORDER BY started_at, span_id",
@@ -305,7 +317,7 @@ class SQLiteTraceStore:
     def delete_trace(self, trace_id: str) -> int:
         if not isinstance(trace_id, str) or not trace_id:
             raise ValueError("trace_id must be a non-empty string")
-        with self._connect() as connection:
+        with self._connection() as connection:
             cursor = connection.execute(
                 "DELETE FROM trace_spans WHERE trace_id = ?", (trace_id,)
             )
@@ -315,7 +327,7 @@ class SQLiteTraceStore:
         boundary = _timestamp(cutoff, "cutoff").astimezone(UTC).isoformat()
         # julianday compares instants correctly even when stored ISO timestamps
         # use different UTC offsets; lexical text comparison would not.
-        with self._connect() as connection:
+        with self._connection() as connection:
             cursor = connection.execute(
                 "DELETE FROM trace_spans WHERE julianday(started_at) < julianday(?)",
                 (boundary,),
