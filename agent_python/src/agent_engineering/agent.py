@@ -23,6 +23,7 @@ from agent_engineering.execution import (
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.structured_logging import log_event
 from agent_engineering.tools import ToolRegistry
 from agent_engineering.tracing import AgentTraceRecorder, TraceStore
 
