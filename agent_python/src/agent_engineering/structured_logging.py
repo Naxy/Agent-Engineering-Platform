@@ -11,6 +11,9 @@ from typing import Any
 from agent_engineering.correlation import correlation_context, current_correlation_context
 _ALLOWED_FIELDS = frozenset(
     {
+        "correlation_id",
+        "span_id",
+        "parent_span_id",
         "run_id",
         "trace_id",
         "plan_id",
