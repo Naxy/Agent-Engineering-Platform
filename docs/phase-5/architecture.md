@@ -1,6 +1,6 @@
 # Phase 5 · Durable Async Execution
 
-**Status:** Architecture proposal; implementation has not started.
+**Status:** Architecture approved; 5.1 implementation PR in review.
 
 ## Goal
 
