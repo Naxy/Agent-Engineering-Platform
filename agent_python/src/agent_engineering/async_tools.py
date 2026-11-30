@@ -95,8 +95,6 @@ class AsyncToolRegistry:
                 result = await tool.context_handler(context, arguments)
             else:
                 result = await tool.handler(**arguments)
-            if not inspect.isawaitable(result):
-                raise ToolError(f"async tool {name} returned a non-awaitable result")
             return result
         except Exception as exc:
             if isinstance(exc, ToolError):
