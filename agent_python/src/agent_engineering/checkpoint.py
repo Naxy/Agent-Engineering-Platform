@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -293,8 +294,6 @@ class SQLiteFencedCheckpointStore:
         timestamp = datetime.now(UTC).timestamp() if now is None else now
         if not isinstance(timestamp, (int, float)):
             raise ValueError("now must be a finite timestamp")
-        import math
-
         if not math.isfinite(timestamp):
             raise ValueError("now must be a finite timestamp")
         if lease.run_id != state.run_id:
