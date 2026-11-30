@@ -1,6 +1,6 @@
 # Async Runtime Graceful Shutdown and Drain
 
-This document defines the Phase 4.4 lifecycle contract. The first implementation
+This document describes the implemented Phase 4.4 lifecycle contract. The first implementation
 is deliberately drain-only: it stops new work and waits for active runs; it does
 not automatically cancel active Agent tasks.
 
@@ -9,7 +9,9 @@ not automatically cancel active Agent tasks.
 `AsyncAdmissionController.close()` already prevents new acquisitions and wakes
 admission waiters. Existing permits remain valid and are released by
 `AsyncAgent` in its `finally` path. Graceful shutdown composes this behavior
-with a condition-based wait for active permits to reach zero.
+with a condition-based wait for active permits to reach zero. The controller
+exposes this as `wait_for_idle()`; the lifecycle runs one shared drain task so
+completion is independent of any individual caller's timeout or cancellation.
 
 The lifecycle is process/event-loop local. It is not a distributed shutdown
 coordinator and does not replace the durable RunQueue, worker leases, or fencing.
@@ -31,19 +33,20 @@ calling shutdown again or awaiting wait_closed can continue observing the drain.
 
 ## API contract
 
-The implementation will provide:
+The public API provides:
 
 - `AsyncRuntimeLifecycle(admission_controller)`
 - `state` for the current lifecycle state.
 - `shutdown(timeout=None)` to close admission and await active permits.
-- `wait_closed(timeout=None)` to await STOPPED after shutdown has begun.
+- `wait_closed(timeout=None)` to await STOPPED; it may be called before shutdown begins.
 - `RuntimeDrainTimeout` when a finite grace period expires before the active
   permit count reaches zero.
 
 Timeouts must be finite, non-negative numbers (excluding booleans). A timeout
 bounds only the caller's wait; it does not cancel active runs or the shared drain.
-Concurrent shutdown calls are idempotent. Cancelling one caller waiting for
-shutdown must not cancel other callers or corrupt lifecycle state.
+Concurrent shutdown calls are idempotent and await one shared background drain task.
+A caller timeout or cancellation does not cancel that task. `wait_closed()` called
+while RUNNING waits for shutdown to begin, then for STOPPED.
 
 ## Host shutdown sequence
 

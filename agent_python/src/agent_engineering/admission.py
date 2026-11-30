@@ -117,6 +117,12 @@ class AsyncAdmissionController:
             self._closed = True
             self._condition.notify_all()
 
+    async def wait_for_idle(self) -> None:
+        """Wait until all acquired permits have been released."""
+        async with self._condition:
+            while self._active:
+                await self._condition.wait()
+
     async def _release(self) -> None:
         async with self._condition:
             if self._active < 1:

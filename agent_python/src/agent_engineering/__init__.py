@@ -89,6 +89,11 @@ from agent_engineering.runtime_control import (
     RunDeadline,
     RunDeadlineExceeded,
 )
+from agent_engineering.runtime_lifecycle import (
+    AsyncRuntimeLifecycle,
+    RuntimeDrainTimeout,
+    RuntimeState,
+)
 from agent_engineering.structured_logging import log_context, log_event
 from agent_engineering.summarization import (
     ContextSummarizationError,
@@ -150,6 +155,7 @@ __all__ = [
     "AdmissionRejected",
     "AdmissionTimeout",
     "AsyncAdmissionController",
+    "AsyncRuntimeLifecycle",
     "AsyncAgent",
     "AsyncFunctionTool",
     "AsyncLLMProvider",
@@ -163,6 +169,8 @@ __all__ = [
     "RunControl",
     "RunDeadline",
     "RunDeadlineExceeded",
+    "RuntimeDrainTimeout",
+    "RuntimeState",
     "correlation_context",
     "current_correlation_context",
     "run_with_correlation_context",
