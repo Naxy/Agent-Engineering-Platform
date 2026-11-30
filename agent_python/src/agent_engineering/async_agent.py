@@ -28,7 +28,11 @@ from agent_engineering.execution import (
 from agent_engineering.models import Message
 from agent_engineering.provider import AsyncLLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
-from agent_engineering.runtime_control import RunCancelledError, RunControl
+from agent_engineering.runtime_control import (
+    RunCancelledError,
+    RunControl,
+    RunDeadlineExceeded,
+)
 
 logger = logging.getLogger(__name__)
 AsyncEventHandler = Callable[[AgentEvent], None]
@@ -222,7 +226,12 @@ class AsyncAgent:
                 self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=current_turn)
                 return AgentRunResult(run_id, output, current_turn, tool_call_count)
 
-        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunCancelledError):
+        except (
+            ToolOutcomeUnknown,
+            ToolExecutionPreviouslyFailed,
+            RunCancelledError,
+            RunDeadlineExceeded,
+        ):
             raise
         except Exception as exc:
             self._save_checkpoint(
@@ -327,7 +336,12 @@ class AsyncAgent:
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
-        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunCancelledError):
+        except (
+            ToolOutcomeUnknown,
+            ToolExecutionPreviouslyFailed,
+            RunCancelledError,
+            RunDeadlineExceeded,
+        ):
             raise
         except Exception as exc:
             self._save_checkpoint(
