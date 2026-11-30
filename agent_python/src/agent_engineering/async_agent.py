@@ -15,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from agent_engineering.admission import AdmissionPermit, AsyncAdmissionController
+from agent_engineering.agent import RunGuardRejected
 from agent_engineering.async_tools import AsyncToolRegistry
 from agent_engineering.checkpoint import (
     AgentRunState,
@@ -312,6 +313,7 @@ class AsyncAgent:
             RunCancelledError,
             RunDeadlineExceeded,
             CheckpointLeaseRejected,
+            RunGuardRejected,
         ):
             raise
         except Exception as exc:
