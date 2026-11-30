@@ -30,7 +30,11 @@ class AsyncAdmissionController:
     """
 
     def __init__(self, max_concurrent: int, *, max_waiters: int | None = None) -> None:
-        if isinstance(max_concurrent, bool) or not isinstance(max_concurrent, int) or max_concurrent < 1:
+        if (
+            isinstance(max_concurrent, bool)
+            or not isinstance(max_concurrent, int)
+            or max_concurrent < 1
+        ):
             raise ValueError("max_concurrent must be an integer greater than zero")
         if max_waiters is not None and (
             isinstance(max_waiters, bool)
