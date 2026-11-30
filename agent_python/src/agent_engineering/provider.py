@@ -21,6 +21,15 @@ class LLMProvider(Protocol):
         """Return the next assistant message."""
 
 
+class AsyncLLMProvider(Protocol):
+    """Native asynchronous provider contract used by AsyncAgent."""
+
+    async def complete(
+        self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+    ) -> Message:
+        """Return the next assistant message without blocking the event loop."""
+
+
 class ProviderError(RuntimeError):
     """Raised when a provider request or response is invalid."""
 
