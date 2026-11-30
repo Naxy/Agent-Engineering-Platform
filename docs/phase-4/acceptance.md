@@ -14,7 +14,7 @@ graceful draining, and host-level operational guidance.
 | Workstream | Delivered capability | Automated evidence |
 |---|---|---|
 | 4.1 Runtime control | `CancellationToken`, monotonic `RunDeadline`, `RunControl`; safe-point integration with Agent run/resume | `tests/test_runtime_control.py`, cancellation and resume cases in `tests/test_agent.py` |
-| 4.2 Native async Agent | Independent `AsyncAgent`, native async provider/tool contracts, checkpoint and execution-ledger integration, optional async OpenAI Responses adapter | `tests/test_async_agent.py`, `test_async_provider.py`, `test_async_tools.py`, `test_async_openai.py` |
+| 4.2 Native async Agent | Independent `AsyncAgent`, native async provider/tool contracts, checkpoint and execution-ledger integration, optional async OpenAI Responses and Chat Completions adapters | `tests/test_async_agent.py`, `test_async_provider.py`, `test_async_tools.py`, `test_async_openai.py` |
 | 4.3 Admission | Process-local `AsyncAdmissionController`, active and waiter limits, wait/reject/timeout/close, AsyncAgent run/resume integration | `tests/test_admission.py` and admission cases in `tests/test_async_agent.py` |
 | 4.4 Graceful shutdown | `AsyncRuntimeLifecycle`, RUNNING → DRAINING → STOPPED, shared drain task, caller-isolated timeout/cancellation, `wait_closed()` | `tests/test_runtime_lifecycle.py` |
 | 4.5 Operations | Runnable integration example, startup/shutdown/recovery guide, metadata-only operational event logging | `examples/async_runtime_end_to_end.py` and AsyncAgent/lifecycle integration test |
@@ -83,7 +83,7 @@ python examples/async_runtime_end_to_end.py
 
 Expected behavior:
 
-- The async Agent starts and requests the `multiply` tool.
+- The async Agent uses the configured Chat Completions provider by default and requests the `multiply` tool.
 - The example requests graceful shutdown after the run starts.
 - The active run is allowed to finish; the provider client remains open while
   draining.
