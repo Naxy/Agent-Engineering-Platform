@@ -1,4 +1,7 @@
-"""Native asynchronous function tools and registry."""
+"""Native asynchronous function tools and registry.
+
+Handlers are validated as coroutine functions at registration and awaited exactly once.
+"""
 
 from __future__ import annotations
 
