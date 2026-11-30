@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 
 from dotenv import load_dotenv
 
@@ -70,7 +71,15 @@ async def main() -> None:
         if event.event_type is ae.AgentEventType.RUN_STARTED:
             run_started.set()
 
-    async with ae.AsyncOpenAIResponsesClient() as provider:
+    api_style = os.getenv("ASYNC_LLM_API", "chat_completions").strip().lower()
+    if api_style == "responses":
+        provider_client = ae.AsyncOpenAIResponsesClient()
+    elif api_style == "chat_completions":
+        provider_client = ae.AsyncOpenAICompatibleChatClient()
+    else:
+        raise ValueError("ASYNC_LLM_API must be 'chat_completions' or 'responses'")
+
+    async with provider_client as provider:
         agent = ae.AsyncAgent(
             provider=provider,
             tools=build_tools(),
