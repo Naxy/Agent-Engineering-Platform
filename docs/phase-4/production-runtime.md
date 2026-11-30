@@ -18,6 +18,7 @@ The existing queue and SQLite stores are local/single-host foundations, not a mu
 ## Workstreams
 
 ### 4.1 Runtime control primitives
+
 Introduce explicit cooperative cancellation and total-run deadline/budget abstractions. Use monotonic time for in-process checks. Define safe points before provider requests, tool execution, and durable state transitions. Keep durable conversation checkpoints separate from process-local control signals.
 
 Acceptance:
@@ -27,14 +28,23 @@ Acceptance:
 - Blocking synchronous work is not falsely described as forcibly cancellable.
 
 ### 4.2 Native async Agent execution
-Add async provider and tool contracts and an async Agent execution path that awaits genuine asynchronous operations. Keep sync execution intact. Any sync adapter must document its cancellation limitations.
+
+Add a distinct `AsyncAgent` API, native async provider protocol, and async tool registry. Provider and tool operations must be genuinely awaitable; do not wrap the synchronous Agent loop or use `asyncio.to_thread()` as an implicit fallback. Keep all existing synchronous APIs intact.
+
+The initial async slice may reuse synchronous checkpoint and execution-ledger protocols. Their local/SQLite implementations can briefly block the event loop; this limitation must be explicit. Async provider/tool I/O must not block the event loop. A future async persistence contract is a separate evolution.
+
+Cooperative `RunControl` cancellation and `asyncio.Task.cancel()` are distinct. Cancellation of an in-flight async tool can leave an unknown external outcome; the execution ledger must prevent blind re-execution. Successful tool results must be durably recorded before observing a pending cooperative cancellation at the next safe point.
 
 Acceptance:
-- The event loop is not blocked by async provider/tool operations.
-- Async cancellation is propagated at safe points.
-- Sync and async paths share policy and lifecycle semantics without duplicating business rules unnecessarily.
+- Async provider/tool operations are natively awaited and the event loop remains responsive during those operations.
+- No hidden synchronous Agent/provider/tool fallback exists.
+- Sync API remains backward compatible.
+- Cooperative cancellation and asyncio task cancellation have distinct tests and documented semantics.
+- Unknown tool outcomes are not automatically retried.
+- Synchronous store blocking limitations and at-least-once side-effect semantics are explicit.
 
 ### 4.3 Bounded runtime admission and concurrency
+
 Add process-local active-run limits and admission policy. Reuse persistent queue/lease ownership for durable work; do not confuse a local semaphore with distributed coordination.
 
 Acceptance:
@@ -43,6 +53,7 @@ Acceptance:
 - Concurrent runs cannot corrupt shared Agent/provider state.
 
 ### 4.4 Graceful shutdown and draining
+
 Stop admission, apply a documented drain/cancel policy, wait for a bounded grace period, and report unfinished runs accurately. Do not mark unfinished work complete.
 
 Acceptance:
@@ -51,16 +62,21 @@ Acceptance:
 - Lease ownership and checkpoint consistency remain intact.
 
 ### 4.5 Operational integration
+
 Add a runnable runtime example, lifecycle documentation, and operational guidance for limits, deadlines, shutdown, recovery, and telemetry. Keep service frameworks in host applications rather than the core.
 
 ## Engineering sequence
-1. Review and accept ADR-0026.
-2. Implement 4.1 as a small vertical slice with unit tests and a focused example.
-3. Add native async execution in a separate PR.
-4. Add concurrency/admission and graceful shutdown in separate PRs.
-5. Complete end-to-end acceptance and update project status/versioning.
+
+1. Complete 4.1 runtime-control primitives and synchronous Agent integration.
+2. Define and review ADR-0027 for native async execution.
+3. Add async provider/tool contracts and deterministic tests.
+4. Add the independent AsyncAgent loop with checkpoint, ledger, cancellation, and deadline coverage.
+5. Add an optional native async provider integration and runnable example.
+6. Add concurrency/admission and graceful shutdown in separate PRs.
+7. Complete end-to-end acceptance and update project status/versioning.
 
 ## Important semantic constraints
+
 - Execution is at-least-once when external side effects cannot be atomically committed with local state.
 - Idempotency keys, downstream fencing, and/or reconciliation remain required for side-effecting tools.
 - Python threads cannot be safely force-killed. Hard isolation/time limits require a process/container boundary and are not part of the first slice.
