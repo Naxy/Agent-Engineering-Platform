@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
-
-import pytest
 
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
@@ -104,7 +103,7 @@ def test_async_dispatcher_retries_when_run_lease_is_busy(tmp_path: Path) -> None
 
 
 def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> None:
-    from agent_engineering.execution import InMemoryExecutionLedger, ToolExecutionRecord, ToolExecutionStatus
+    from agent_engineering.execution import ToolExecutionRecord, ToolExecutionStatus
 
     async def scenario() -> None:
         database = tmp_path / "unknown.db"
