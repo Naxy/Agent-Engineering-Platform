@@ -32,7 +32,7 @@ Phase 1 Agent Foundation、Phase 2 Agent Engineering 和 Phase 3 OpenTelemetry I
 
 - Python 3.11+ 工程骨架、pytest / Ruff 配置。
 - Provider-independent Message / ToolCall 与 LLMProvider Protocol。
-- OpenAI Responses API 与 OpenAI-compatible Chat Completions Provider。
+- OpenAI Responses API 与 OpenAI-compatible Chat Completions Provider（同步与原生异步），支持 DashScope / Qwen 等兼容网关。
 - FunctionTool / ToolRegistry、Single Agent Tool Calling Loop 和工具 allowlist。
 - Agent Runtime 生命周期事件、Checkpoint / Resume、Tool Execution Ledger。
 - SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。

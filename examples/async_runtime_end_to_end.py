@@ -3,8 +3,10 @@
 Install from the repository root:
     pip install -e ".[async-openai]"
 
-Configure OPENAI_API_KEY and OPENAI_MODEL (and optionally OPENAI_BASE_URL)
-in the repository-root .env file, then run:
+Configure DASHSCOPE_API_KEY and DASHSCOPE_MODEL (and optionally
+DASHSCOPE_BASE_URL) in the repository-root .env file, then run. The default
+provider uses Chat Completions; set ASYNC_LLM_API=responses to select the
+Responses API adapter:
     python examples/async_runtime_end_to_end.py
 """
 
@@ -12,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 
 from dotenv import load_dotenv
 
@@ -70,7 +73,15 @@ async def main() -> None:
         if event.event_type is ae.AgentEventType.RUN_STARTED:
             run_started.set()
 
-    async with ae.AsyncOpenAIResponsesClient() as provider:
+    api_style = os.getenv("ASYNC_LLM_API", "chat_completions").strip().lower()
+    if api_style == "responses":
+        provider_client = ae.AsyncOpenAIResponsesClient()
+    elif api_style == "chat_completions":
+        provider_client = ae.AsyncOpenAICompatibleChatClient()
+    else:
+        raise ValueError("ASYNC_LLM_API must be 'chat_completions' or 'responses'")
+
+    async with provider_client as provider:
         agent = ae.AsyncAgent(
             provider=provider,
             tools=build_tools(),

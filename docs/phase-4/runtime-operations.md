@@ -9,7 +9,7 @@ The repository includes
 [`examples/async_runtime_end_to_end.py`](../../examples/async_runtime_end_to_end.py).
 It wires together:
 
-- `AsyncOpenAIResponsesClient` for native async model I/O.
+- `AsyncOpenAICompatibleChatClient` for native async Chat Completions model I/O (default), or `AsyncOpenAIResponsesClient` when the selected gateway supports Responses API.
 - `AsyncToolRegistry` and an async function tool.
 - `AsyncAdmissionController` for process-local concurrency limits.
 - `AsyncAgent` for the execution loop.
@@ -22,9 +22,12 @@ From the repository root:
 pip install -e ".[async-openai]"
 ```
 
-Set `OPENAI_API_KEY` and `OPENAI_MODEL` in the environment or an untracked
-repository-root `.env` file. `OPENAI_BASE_URL` is optional for compatible
-gateways. Then run:
+Set `DASHSCOPE_API_KEY` and `DASHSCOPE_MODEL` in the environment or an untracked
+repository-root `.env` file. For DashScope Beijing, set
+`DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1`.
+The default `ASYNC_LLM_API=chat_completions` uses `/chat/completions`. To select
+the existing Responses API adapter, set `ASYNC_LLM_API=responses` and configure
+`OPENAI_API_KEY`, `OPENAI_MODEL`, and optionally `OPENAI_BASE_URL`. Then run:
 
 ```bash
 python examples/async_runtime_end_to_end.py
