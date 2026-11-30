@@ -1,6 +1,7 @@
 """Core primitives for the Agent Engineering Platform."""
 
 from agent_engineering.agent import Agent, RunGuardRejected
+from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.checkpoint import (
     AgentRunState,
@@ -134,6 +135,7 @@ from agent_engineering.worker import (
 
 __all__ = [
     "Agent",
+    "AsyncAgent",
     "AsyncFunctionTool",
     "AsyncLLMProvider",
     "AsyncToolRegistry",
