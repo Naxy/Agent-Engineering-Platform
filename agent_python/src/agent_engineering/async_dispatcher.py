@@ -181,9 +181,6 @@ class AsyncRunDispatcher:
                 self.queue.complete, current_claim[0]
             )
             return AsyncDispatchResult(completed, result)
-        except RunGuardRejected as exc:
-            current = await asyncio.to_thread(self.queue.load, task.run_id)
-            return AsyncDispatchResult(current or task, error=str(exc))
         except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
             try:
                 retried = await asyncio.to_thread(
@@ -198,6 +195,9 @@ class AsyncRunDispatcher:
                 return AsyncDispatchResult(
                     current or task, error="queue claim expired before retry"
                 )
+        except RunGuardRejected as exc:
+            current = await asyncio.to_thread(self.queue.load, task.run_id)
+            return AsyncDispatchResult(current or task, error=str(exc))
         except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed) as exc:
             try:
                 dead = await asyncio.to_thread(
