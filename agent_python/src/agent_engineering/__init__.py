@@ -10,6 +10,7 @@ from agent_engineering.admission import (
 )
 from agent_engineering.agent import Agent, RunGuardRejected
 from agent_engineering.async_agent import AsyncAgent
+from agent_engineering.async_chat_completions import AsyncOpenAICompatibleChatClient
 from agent_engineering.async_openai import AsyncOpenAIResponsesClient
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.checkpoint import (
@@ -160,6 +161,7 @@ __all__ = [
     "AsyncFunctionTool",
     "AsyncLLMProvider",
     "AsyncOpenAIResponsesClient",
+    "AsyncOpenAICompatibleChatClient",
     "AsyncToolRegistry",
     "AgentEvent",
     "AgentEventType",
