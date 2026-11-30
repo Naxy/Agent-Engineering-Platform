@@ -37,6 +37,7 @@ from agent_engineering.correlation import (
     submit_with_correlation_context,
 )
 from agent_engineering.dispatcher import DispatchResult, RunDispatcher
+from agent_engineering.async_dispatcher import AsyncDispatchResult, AsyncRunDispatcher
 from agent_engineering.evaluation import (
     CaseEvaluation,
     EvaluationCase,
@@ -203,6 +204,8 @@ __all__ = [
     "ExactOutputEvaluator",
     "AgentWorker",
     "AsyncAgentWorker",
+    "AsyncDispatchResult",
+    "AsyncRunDispatcher",
     "DispatchResult",
     "InMemoryRunQueue",
     "CheckpointConflict",
