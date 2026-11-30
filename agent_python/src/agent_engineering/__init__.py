@@ -1,7 +1,7 @@
 """Core primitives for the Agent Engineering Platform."""
 
 from agent_engineering.agent import Agent, RunGuardRejected
-from agent_engineering.async_agent import AsyncAgent
+from agent_engineering.admission import (\n    AdmissionClosed,\n    AdmissionError,\n    AdmissionPermit,\n    AdmissionRejected,\n    AdmissionTimeout,\n    AsyncAdmissionController,\n)\nfrom agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_openai import AsyncOpenAIResponsesClient
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.checkpoint import (
@@ -136,6 +136,12 @@ from agent_engineering.worker import (
 
 __all__ = [
     "Agent",
+    "AdmissionClosed",
+    "AdmissionError",
+    "AdmissionPermit",
+    "AdmissionRejected",
+    "AdmissionTimeout",
+    "AsyncAdmissionController",
     "AsyncAgent",
     "AsyncFunctionTool",
     "AsyncLLMProvider",
