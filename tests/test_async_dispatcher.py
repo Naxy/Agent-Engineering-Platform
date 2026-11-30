@@ -161,3 +161,32 @@ def test_async_dispatcher_shutdown_stops_future_claims(tmp_path: Path) -> None:
         assert provider.calls == 0
 
     asyncio.run(scenario())
+
+
+def test_async_dispatcher_shutdown_drains_active_run(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        class BlockingProvider:
+            async def complete(self, messages, tools=()):
+                entered.set()
+                await release.wait()
+                return Message(role="assistant", content="drained")
+
+        dispatcher, _, _, _ = build_dispatcher(
+            tmp_path / "drain.db", BlockingProvider()
+        )
+        await dispatcher.submit("Drain me", run_id="async-drain")
+        dispatch_task = asyncio.create_task(dispatcher.run_once())
+        await entered.wait()
+        shutdown_task = asyncio.create_task(dispatcher.shutdown())
+        await asyncio.sleep(0)
+        assert not shutdown_task.done()
+        release.set()
+        outcome = await dispatch_task
+        await shutdown_task
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.COMPLETED
+
+    asyncio.run(scenario())
