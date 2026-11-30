@@ -3,8 +3,10 @@
 Install from the repository root:
     pip install -e ".[async-openai]"
 
-Configure OPENAI_API_KEY and OPENAI_MODEL (and optionally OPENAI_BASE_URL)
-in the repository-root .env file, then run:
+Configure DASHSCOPE_API_KEY and DASHSCOPE_MODEL (and optionally
+DASHSCOPE_BASE_URL) in the repository-root .env file, then run. The default
+provider uses Chat Completions; set ASYNC_LLM_API=responses to select the
+Responses API adapter:
     python examples/async_runtime_end_to_end.py
 """
 
