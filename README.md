@@ -24,9 +24,9 @@
 
 ## 当前阶段
 
-**Phase 4：Agent Production Runtime（架构方案评审中）**
+**Phase 5：Durable Async Execution（架构方案评审中）**
 
-Phase 1 Agent Foundation、Phase 2 Agent Engineering 和 Phase 3 OpenTelemetry Integration 已完成技术验收。Phase 4 将推进运行时控制、原生异步执行、并发准入与优雅关闭。
+Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 将把 AsyncAgent 接入现有持久化 RunQueue 与 Worker Lease，并重点解决 fencing token 与 Checkpoint 原子提交，构建可恢复的异步 Worker 执行链路。
 
 ## 已实现能力
 
@@ -106,6 +106,8 @@ agent-engineering-platform/
 
 ## 文档
 
+- [Phase 5 · Durable Async Execution](docs/phase-5/architecture.md)
+- [ADR-0030：Durable Async Agent Execution（Proposed）](docs/decisions/ADR-0030-durable-async-execution.md)
 - [Phase 4 · Agent Production Runtime](docs/phase-4/production-runtime.md)
 - [ADR-0026：Production Runtime Evolution（Proposed）](docs/decisions/ADR-0026-production-runtime-evolution.md)
 - [Phase 1 · Runtime Foundation](docs/phase-1/runtime-foundation.md)
