@@ -80,6 +80,12 @@ class AsyncRunDispatcher:
         )
         if task is None:
             return None
+        if self._stop.is_set():
+            await asyncio.to_thread(self.queue.retry, task, "dispatcher shutting down", 0)
+            return None
+        current_task = asyncio.current_task()
+        if current_task is not None:
+            self._active.add(current_task)
 
         stop_heartbeat = asyncio.Event()
         claim_lost = asyncio.Event()
@@ -226,6 +232,8 @@ class AsyncRunDispatcher:
         finally:
             stop_heartbeat.set()
             await asyncio.shield(heartbeat_task)
+            if current_task is not None:
+                self._active.discard(current_task)
 
     async def run_forever(self, *, poll_interval: float = 0.5) -> None:
         """Poll until shutdown; active work is drained, not cancelled."""
@@ -241,5 +249,8 @@ class AsyncRunDispatcher:
                     pass
 
     async def shutdown(self) -> None:
-        """Stop future claims and wait for the current run_once call to finish."""
+        """Stop future claims and wait for active dispatch work to drain."""
         self._stop.set()
+        active = [task for task in self._active if task is not asyncio.current_task()]
+        if active:
+            await asyncio.gather(*(asyncio.shield(task) for task in active))
