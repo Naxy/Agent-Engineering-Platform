@@ -15,7 +15,9 @@ from agent_engineering.models import Message
 from agent_engineering.worker import SQLiteWorkerLeaseStore
 
 
-def make_state(run_id: str = "fenced-run", *, version: int = 0, content: str = "initial") -> AgentRunState:
+def make_state(
+    run_id: str = "fenced-run", *, version: int = 0, content: str = "initial"
+) -> AgentRunState:
     return AgentRunState(
         run_id=run_id,
         status=RunStatus.RUNNING,
