@@ -19,6 +19,8 @@ from agent_engineering.runtime_control import (
     CancellationToken,
     RunCancelledError,
     RunControl,
+    RunDeadline,
+    RunDeadlineExceeded,
 )
 
 
@@ -290,3 +292,28 @@ def test_asyncio_cancel_during_provider_keeps_running_checkpoint() -> None:
         assert [message.role for message in state.messages] == ["system", "user"]
 
     asyncio.run(run())
+
+
+
+def test_deadline_expiry_preserves_running_checkpoint() -> None:
+    provider = SequenceProvider(Message(role="assistant", content="unreachable"))
+    checkpoints = InMemoryCheckpointStore()
+    events = []
+    agent = AsyncAgent(
+        provider=provider,
+        tools=AsyncToolRegistry(),
+        checkpoint_store=checkpoints,
+        event_handler=events.append,
+    )
+
+    async def run() -> None:
+        with pytest.raises(RunDeadlineExceeded):
+            await agent.run(
+                "hello",
+                run_control=RunControl(deadline=RunDeadline.after(0)),
+            )
+
+    asyncio.run(run())
+    state = checkpoints.load(events[0].run_id)
+    assert state is not None and state.status == RunStatus.RUNNING
+    assert provider.calls == 0
