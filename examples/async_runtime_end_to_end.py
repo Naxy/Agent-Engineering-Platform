@@ -17,6 +17,8 @@ from dotenv import load_dotenv
 
 from agent_engineering import (
     AdmissionClosed,
+    AgentEvent,
+    AgentEventType,
     AsyncAdmissionController,
     AsyncAgent,
     AsyncFunctionTool,
@@ -25,7 +27,6 @@ from agent_engineering import (
     AsyncToolRegistry,
     RuntimeDrainTimeout,
 )
-from agent_engineering.runtime import AgentEvent, AgentEventType
 
 
 logger = logging.getLogger("async_runtime_demo")
