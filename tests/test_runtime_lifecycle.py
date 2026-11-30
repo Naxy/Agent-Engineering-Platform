@@ -158,3 +158,45 @@ def test_invalid_lifecycle_timeout_is_rejected(timeout: float) -> None:
             await lifecycle.wait_closed(timeout=timeout)
 
     asyncio.run(scenario())
+
+
+def test_async_agent_permit_is_drained_by_runtime_lifecycle() -> None:
+    from agent_engineering.async_agent import AsyncAgent
+    from agent_engineering.async_tools import AsyncToolRegistry
+    from agent_engineering.models import Message
+
+    async def scenario() -> None:
+        provider_started = asyncio.Event()
+        release_provider = asyncio.Event()
+
+        class BlockingProvider:
+            async def complete(self, messages, tools=()):
+                provider_started.set()
+                await release_provider.wait()
+                return Message(role="assistant", content="finished")
+
+        admission = AsyncAdmissionController(max_concurrent=1)
+        lifecycle = AsyncRuntimeLifecycle(admission)
+        agent = AsyncAgent(
+            provider=BlockingProvider(),
+            tools=AsyncToolRegistry(),
+            admission_controller=admission,
+        )
+
+        run_task = asyncio.create_task(agent.run("hello"))
+        await provider_started.wait()
+        assert admission.active == 1
+
+        with pytest.raises(RuntimeDrainTimeout):
+            await lifecycle.shutdown(timeout=0)
+
+        assert lifecycle.state is RuntimeState.DRAINING
+        assert admission.closed
+        release_provider.set()
+
+        assert await run_task == "finished"
+        await lifecycle.wait_closed(timeout=1)
+        assert lifecycle.state is RuntimeState.STOPPED
+        assert admission.active == 0
+
+    asyncio.run(scenario())

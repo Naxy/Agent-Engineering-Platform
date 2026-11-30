@@ -168,3 +168,12 @@ See [Observability Correlation Context V1](docs/phase-2/observability-correlatio
 ## Observability Demo
 
 Run the offline [end-to-end observability demo](examples/observability_end_to_end.py) to see correlated structured logs, Agent/Task traces, and low-cardinality metrics. See [the walkthrough](docs/phase-2/observability-demo.md) for setup and limitations.
+
+
+## Native Async Runtime（Phase 4）
+
+Phase 4 provides native async Agent execution, process-local admission limits,
+and graceful runtime draining. The end-to-end integration example is
+[async_runtime_end_to_end.py](examples/async_runtime_end_to_end.py); operational
+startup, admission, shutdown, and recovery guidance is in
+[Async Runtime Operations](docs/phase-4/runtime-operations.md).
