@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import math
-from enum import Enum
+from enum import StrEnum
 
 from agent_engineering.admission import AsyncAdmissionController
 
 
-class RuntimeState(str, Enum):
+class RuntimeState(StrEnum):
     """Observable state of an async runtime lifecycle."""
 
     RUNNING = "RUNNING"
