@@ -1,6 +1,6 @@
 # ADR-0029: Process-Local Async Runtime Graceful Shutdown
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Scope: Phase 4.4 · Async runtime lifecycle and draining
 
@@ -80,9 +80,17 @@ The design avoids hidden task cancellation and preserves the platform's
 at-least-once side-effect semantics. It also keeps future task-cancellation
 policies explicit and independently reviewable.
 
-## Validation
+## Implementation and validation
 
-The implementation must test admission closure and waiter wakeup, drain after
+Implemented by `AsyncRuntimeLifecycle`, `RuntimeState`, and
+`RuntimeDrainTimeout` in `agent_engineering.runtime_lifecycle`. The admission
+controller exposes `wait_for_idle()` using its existing condition notification.
+One lifecycle-owned background drain task makes completion independent of any
+individual caller's timeout or cancellation; callers await it through
+`asyncio.shield()`. `wait_closed()` may be called before shutdown and waits for
+the lifecycle to enter DRAINING and then reach STOPPED.
+
+Tests cover admission closure and waiter wakeup, drain after
 active permits finish, immediate stop when idle, timeout without false STOPPED
 state, successful retry after timeout, concurrent/idempotent shutdown calls,
 wait_closed behavior, and cancellation of a waiting shutdown caller without
