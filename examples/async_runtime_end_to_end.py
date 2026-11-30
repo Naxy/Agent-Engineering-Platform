@@ -13,9 +13,8 @@ from __future__ import annotations
 import asyncio
 import logging
 
-import agent_engineering as ae
-
 from dotenv import load_dotenv
+import agent_engineering as ae
 
 
 logger = logging.getLogger("async_runtime_demo")
