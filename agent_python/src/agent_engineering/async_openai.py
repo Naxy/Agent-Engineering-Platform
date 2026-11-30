@@ -6,6 +6,7 @@ The httpx dependency is imported lazily so the core package remains dependency-f
 from __future__ import annotations
 
 import json
+import math
 import os
 from collections.abc import Sequence
 from typing import Any
@@ -45,7 +46,7 @@ class AsyncOpenAIResponsesClient:
             raise ValueError("OPENAI_API_KEY (or LLM_API_KEY) is required")
         if not self.model:
             raise ValueError("OPENAI_MODEL (or LLM_MODEL) is required")
-        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive")
 
     async def complete(
