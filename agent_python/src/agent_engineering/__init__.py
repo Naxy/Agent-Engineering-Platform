@@ -82,6 +82,11 @@ from agent_engineering.queue import (
     SQLiteRunQueue,
 )
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.runtime_lifecycle import (
+    AsyncRuntimeLifecycle,
+    RuntimeDrainTimeout,
+    RuntimeState,
+)
 from agent_engineering.runtime_control import (
     CancellationToken,
     RunCancelledError,
@@ -150,6 +155,7 @@ __all__ = [
     "AdmissionRejected",
     "AdmissionTimeout",
     "AsyncAdmissionController",
+    "AsyncRuntimeLifecycle",
     "AsyncAgent",
     "AsyncFunctionTool",
     "AsyncLLMProvider",
@@ -163,6 +169,8 @@ __all__ = [
     "RunControl",
     "RunDeadline",
     "RunDeadlineExceeded",
+    "RuntimeDrainTimeout",
+    "RuntimeState",
     "correlation_context",
     "current_correlation_context",
     "run_with_correlation_context",
