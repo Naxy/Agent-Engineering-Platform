@@ -7,7 +7,6 @@ briefly block the event loop.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import time
@@ -223,14 +222,6 @@ class AsyncAgent:
                 self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=current_turn)
                 return AgentRunResult(run_id, output, current_turn, tool_call_count)
 
-            return await self._continue_run(
-                run_id,
-                messages,
-                checkpoint=checkpoint,
-                current_turn=current_turn,
-                tool_call_count=tool_call_count,
-                run_control=run_control,
-            )
         except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunCancelledError):
             raise
         except Exception as exc:
@@ -244,6 +235,15 @@ class AsyncAgent:
             )
             self._emit(run_id, AgentEventType.RUN_FAILED, error_type=type(exc).__name__)
             raise
+
+        return await self._continue_run(
+            run_id,
+            messages,
+            checkpoint=checkpoint,
+            current_turn=current_turn,
+            tool_call_count=tool_call_count,
+            run_control=run_control,
+        )
 
     async def _continue_run(
         self,
@@ -274,6 +274,7 @@ class AsyncAgent:
                     duration_ms=(time.perf_counter() - started_at) * 1000,
                 )
                 messages.append(response)
+                current_turn = turn
                 checkpoint = self._save_checkpoint(
                     checkpoint,
                     run_id=run_id,
