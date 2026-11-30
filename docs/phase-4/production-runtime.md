@@ -58,12 +58,14 @@ An opt-in, process-local AsyncAdmissionController bounds active permits, optiona
 
 ### 4.4 Graceful shutdown and draining
 
-Stop admission, apply a documented drain/cancel policy, wait for a bounded grace period, and report unfinished runs accurately. Do not mark unfinished work complete.
+Compose the process-local admission controller with an explicit runtime lifecycle. Shutdown closes admission, wakes waiters, and drains active permits with an optional grace timeout. The first implementation is drain-only: it does not retain task handles or automatically invoke cooperative or asyncio cancellation. A timeout leaves the lifecycle in DRAINING and reports incomplete shutdown; it never marks active work complete. See [graceful shutdown and drain](graceful-shutdown.md) and [ADR-0029](../decisions/ADR-0029-async-runtime-graceful-shutdown.md).
 
 Acceptance:
-- Shutdown is idempotent.
-- In-flight tasks are either completed, cooperatively cancelled, or left recoverable.
-- Lease ownership and checkpoint consistency remain intact.
+- Shutdown is idempotent and concurrent callers do not corrupt lifecycle state.
+- New admission is closed before draining; active permits remain valid until released.
+- Drain timeout is bounded and leaves the lifecycle recoverable in DRAINING.
+- In-flight tasks are not silently cancelled or marked completed.
+- Lease ownership and checkpoint/ledger consistency remain intact.
 
 ### 4.5 Operational integration
 
