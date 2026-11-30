@@ -1,6 +1,6 @@
 # Phase 5 · Durable Async Execution
 
-**Status:** Architecture approved; 5.1 implementation PR in review.
+**Status:** Architecture approved; 5.1 fenced persistence merged. 5.2 async worker is next.
 
 ## Goal
 
@@ -25,7 +25,7 @@ The missing piece is a native async composition of these capabilities. The curre
 
 ### 5.1 Fenced checkpoint persistence
 
-Introduce a lease-aware checkpoint contract and a SQLite implementation that commits checkpoint updates only while the same run lease owner and fencing token remain current. The lease validation and checkpoint write must share one SQLite transaction. A callback-only guard is not sufficient because check-then-write still races.
+`SQLiteFencedCheckpointStore.save_fenced` validates the run lease owner, fencing token, and expiry, then performs the optimistic checkpoint version check and write inside the same `BEGIN IMMEDIATE` transaction. Its `worker_leases` and `agent_checkpoints` tables must use the same SQLite database. The existing `SQLiteCheckpointStore` and synchronous Agent APIs remain unchanged.
 
 Acceptance:
 
