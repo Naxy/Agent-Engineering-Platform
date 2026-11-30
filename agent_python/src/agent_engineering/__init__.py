@@ -142,6 +142,7 @@ from agent_engineering.tracing import (
 )
 from agent_engineering.worker import (
     AgentWorker,
+    AsyncAgentWorker,
     InMemoryWorkerLeaseStore,
     SQLiteWorkerLeaseStore,
     WorkerLease,
@@ -201,6 +202,7 @@ __all__ = [
     "LLMJudgeEvaluator",
     "ExactOutputEvaluator",
     "AgentWorker",
+    "AsyncAgentWorker",
     "DispatchResult",
     "InMemoryRunQueue",
     "CheckpointConflict",
