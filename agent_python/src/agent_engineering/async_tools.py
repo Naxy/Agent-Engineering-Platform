@@ -17,7 +17,7 @@ from agent_engineering.tools import ToolError, _validate_tool_arguments
 def _is_async_callable(handler: object) -> bool:
     return callable(handler) and (
         inspect.iscoroutinefunction(handler)
-        or inspect.iscoroutinefunction(getattr(handler, "__call__", None))
+        or inspect.iscoroutinefunction(type(handler).__call__)
     )
 
 
