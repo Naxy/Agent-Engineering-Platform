@@ -15,8 +15,14 @@ from typing import Any
 from uuid import uuid4
 
 from agent_engineering.admission import AdmissionPermit, AsyncAdmissionController
+from agent_engineering.agent import RunGuardRejected
 from agent_engineering.async_tools import AsyncToolRegistry
-from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
+from agent_engineering.checkpoint import (
+    AgentRunState,
+    CheckpointLeaseRejected,
+    CheckpointStore,
+    RunStatus,
+)
 from agent_engineering.execution import (
     ExecutionLedger,
     InMemoryExecutionLedger,
@@ -186,17 +192,29 @@ class AsyncAgent:
         run_control: RunControl | None = None,
         admission_wait: bool = True,
         admission_timeout: float | None = None,
+        run_guard: Callable[[], None] | None = None,
+        checkpoint_lease: Any | None = None,
     ) -> AgentRunResult:
-        """Resume a RUNNING run, acquiring configured runtime capacity first."""
+        """Resume a RUNNING run, optionally fenced by a worker lease."""
         permit = await self._acquire_admission(admission_wait, admission_timeout)
         try:
-            return await self._resume_admitted(run_id, run_control=run_control)
+            return await self._resume_admitted(
+                run_id,
+                run_control=run_control,
+                run_guard=run_guard,
+                checkpoint_lease=checkpoint_lease,
+            )
         finally:
             if permit is not None:
                 await permit.release()
 
     async def _resume_admitted(
-        self, run_id: str, *, run_control: RunControl | None
+        self,
+        run_id: str,
+        *,
+        run_control: RunControl | None,
+        run_guard: Callable[[], None] | None,
+        checkpoint_lease: Any | None,
     ) -> AgentRunResult:
         if self.checkpoint_store is None:
             raise RuntimeError("resume requires a configured checkpoint_store")
@@ -216,6 +234,8 @@ class AsyncAgent:
                 )
             importer(state.provider_state)
 
+        if run_guard is not None:
+            run_guard()
         if run_control is not None:
             run_control.check()
         messages = list(state.messages)
@@ -242,12 +262,16 @@ class AsyncAgent:
                 for call in pending_response.tool_calls:
                     if call.id in completed_ids:
                         continue
+                    if run_guard is not None:
+                        run_guard()
                     if run_control is not None:
                         run_control.check()
                     tool_call_count += 1
                     content = await self._run_tool(
                         run_id, call.id, call.name, call.arguments
                     )
+                    if run_guard is not None:
+                        run_guard()
                     messages.append(
                         Message(
                             role="tool",
@@ -263,6 +287,7 @@ class AsyncAgent:
                         status=RunStatus.RUNNING,
                         current_turn=current_turn,
                         tool_call_count=tool_call_count,
+                        checkpoint_lease=checkpoint_lease,
                     )
 
             if messages and messages[-1].role == "assistant" and not messages[-1].tool_calls:
@@ -277,6 +302,7 @@ class AsyncAgent:
                     current_turn=current_turn,
                     tool_call_count=tool_call_count,
                     output=output,
+                    checkpoint_lease=checkpoint_lease,
                 )
                 self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=current_turn)
                 return AgentRunResult(run_id, output, current_turn, tool_call_count)
@@ -286,6 +312,8 @@ class AsyncAgent:
             ToolExecutionPreviouslyFailed,
             RunCancelledError,
             RunDeadlineExceeded,
+            CheckpointLeaseRejected,
+            RunGuardRejected,
         ):
             raise
         except Exception as exc:
@@ -296,6 +324,7 @@ class AsyncAgent:
                 status=RunStatus.FAILED,
                 current_turn=current_turn,
                 tool_call_count=tool_call_count,
+                checkpoint_lease=checkpoint_lease,
             )
             self._emit(run_id, AgentEventType.RUN_FAILED, error_type=type(exc).__name__)
             raise
@@ -307,6 +336,8 @@ class AsyncAgent:
             current_turn=current_turn,
             tool_call_count=tool_call_count,
             run_control=run_control,
+            run_guard=run_guard,
+            checkpoint_lease=checkpoint_lease,
         )
 
     async def _continue_run(
@@ -318,9 +349,13 @@ class AsyncAgent:
         current_turn: int,
         tool_call_count: int,
         run_control: RunControl | None,
+        run_guard: Callable[[], None] | None = None,
+        checkpoint_lease: Any | None = None,
     ) -> AgentRunResult:
         try:
             for turn in range(current_turn + 1, self.max_turns + 1):
+                if run_guard is not None:
+                    run_guard()
                 if run_control is not None:
                     run_control.check()
                 started_at = time.perf_counter()
@@ -329,6 +364,8 @@ class AsyncAgent:
                     messages,
                     self.tools.schemas(self.allowed_tools),
                 )
+                if run_guard is not None:
+                    run_guard()
                 if not isinstance(response, Message) or response.role != "assistant":
                     raise TypeError("async provider must return an assistant Message")
                 self._emit(
@@ -346,6 +383,7 @@ class AsyncAgent:
                     status=RunStatus.RUNNING,
                     current_turn=turn,
                     tool_call_count=tool_call_count,
+                    checkpoint_lease=checkpoint_lease,
                 )
 
                 if not response.tool_calls:
@@ -360,17 +398,22 @@ class AsyncAgent:
                         current_turn=turn,
                         tool_call_count=tool_call_count,
                         output=output,
+                        checkpoint_lease=checkpoint_lease,
                     )
                     self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=turn)
                     return AgentRunResult(run_id, output, turn, tool_call_count)
 
                 for call in response.tool_calls:
+                    if run_guard is not None:
+                        run_guard()
                     if run_control is not None:
                         run_control.check()
                     tool_call_count += 1
                     content = await self._run_tool(
                         run_id, call.id, call.name, call.arguments
                     )
+                    if run_guard is not None:
+                        run_guard()
                     messages.append(
                         Message(
                             role="tool",
@@ -388,6 +431,7 @@ class AsyncAgent:
                         status=RunStatus.RUNNING,
                         current_turn=turn,
                         tool_call_count=tool_call_count,
+                        checkpoint_lease=checkpoint_lease,
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
@@ -396,6 +440,8 @@ class AsyncAgent:
             ToolExecutionPreviouslyFailed,
             RunCancelledError,
             RunDeadlineExceeded,
+            CheckpointLeaseRejected,
+            RunGuardRejected,
         ):
             raise
         except Exception as exc:
@@ -406,6 +452,7 @@ class AsyncAgent:
                 status=RunStatus.FAILED,
                 current_turn=current_turn,
                 tool_call_count=tool_call_count,
+                checkpoint_lease=checkpoint_lease,
             )
             self._emit(run_id, AgentEventType.RUN_FAILED, error_type=type(exc).__name__)
             raise
@@ -476,6 +523,7 @@ class AsyncAgent:
         current_turn: int,
         tool_call_count: int,
         output: str | None = None,
+        checkpoint_lease: Any | None = None,
     ) -> AgentRunState | None:
         if self.checkpoint_store is None:
             return None
@@ -496,6 +544,13 @@ class AsyncAgent:
                 run_id=run_id, status=status, messages=tuple(messages)
             ).created_at,
         )
+        if checkpoint_lease is not None:
+            save_fenced = getattr(self.checkpoint_store, "save_fenced", None)
+            if save_fenced is None:
+                raise TypeError(
+                    "checkpoint_store must support save_fenced when checkpoint_lease is supplied"
+                )
+            return save_fenced(state, checkpoint_lease)
         return self.checkpoint_store.save(state)
 
     def _emit(

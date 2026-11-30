@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import sqlite3
@@ -16,6 +17,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from agent_engineering.agent import RunGuardRejected
+from agent_engineering.checkpoint import CheckpointLeaseRejected
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.structured_logging import log_event
 from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
@@ -350,6 +352,167 @@ class AgentWorker:
                         type(exc).__name__,
                     )
 
+
+
+class AsyncAgentWorker:
+    """Resume AsyncAgent runs under a durable lease with an asyncio heartbeat.
+
+    SQLite lease operations are individually offloaded to a thread. No database
+    transaction is held across an await. The Agent must use a fenced checkpoint
+    store backed by the same database as the lease store.
+    """
+
+    def __init__(
+        self,
+        agent: object,
+        lease_store: WorkerLeaseStore,
+        *,
+        owner_id: str | None = None,
+        lease_seconds: float = 30.0,
+        heartbeat_interval: float | None = None,
+        trace_store: TraceStore | None = None,
+        metrics_recorder: MetricsRecorder | None = None,
+    ) -> None:
+        if not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("lease_seconds must be finite and positive")
+        interval = lease_seconds / 3 if heartbeat_interval is None else heartbeat_interval
+        if not math.isfinite(interval) or interval <= 0 or interval >= lease_seconds:
+            raise ValueError(
+                "heartbeat_interval must be finite, positive, and less than lease_seconds"
+            )
+        if not callable(getattr(agent, "resume", None)):
+            raise TypeError("agent must provide an async resume method")
+        self.agent = agent
+        self.lease_store = lease_store
+        self.owner_id = owner_id or str(uuid4())
+        self.lease_seconds = lease_seconds
+        self.heartbeat_interval = interval
+        self.trace_store = trace_store
+        self.metrics_recorder = metrics_recorder
+
+    async def resume(self, run_id: str):
+        """Acquire a lease, resume the run, and release ownership after draining."""
+        started_at = datetime.now(UTC).isoformat()
+        monotonic_started = time.perf_counter()
+        status = SpanStatus.ERROR
+        acquire_task = asyncio.create_task(
+            asyncio.to_thread(
+                self.lease_store.acquire, run_id, self.owner_id, self.lease_seconds
+            )
+        )
+        try:
+            lease = await asyncio.shield(acquire_task)
+        except asyncio.CancelledError:
+            lease = await acquire_task
+            if lease is not None:
+                await asyncio.to_thread(self.lease_store.release, lease)
+            raise
+        if lease is None:
+            raise WorkerLeaseUnavailable(f"run is already leased: {run_id}")
+
+        stop = asyncio.Event()
+        lost = asyncio.Event()
+        current_lease = [lease]
+
+        async def heartbeat() -> None:
+            while True:
+                try:
+                    await asyncio.wait_for(
+                        stop.wait(), timeout=self.heartbeat_interval
+                    )
+                    return
+                except TimeoutError:
+                    pass
+                try:
+                    renewed = await asyncio.to_thread(
+                        self.lease_store.renew,
+                        current_lease[0],
+                        self.lease_seconds,
+                    )
+                except Exception:
+                    lost.set()
+                    return
+                if renewed is None:
+                    lost.set()
+                    return
+                current_lease[0] = renewed
+
+        heartbeat_task = asyncio.create_task(
+            heartbeat(), name=f"async-agent-lease-{run_id}"
+        )
+
+        def ensure_lease() -> None:
+            if lost.is_set():
+                raise WorkerLeaseLost(
+                    f"worker lost lease while resuming run: {run_id}"
+                )
+
+        try:
+            try:
+                result = await self.agent.resume(
+                    run_id,
+                    run_guard=ensure_lease,
+                    checkpoint_lease=lease,
+                )
+            except CheckpointLeaseRejected as exc:
+                raise WorkerLeaseLost(
+                    f"worker lost fenced checkpoint ownership for run: {run_id}"
+                ) from exc
+            ensure_lease()
+            status = SpanStatus.OK
+            return result
+        finally:
+            stop.set()
+            try:
+                await asyncio.shield(heartbeat_task)
+            finally:
+                await asyncio.to_thread(
+                    self.lease_store.release, current_lease[0]
+                )
+                record_metric(
+                    self.metrics_recorder,
+                    "worker.async_resumes",
+                    1,
+                    labels={"status": status.value},
+                )
+                record_metric(
+                    self.metrics_recorder,
+                    "worker.async_resume.duration_ms",
+                    (time.perf_counter() - monotonic_started) * 1000,
+                    kind=MetricKind.OBSERVATION,
+                )
+                log_event(
+                    logging.getLogger(__name__),
+                    logging.INFO,
+                    "worker.async_resume.finished",
+                    trace_id=run_id,
+                    run_id=run_id,
+                    worker_id=self.owner_id,
+                    fencing_token=lease.fencing_token,
+                    status=status.value,
+                )
+                if self.trace_store is not None:
+                    try:
+                        self.trace_store.append(
+                            TraceSpan.create(
+                                trace_id=run_id,
+                                name="worker.async_resume",
+                                kind=SpanKind.INTERNAL,
+                                status=status,
+                                started_at=started_at,
+                                ended_at=datetime.now(UTC).isoformat(),
+                                attributes={
+                                    "run_id": run_id,
+                                    "worker_id": self.owner_id,
+                                    "fencing_token": lease.fencing_token,
+                                },
+                            )
+                        )
+                    except Exception as exc:
+                        logging.getLogger(__name__).warning(
+                            "Async worker trace recording failed: error_type=%s",
+                            type(exc).__name__,
+                        )
 
 def _validate_request(run_id: str, owner_id: str, lease_seconds: float) -> None:
     if not run_id or not owner_id:
