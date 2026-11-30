@@ -441,6 +441,7 @@ class AsyncAgent:
             RunCancelledError,
             RunDeadlineExceeded,
             CheckpointLeaseRejected,
+            RunGuardRejected,
         ):
             raise
         except Exception as exc:
