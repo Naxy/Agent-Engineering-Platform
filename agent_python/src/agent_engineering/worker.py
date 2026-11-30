@@ -296,6 +296,8 @@ class AgentWorker:
                 )
             if run_guard is not None:
                 run_guard()
+            if run_guard is not None:
+                run_guard()
 
         try:
             result = self.agent.resume(run_id, run_guard=ensure_lease)
@@ -390,7 +392,9 @@ class AsyncAgentWorker:
         self.trace_store = trace_store
         self.metrics_recorder = metrics_recorder
 
-    async def resume(self, run_id: str):
+    async def resume(
+        self, run_id: str, *, run_guard: Callable[[], None] | None = None
+    ):
         """Acquire a lease, resume the run, and release ownership after draining."""
         started_at = datetime.now(UTC).isoformat()
         monotonic_started = time.perf_counter()

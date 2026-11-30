@@ -1,0 +1,256 @@
+"""Native async dispatcher for durable Agent run queues."""
+
+from __future__ import annotations
+
+import asyncio
+import math
+from dataclasses import dataclass
+from uuid import uuid4
+
+from agent_engineering.agent import RunGuardRejected
+from agent_engineering.async_agent import AsyncAgent
+from agent_engineering.checkpoint import RunStatus
+from agent_engineering.execution import (
+    ToolExecutionPreviouslyFailed,
+    ToolOutcomeUnknown,
+)
+from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
+from agent_engineering.runtime import AgentRunResult
+from agent_engineering.worker import (
+    AsyncAgentWorker,
+    WorkerLeaseLost,
+    WorkerLeaseUnavailable,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AsyncDispatchResult:
+    """Outcome of one asynchronous queue claim attempt."""
+
+    task: QueueTask
+    agent_result: AgentRunResult | None = None
+    error: str | None = None
+
+
+class AsyncRunDispatcher:
+    """Dispatch durable queue tasks to an AsyncAgentWorker."""
+
+    def __init__(
+        self,
+        *,
+        queue: RunQueue,
+        agent: AsyncAgent,
+        worker: AsyncAgentWorker,
+        owner_id: str,
+        queue_lease_seconds: float = 60.0,
+        retry_delay_seconds: float = 2.0,
+    ) -> None:
+        if not math.isfinite(queue_lease_seconds) or queue_lease_seconds <= 0:
+            raise ValueError("queue_lease_seconds must be finite and positive")
+        if not math.isfinite(retry_delay_seconds) or retry_delay_seconds < 0:
+            raise ValueError("retry_delay_seconds must be finite and not negative")
+        if agent.checkpoint_store is None:
+            raise ValueError("dispatcher AsyncAgent requires a checkpoint_store")
+        if worker.agent is not agent:
+            raise ValueError("worker must wrap the dispatcher's AsyncAgent instance")
+        self.queue = queue
+        self.agent = agent
+        self.worker = worker
+        self.owner_id = owner_id
+        self.queue_lease_seconds = queue_lease_seconds
+        self.retry_delay_seconds = retry_delay_seconds
+        self._stop = asyncio.Event()
+        self._active: set[asyncio.Task] = set()
+
+    async def submit(
+        self, user_input: str, *, run_id: str | None = None, max_attempts: int = 3
+    ) -> QueueTask:
+        """Persist a task without blocking the event loop."""
+        identifier = run_id or str(uuid4())
+        return await asyncio.to_thread(
+            self.queue.submit, identifier, user_input, max_attempts=max_attempts
+        )
+
+    async def run_once(self) -> AsyncDispatchResult | None:
+        """Claim and execute one task with an asyncio queue-lease heartbeat."""
+        if self._stop.is_set():
+            return None
+        task = await asyncio.to_thread(
+            self.queue.claim, self.owner_id, self.queue_lease_seconds
+        )
+        if task is None:
+            return None
+        if self._stop.is_set():
+            await asyncio.to_thread(self.queue.retry, task, "dispatcher shutting down", 0)
+            return None
+        current_task = asyncio.current_task()
+        if current_task is not None:
+            self._active.add(current_task)
+
+        stop_heartbeat = asyncio.Event()
+        claim_lost = asyncio.Event()
+        current_claim = [task]
+        interval = self.queue_lease_seconds / 3
+
+        async def heartbeat() -> None:
+            while True:
+                try:
+                    await asyncio.wait_for(stop_heartbeat.wait(), timeout=interval)
+                    return
+                except TimeoutError:
+                    pass
+                try:
+                    renewed = await asyncio.to_thread(
+                        self.queue.renew, current_claim[0], self.queue_lease_seconds
+                    )
+                except Exception:
+                    claim_lost.set()
+                    return
+                if renewed is None:
+                    claim_lost.set()
+                    return
+                current_claim[0] = renewed
+
+        def ensure_claim() -> None:
+            if claim_lost.is_set():
+                raise RunGuardRejected(
+                    f"dispatcher lost queue claim: {task.run_id}"
+                )
+
+        heartbeat_task = asyncio.create_task(
+            heartbeat(), name=f"async-queue-lease-{task.run_id}"
+        )
+        try:
+            ensure_claim()
+            state = await asyncio.to_thread(self.agent.checkpoint_store.load, task.run_id)
+            if state is None:
+                ensure_claim()
+                await asyncio.to_thread(
+                    self.agent.initialize_run, task.user_input, run_id=task.run_id
+                )
+                state = await asyncio.to_thread(
+                    self.agent.checkpoint_store.load, task.run_id
+                )
+            else:
+                original_input = next(
+                    (
+                        message.content
+                        for message in state.messages
+                        if message.role == "user"
+                    ),
+                    None,
+                )
+                if original_input != task.user_input:
+                    dead = await asyncio.to_thread(
+                        self.queue.dead_letter,
+                        current_claim[0],
+                        "queue payload does not match the existing Agent checkpoint",
+                    )
+                    return AsyncDispatchResult(dead, error=dead.last_error)
+
+            ensure_claim()
+            if state is not None and state.status == RunStatus.COMPLETED:
+                result = AgentRunResult(
+                    run_id=task.run_id,
+                    output=state.output or "",
+                    turns=state.current_turn,
+                    tool_calls=state.tool_call_count,
+                )
+                completed = await asyncio.to_thread(
+                    self.queue.complete, current_claim[0]
+                )
+                return AsyncDispatchResult(completed, result)
+            if state is not None and state.status == RunStatus.FAILED:
+                dead = await asyncio.to_thread(
+                    self.queue.dead_letter,
+                    current_claim[0],
+                    "Agent checkpoint is FAILED; manual review is required",
+                )
+                return AsyncDispatchResult(dead, error=dead.last_error)
+            if state is not None and state.status != RunStatus.RUNNING:
+                dead = await asyncio.to_thread(
+                    self.queue.dead_letter,
+                    current_claim[0],
+                    f"unsupported checkpoint status: {state.status.value}",
+                )
+                return AsyncDispatchResult(dead, error=dead.last_error)
+
+            result = await self.worker.resume(task.run_id, run_guard=ensure_claim)
+            ensure_claim()
+            completed = await asyncio.to_thread(
+                self.queue.complete, current_claim[0]
+            )
+            return AsyncDispatchResult(completed, result)
+        except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
+            try:
+                retried = await asyncio.to_thread(
+                    self.queue.retry,
+                    current_claim[0],
+                    f"{type(exc).__name__}: {exc}",
+                    self.retry_delay_seconds,
+                )
+                return AsyncDispatchResult(retried, error=retried.last_error)
+            except QueueLeaseLost:
+                current = await asyncio.to_thread(self.queue.load, task.run_id)
+                return AsyncDispatchResult(
+                    current or task, error="queue claim expired before retry"
+                )
+        except RunGuardRejected as exc:
+            current = await asyncio.to_thread(self.queue.load, task.run_id)
+            return AsyncDispatchResult(current or task, error=str(exc))
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed) as exc:
+            try:
+                dead = await asyncio.to_thread(
+                    self.queue.dead_letter,
+                    current_claim[0],
+                    f"{type(exc).__name__}: {exc}",
+                )
+                return AsyncDispatchResult(dead, error=dead.last_error)
+            except QueueLeaseLost:
+                current = await asyncio.to_thread(self.queue.load, task.run_id)
+                return AsyncDispatchResult(
+                    current or task, error="queue claim expired before dead-lettering"
+                )
+        except QueueLeaseLost:
+            current = await asyncio.to_thread(self.queue.load, task.run_id)
+            return AsyncDispatchResult(
+                current or task, error="queue claim expired before finalization"
+            )
+        except Exception as exc:
+            try:
+                dead = await asyncio.to_thread(
+                    self.queue.dead_letter,
+                    current_claim[0],
+                    f"{type(exc).__name__}: {exc}",
+                )
+                return AsyncDispatchResult(dead, error=dead.last_error)
+            except QueueLeaseLost:
+                current = await asyncio.to_thread(self.queue.load, task.run_id)
+                return AsyncDispatchResult(
+                    current or task, error="queue claim expired before dead-lettering"
+                )
+        finally:
+            stop_heartbeat.set()
+            await asyncio.shield(heartbeat_task)
+            if current_task is not None:
+                self._active.discard(current_task)
+
+    async def run_forever(self, *, poll_interval: float = 0.5) -> None:
+        """Poll until shutdown; active work is drained, not cancelled."""
+        if not math.isfinite(poll_interval) or poll_interval <= 0:
+            raise ValueError("poll_interval must be finite and positive")
+        self._stop.clear()
+        while not self._stop.is_set():
+            outcome = await self.run_once()
+            if outcome is None:
+                try:
+                    await asyncio.wait_for(self._stop.wait(), timeout=poll_interval)
+                except TimeoutError:
+                    pass
+
+    async def shutdown(self) -> None:
+        """Stop future claims and wait for active dispatch work to drain."""
+        self._stop.set()
+        active = [task for task in self._active if task is not asyncio.current_task()]
+        if active:
+            await asyncio.gather(*(asyncio.shield(task) for task in active))

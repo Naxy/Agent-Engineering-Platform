@@ -1,6 +1,6 @@
 # Phase 5 · Durable Async Execution
 
-**Status:** Architecture approved; 5.1 fenced persistence merged. 5.2 async worker is next.
+**Status:** Architecture approved; 5.1 fenced persistence and 5.2 async worker merged. 5.3 async dispatcher implementation in review.
 
 ## Goal
 
@@ -47,7 +47,7 @@ Acceptance:
 
 ### 5.3 Durable async dispatcher
 
-Add `AsyncRunDispatcher` using the existing `RunQueue` contract. It submits and claims durable runs, initializes or resumes checkpoints, invokes the async worker, and finalizes queue state only while holding the current queue claim.
+`AsyncRunDispatcher` uses the existing `RunQueue` contract. Queue operations are offloaded with `asyncio.to_thread`; an asyncio heartbeat renews the queue visibility lease while `AsyncAgentWorker` owns a separate run lease. The queue-claim guard is composed with the worker's run-lease guard and checked by `AsyncAgent` before state transitions. The dispatcher initializes or resumes checkpoints and finalizes queue state only while holding the current queue claim.
 
 Acceptance:
 
