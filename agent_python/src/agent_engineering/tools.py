@@ -77,37 +77,8 @@ class ToolRegistry:
         tool = self._tools.get(name)
         if tool is None:
             raise ToolError(f"unknown tool: {name}")
-        if not isinstance(arguments, dict):
-            raise ToolError("tool arguments must be a JSON object")
+        _validate_tool_arguments(tool.parameters, arguments)
 
-        properties = tool.parameters.get("properties", {})
-        required = tool.parameters.get("required", [])
-        missing = [key for key in required if key not in arguments]
-        if missing:
-            raise ToolError(f"missing required arguments: {', '.join(missing)}")
-
-        if tool.parameters.get("additionalProperties") is False:
-            unexpected = set(arguments) - set(properties)
-            if unexpected:
-                raise ToolError(f"unexpected arguments: {', '.join(sorted(unexpected))}")
-
-        for key, value in arguments.items():
-            definition = properties.get(key, {})
-            expected = definition.get("type")
-            if expected == "string" and not isinstance(value, str):
-                raise ToolError(f"argument {key} must be a string")
-            if expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
-                raise ToolError(f"argument {key} must be an integer")
-            if expected == "number" and (
-                not isinstance(value, (int, float)) or isinstance(value, bool)
-            ):
-                raise ToolError(f"argument {key} must be a number")
-            if expected == "boolean" and not isinstance(value, bool):
-                raise ToolError(f"argument {key} must be a boolean")
-            if expected == "object" and not isinstance(value, dict):
-                raise ToolError(f"argument {key} must be an object")
-            if expected == "array" and not isinstance(value, list):
-                raise ToolError(f"argument {key} must be an array")
 
         try:
             if tool.context_handler is not None:
@@ -121,3 +92,33 @@ class ToolRegistry:
             if isinstance(exc, ToolError):
                 raise
             raise ToolError(f"tool {name} execution failed: {exc}") from exc
+
+
+def _validate_tool_arguments(parameters: dict[str, Any], arguments: dict[str, Any]) -> None:
+    if not isinstance(arguments, dict):
+        raise ToolError("tool arguments must be a JSON object")
+    properties = parameters.get("properties", {})
+    required = parameters.get("required", [])
+    missing = [key for key in required if key not in arguments]
+    if missing:
+        raise ToolError(f"missing required arguments: {', '.join(missing)}")
+    if parameters.get("additionalProperties") is False:
+        unexpected = set(arguments) - set(properties)
+        if unexpected:
+            raise ToolError(f"unexpected arguments: {', '.join(sorted(unexpected))}")
+    for key, value in arguments.items():
+        expected = properties.get(key, {}).get("type")
+        if expected == "string" and not isinstance(value, str):
+            raise ToolError(f"argument {key} must be a string")
+        if expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+            raise ToolError(f"argument {key} must be an integer")
+        if expected == "number" and (
+            not isinstance(value, (int, float)) or isinstance(value, bool)
+        ):
+            raise ToolError(f"argument {key} must be a number")
+        if expected == "boolean" and not isinstance(value, bool):
+            raise ToolError(f"argument {key} must be a boolean")
+        if expected == "object" and not isinstance(value, dict):
+            raise ToolError(f"argument {key} must be an object")
+        if expected == "array" and not isinstance(value, list):
+            raise ToolError(f"argument {key} must be an array")
