@@ -79,7 +79,6 @@ class ToolRegistry:
             raise ToolError(f"unknown tool: {name}")
         _validate_tool_arguments(tool.parameters, arguments)
 
-
         try:
             if tool.context_handler is not None:
                 if context is None:
