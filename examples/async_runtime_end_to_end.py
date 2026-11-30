@@ -1,4 +1,4 @@
-"""Run an AsyncAgent under bounded admission and graceful shutdown.
+"""Run an ae.AsyncAgent under bounded admission and graceful shutdown.
 
 Install from the repository root:
     pip install -e ".[async-openai]"
@@ -15,18 +15,7 @@ import logging
 
 from dotenv import load_dotenv
 
-from agent_engineering import (
-    AdmissionClosed,
-    AgentEvent,
-    AgentEventType,
-    AsyncAdmissionController,
-    AsyncAgent,
-    AsyncFunctionTool,
-    AsyncOpenAIResponsesClient,
-    AsyncRuntimeLifecycle,
-    AsyncToolRegistry,
-    RuntimeDrainTimeout,
-)
+import agent_engineering as ae
 
 
 logger = logging.getLogger("async_runtime_demo")
@@ -38,10 +27,10 @@ async def multiply(left: int, right: int) -> int:
     return left * right
 
 
-def build_tools() -> AsyncToolRegistry:
-    registry = AsyncToolRegistry()
+def build_tools() -> ae.AsyncToolRegistry:
+    registry = ae.AsyncToolRegistry()
     registry.register(
-        AsyncFunctionTool(
+        ae.AsyncFunctionTool(
             name="multiply",
             description="Multiply two integers and return the product.",
             parameters={
@@ -66,11 +55,11 @@ async def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s - %(message)s",
     )
 
-    admission = AsyncAdmissionController(max_concurrent=4, max_waiters=8)
-    lifecycle = AsyncRuntimeLifecycle(admission)
+    admission = ae.AsyncAdmissionController(max_concurrent=4, max_waiters=8)
+    lifecycle = ae.AsyncRuntimeLifecycle(admission)
     run_started = asyncio.Event()
 
-    def on_agent_event(event: AgentEvent) -> None:
+    def on_agent_event(event: ae.AgentEvent) -> None:
         logger.info(
             "agent_event run_id=%s event=%s turn=%s tool=%s error_type=%s",
             event.run_id,
@@ -79,11 +68,11 @@ async def main() -> None:
             event.tool_name,
             event.error_type,
         )
-        if event.event_type is AgentEventType.RUN_STARTED:
+        if event.event_type is ae.AgentEventType.RUN_STARTED:
             run_started.set()
 
-    async with AsyncOpenAIResponsesClient() as provider:
-        agent = AsyncAgent(
+    async with ae.AsyncOpenAIResponsesClient() as provider:
+        agent = ae.AsyncAgent(
             provider=provider,
             tools=build_tools(),
             system_prompt=(
@@ -106,7 +95,7 @@ async def main() -> None:
 
         try:
             await lifecycle.shutdown(timeout=55.0)
-        except RuntimeDrainTimeout:
+        except ae.RuntimeDrainTimeout:
             logger.warning(
                 "grace period expired; lifecycle remains DRAINING active=%d",
                 lifecycle.active,
@@ -117,7 +106,7 @@ async def main() -> None:
 
         try:
             answer = await run_task
-        except AdmissionClosed:
+        except ae.AdmissionClosed:
             logger.info("run was rejected because shutdown closed admission")
             raise
 
