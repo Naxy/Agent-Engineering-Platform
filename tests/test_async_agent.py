@@ -141,11 +141,13 @@ def test_cooperative_cancel_after_tool_persists_success_before_observation() -> 
     provider = SequenceProvider(tool_response(), Message(role="assistant", content="unused"))
     checkpoints = InMemoryCheckpointStore()
     ledger = InMemoryExecutionLedger()
+    events = []
     agent = AsyncAgent(
         provider=provider,
         tools=tools,
         checkpoint_store=checkpoints,
         execution_ledger=ledger,
+        event_handler=events.append,
     )
 
     async def run():
@@ -153,10 +155,14 @@ def test_cooperative_cancel_after_tool_persists_success_before_observation() -> 
             await agent.run("calculate", run_control=RunControl(cancellation=token))
 
     asyncio.run(run())
-    state = checkpoints.load(next(iter([key for key in [""]]), ""))
-    # Locate the single persisted run through the test store's public API by
-    # capturing the run id from the initial RUN_STARTED event.
-    assert state is None
+    run_id = events[0].run_id
+    state = checkpoints.load(run_id)
+    record = ledger.load(ToolExecutionContext.create(run_id, "call-1").idempotency_key)
+    assert state is not None and state.status == RunStatus.RUNNING
+    assert state.messages[-1].role == "tool"
+    assert state.messages[-1].content == "5"
+    assert record is not None and record.status == ToolExecutionStatus.SUCCEEDED
+    assert provider.calls == 1
 
 
 def test_asyncio_task_cancel_during_tool_leaves_unknown_ledger_outcome() -> None:
@@ -175,11 +181,13 @@ def test_asyncio_task_cancel_during_tool_leaves_unknown_ledger_outcome() -> None
     provider = SequenceProvider(tool_response())
     checkpoints = InMemoryCheckpointStore()
     ledger = InMemoryExecutionLedger()
+    events = []
     agent = AsyncAgent(
         provider=provider,
         tools=tools,
         checkpoint_store=checkpoints,
         execution_ledger=ledger,
+        event_handler=events.append,
     )
 
     async def run() -> None:
@@ -189,14 +197,16 @@ def test_asyncio_task_cancel_during_tool_leaves_unknown_ledger_outcome() -> None
         with pytest.raises(asyncio.CancelledError):
             await task
 
-        state = checkpoints.load("run-id-not-known")
-        assert state is None
-        # The ledger contains exactly one RUNNING record; a retry must not call
-        # the external tool again.
-        record = next(iter(ledger._records.values()))
-        assert record.status == ToolExecutionStatus.RUNNING
+        run_id = events[0].run_id
+        state = checkpoints.load(run_id)
+        assert state is not None and state.status == RunStatus.RUNNING
+        assert state.messages[-1].role == "assistant"
+        # The ledger entry is still RUNNING; retry must not call the tool again.
+        context = ToolExecutionContext.create(run_id, "call-1")
+        record = ledger.load(context.idempotency_key)
+        assert record is not None and record.status == ToolExecutionStatus.RUNNING
         with pytest.raises(ToolOutcomeUnknown):
-            await agent.resume(record.run_id)
+            await agent.resume(run_id)
         assert calls == 1
 
     asyncio.run(run())
@@ -260,10 +270,12 @@ def test_asyncio_cancel_during_provider_keeps_running_checkpoint() -> None:
             return Message(role="assistant", content="unreachable")
 
     checkpoints = InMemoryCheckpointStore()
+    events = []
     agent = AsyncAgent(
         provider=BlockingProvider(),
         tools=AsyncToolRegistry(),
         checkpoint_store=checkpoints,
+        event_handler=events.append,
     )
 
     async def run() -> None:
@@ -273,9 +285,8 @@ def test_asyncio_cancel_during_provider_keeps_running_checkpoint() -> None:
         with pytest.raises(asyncio.CancelledError):
             await task
         # One RUNNING checkpoint is retained; provider response was not committed.
-        assert len(agent.checkpoint_store._states) == 1
-        state = next(iter(agent.checkpoint_store._states.values()))
-        assert state.status == RunStatus.RUNNING
+        state = checkpoints.load(events[0].run_id)
+        assert state is not None and state.status == RunStatus.RUNNING
         assert [message.role for message in state.messages] == ["system", "user"]
 
     asyncio.run(run())
