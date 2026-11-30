@@ -1,4 +1,4 @@
-"""Run an ae.AsyncAgent under bounded admission and graceful shutdown.
+"""Run an AsyncAgent under bounded admission and graceful shutdown.
 
 Install from the repository root:
     pip install -e ".[async-openai]"
