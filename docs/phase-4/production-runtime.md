@@ -1,5 +1,7 @@
 # Phase 4 · Agent Production Runtime
 
+> **Milestone status:** Implementation complete; awaiting owner review. See the [Phase 4 acceptance report](acceptance.md) for the evidence and remaining manual smoke-test option.
+
 ## Goal
 
 Evolve the existing Agent and task-execution foundations into a runtime with explicit execution controls, bounded resource usage, predictable lifecycle management, and safe shutdown. Keep the project as a modular monolith with injected infrastructure contracts; do not prematurely split it into microservices.
