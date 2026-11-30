@@ -14,8 +14,8 @@ import asyncio
 import logging
 
 from dotenv import load_dotenv
-import agent_engineering as ae
 
+import agent_engineering as ae
 
 logger = logging.getLogger("async_runtime_demo")
 
