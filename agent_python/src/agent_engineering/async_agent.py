@@ -301,6 +301,7 @@ class AsyncAgent:
                     current_turn=current_turn,
                     tool_call_count=tool_call_count,
                     output=output,
+                    checkpoint_lease=checkpoint_lease,
                 )
                 self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=current_turn)
                 return AgentRunResult(run_id, output, current_turn, tool_call_count)
@@ -321,6 +322,7 @@ class AsyncAgent:
                 status=RunStatus.FAILED,
                 current_turn=current_turn,
                 tool_call_count=tool_call_count,
+                checkpoint_lease=checkpoint_lease,
             )
             self._emit(run_id, AgentEventType.RUN_FAILED, error_type=type(exc).__name__)
             raise
@@ -394,11 +396,14 @@ class AsyncAgent:
                         current_turn=turn,
                         tool_call_count=tool_call_count,
                         output=output,
+                        checkpoint_lease=checkpoint_lease,
                     )
                     self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=turn)
                     return AgentRunResult(run_id, output, turn, tool_call_count)
 
                 for call in response.tool_calls:
+                    if run_guard is not None:
+                        run_guard()
                     if run_control is not None:
                         run_control.check()
                     tool_call_count += 1
@@ -424,6 +429,7 @@ class AsyncAgent:
                         status=RunStatus.RUNNING,
                         current_turn=turn,
                         tool_call_count=tool_call_count,
+                        checkpoint_lease=checkpoint_lease,
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
@@ -432,6 +438,7 @@ class AsyncAgent:
             ToolExecutionPreviouslyFailed,
             RunCancelledError,
             RunDeadlineExceeded,
+            CheckpointLeaseRejected,
         ):
             raise
         except Exception as exc:
@@ -442,6 +449,7 @@ class AsyncAgent:
                 status=RunStatus.FAILED,
                 current_turn=current_turn,
                 tool_call_count=tool_call_count,
+                checkpoint_lease=checkpoint_lease,
             )
             self._emit(run_id, AgentEventType.RUN_FAILED, error_type=type(exc).__name__)
             raise
