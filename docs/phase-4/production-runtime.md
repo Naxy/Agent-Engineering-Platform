@@ -69,7 +69,13 @@ Acceptance:
 
 ### 4.5 Operational integration
 
-Add a runnable runtime example, lifecycle documentation, and operational guidance for limits, deadlines, shutdown, recovery, and telemetry. Keep service frameworks in host applications rather than the core.
+Implemented the runnable end-to-end example at `examples/async_runtime_end_to_end.py` and the operational guide at [runtime operations](runtime-operations.md). The example composes the native async provider, async tool registry, AsyncAgent, admission controller, and graceful lifecycle. The guide covers startup ordering, saturation handling, shutdown/drain, recovery, telemetry boundaries, and process-local operational signals. Keep service frameworks in host applications rather than the core.
+
+Acceptance:
+- A runnable example composes provider, tools, AsyncAgent, admission, and lifecycle.
+- The provider remains open until active runs have drained.
+- Offline tests verify that AsyncAgent permit release completes the lifecycle drain.
+- Startup, saturation, shutdown, timeout, recovery, and telemetry boundaries are documented.
 
 ## Engineering sequence
 
@@ -79,7 +85,8 @@ Add a runnable runtime example, lifecycle documentation, and operational guidanc
 4. Add the independent AsyncAgent loop with checkpoint, ledger, cancellation, and deadline coverage.
 5. Add an optional native async provider integration and runnable example.
 6. Add concurrency/admission and graceful shutdown in separate PRs.
-7. Complete end-to-end acceptance and update project status/versioning.
+7. Add the runnable operational integration example and host operations guide.
+8. Complete Phase 4 end-to-end acceptance and update project status/versioning.
 
 ## Important semantic constraints
 
