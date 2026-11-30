@@ -16,10 +16,12 @@ from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.checkpoint import (
     AgentRunState,
     CheckpointConflict,
+    CheckpointLeaseRejected,
     CheckpointStore,
     InMemoryCheckpointStore,
     RunStatus,
     SQLiteCheckpointStore,
+    SQLiteFencedCheckpointStore,
 )
 from agent_engineering.context import (
     ContextBuildResult,
@@ -202,6 +204,7 @@ __all__ = [
     "DispatchResult",
     "InMemoryRunQueue",
     "CheckpointConflict",
+    "CheckpointLeaseRejected",
     "CheckpointStore",
     "ContextBuildResult",
     "ContextManager",
@@ -227,6 +230,7 @@ __all__ = [
     "RunDispatcher",
     "RunBudgetEvaluator",
     "SQLiteCheckpointStore",
+    "SQLiteFencedCheckpointStore",
     "SQLiteExecutionLedger",
     "SQLiteWorkerLeaseStore",
     "SQLiteRunQueue",
