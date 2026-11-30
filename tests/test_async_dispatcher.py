@@ -124,20 +124,20 @@ def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> N
         from agent_engineering.models import ToolCall
         state = agent.checkpoint_store.load("async-unknown")
         agent.checkpoint_store.save(
-            state.__class__(
-                run_id=state.run_id,
-                status=state.status,
-                messages=state.messages + (
+            replace(
+                state,
+                messages=state.messages
+                + (
                     Message(
                         role="assistant",
                         content=None,
-                        tool_calls=(ToolCall(id="call-unknown", name="side_effect", arguments={}),),
+                        tool_calls=(
+                            ToolCall(
+                                id="call-unknown", name="side_effect", arguments={}
+                            ),
+                        ),
                     ),
                 ),
-                current_turn=state.current_turn,
-                tool_call_count=state.tool_call_count,
-                version=state.version,
-                created_at=state.created_at,
             )
         )
 
