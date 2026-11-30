@@ -52,6 +52,10 @@ Acceptance:
 - Saturation behavior is explicit (reject, wait, or queue).
 - Concurrent runs cannot corrupt shared Agent/provider state.
 
+### 4.3 Async admission controller
+
+The first admission slice adds an opt-in, process-local AsyncAdmissionController for native async work. It bounds active permits, optionally bounds waiters, and supports wait, reject, timeout, and close semantics. It does not coordinate across processes or hosts and does not replace the durable run queue or worker leases. See [async admission control](async-admission.md) and [ADR-0028](../decisions/ADR-0028-async-runtime-admission.md).
+
 ### 4.4 Graceful shutdown and draining
 
 Stop admission, apply a documented drain/cancel policy, wait for a bounded grace period, and report unfinished runs accurately. Do not mark unfinished work complete.
