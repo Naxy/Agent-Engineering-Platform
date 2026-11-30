@@ -1,0 +1,456 @@
+"""Native asynchronous Agent execution loop.
+
+The loop awaits native async providers and tools. Checkpoint and execution-ledger
+interfaces are intentionally reused from the synchronous runtime; their I/O may
+briefly block the event loop.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Callable, Collection
+from typing import Any
+from uuid import uuid4
+
+from agent_engineering.async_tools import AsyncToolRegistry
+from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
+from agent_engineering.execution import (
+    ExecutionLedger,
+    InMemoryExecutionLedger,
+    ToolExecutionContext,
+    ToolExecutionPreviouslyFailed,
+    ToolExecutionRecord,
+    ToolExecutionStatus,
+    ToolOutcomeUnknown,
+)
+from agent_engineering.models import Message
+from agent_engineering.provider import AsyncLLMProvider
+from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.runtime_control import RunCancelledError, RunControl
+
+logger = logging.getLogger(__name__)
+AsyncEventHandler = Callable[[AgentEvent], None]
+
+
+class AsyncAgent:
+    """Run an Agent loop using genuinely asynchronous provider and tool contracts.
+
+    Checkpoint and ledger calls are synchronous and may briefly block the event
+    loop. Context compaction is deliberately not integrated in this first version:
+    the current ContextManager and provider-backed summarizer are synchronous.
+    """
+
+    def __init__(
+        self,
+        *,
+        provider: AsyncLLMProvider,
+        tools: AsyncToolRegistry,
+        system_prompt: str = "You are a helpful assistant. Use tools when needed.",
+        max_turns: int = 8,
+        event_handler: AsyncEventHandler | None = None,
+        allowed_tools: Collection[str] | None = None,
+        checkpoint_store: CheckpointStore | None = None,
+        execution_ledger: ExecutionLedger | None = None,
+    ) -> None:
+        if isinstance(max_turns, bool) or not isinstance(max_turns, int) or max_turns < 1:
+            raise ValueError("max_turns must be at least 1")
+        self.provider = provider
+        self.tools = tools
+        self.system_prompt = system_prompt
+        self.max_turns = max_turns
+        self.event_handler = event_handler
+        self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
+        self.checkpoint_store = checkpoint_store
+        self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
+        self.tools.schemas(self.allowed_tools)
+
+    async def run(
+        self, user_input: str, *, run_control: RunControl | None = None
+    ) -> str:
+        """Run a new conversation and return its final assistant text."""
+        return (await self.run_with_result(user_input, run_control=run_control)).output
+
+    async def run_with_result(
+        self, user_input: str, *, run_control: RunControl | None = None
+    ) -> AgentRunResult:
+        """Run a new conversation and return output plus execution counters."""
+        if not isinstance(user_input, str) or not user_input.strip():
+            raise ValueError("user_input must not be empty")
+
+        run_id = str(uuid4())
+        messages = [
+            Message(role="system", content=self.system_prompt),
+            Message(role="user", content=user_input),
+        ]
+        checkpoint = self._save_checkpoint(
+            None,
+            run_id=run_id,
+            messages=messages,
+            status=RunStatus.RUNNING,
+            current_turn=0,
+            tool_call_count=0,
+        )
+        self._emit(run_id, AgentEventType.RUN_STARTED)
+        return await self._continue_run(
+            run_id,
+            messages,
+            checkpoint=checkpoint,
+            current_turn=0,
+            tool_call_count=0,
+            run_control=run_control,
+        )
+
+    def initialize_run(self, user_input: str, *, run_id: str | None = None) -> str:
+        """Persist an initial RUNNING checkpoint for an externally queued run."""
+        if self.checkpoint_store is None:
+            raise RuntimeError("initialize_run requires a configured checkpoint_store")
+        if not isinstance(user_input, str) or not user_input.strip():
+            raise ValueError("user_input must not be empty")
+        run_id = run_id or str(uuid4())
+        existing = self.checkpoint_store.load(run_id)
+        if existing is not None:
+            original_input = next(
+                (message.content for message in existing.messages if message.role == "user"),
+                None,
+            )
+            if original_input != user_input:
+                raise ValueError(f"run_id already exists with different input: {run_id}")
+            if existing.status == RunStatus.RUNNING:
+                return run_id
+            raise ValueError(
+                f"run already exists and is not RUNNING: {run_id} ({existing.status.value})"
+            )
+        self._save_checkpoint(
+            None,
+            run_id=run_id,
+            messages=[
+                Message(role="system", content=self.system_prompt),
+                Message(role="user", content=user_input),
+            ],
+            status=RunStatus.RUNNING,
+            current_turn=0,
+            tool_call_count=0,
+        )
+        return run_id
+
+    async def resume(
+        self, run_id: str, *, run_control: RunControl | None = None
+    ) -> AgentRunResult:
+        """Resume a RUNNING run from its last durable checkpoint."""
+        if self.checkpoint_store is None:
+            raise RuntimeError("resume requires a configured checkpoint_store")
+        state = self.checkpoint_store.load(run_id)
+        if state is None:
+            raise LookupError(f"checkpoint not found: {run_id}")
+        if state.status != RunStatus.RUNNING:
+            raise ValueError(
+                f"only RUNNING runs can be resumed; {run_id} is {state.status.value}"
+            )
+
+        importer = getattr(self.provider, "import_state", None)
+        if state.provider_state:
+            if importer is None:
+                raise TypeError(
+                    "checkpoint contains provider state but provider cannot import it"
+                )
+            importer(state.provider_state)
+
+        if run_control is not None:
+            run_control.check()
+        messages = list(state.messages)
+        checkpoint = state
+        current_turn = state.current_turn
+        tool_call_count = state.tool_call_count
+        self._emit(run_id, AgentEventType.RUN_STARTED)
+
+        try:
+            pending_response = next(
+                (
+                    message
+                    for message in reversed(messages)
+                    if message.role == "assistant" and message.tool_calls
+                ),
+                None,
+            )
+            if pending_response is not None:
+                completed_ids = {
+                    message.tool_call_id
+                    for message in messages
+                    if message.role == "tool" and message.tool_call_id
+                }
+                for call in pending_response.tool_calls:
+                    if call.id in completed_ids:
+                        continue
+                    if run_control is not None:
+                        run_control.check()
+                    tool_call_count += 1
+                    content = await self._run_tool(
+                        run_id, call.id, call.name, call.arguments
+                    )
+                    messages.append(
+                        Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                        )
+                    )
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=current_turn,
+                        tool_call_count=tool_call_count,
+                    )
+
+            if messages and messages[-1].role == "assistant" and not messages[-1].tool_calls:
+                output = messages[-1].content or ""
+                if run_control is not None:
+                    run_control.check()
+                self._save_checkpoint(
+                    checkpoint,
+                    run_id=run_id,
+                    messages=messages,
+                    status=RunStatus.COMPLETED,
+                    current_turn=current_turn,
+                    tool_call_count=tool_call_count,
+                    output=output,
+                )
+                self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=current_turn)
+                return AgentRunResult(run_id, output, current_turn, tool_call_count)
+
+            return await self._continue_run(
+                run_id,
+                messages,
+                checkpoint=checkpoint,
+                current_turn=current_turn,
+                tool_call_count=tool_call_count,
+                run_control=run_control,
+            )
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunCancelledError):
+            raise
+        except Exception as exc:
+            self._save_checkpoint(
+                checkpoint,
+                run_id=run_id,
+                messages=messages,
+                status=RunStatus.FAILED,
+                current_turn=current_turn,
+                tool_call_count=tool_call_count,
+            )
+            self._emit(run_id, AgentEventType.RUN_FAILED, error_type=type(exc).__name__)
+            raise
+
+    async def _continue_run(
+        self,
+        run_id: str,
+        messages: list[Message],
+        *,
+        checkpoint: AgentRunState | None,
+        current_turn: int,
+        tool_call_count: int,
+        run_control: RunControl | None,
+    ) -> AgentRunResult:
+        try:
+            for turn in range(current_turn + 1, self.max_turns + 1):
+                if run_control is not None:
+                    run_control.check()
+                started_at = time.perf_counter()
+                self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
+                response = await self.provider.complete(
+                    messages,
+                    self.tools.schemas(self.allowed_tools),
+                )
+                if not isinstance(response, Message) or response.role != "assistant":
+                    raise TypeError("async provider must return an assistant Message")
+                self._emit(
+                    run_id,
+                    AgentEventType.MODEL_RESPONSE_RECEIVED,
+                    turn=turn,
+                    duration_ms=(time.perf_counter() - started_at) * 1000,
+                )
+                messages.append(response)
+                checkpoint = self._save_checkpoint(
+                    checkpoint,
+                    run_id=run_id,
+                    messages=messages,
+                    status=RunStatus.RUNNING,
+                    current_turn=turn,
+                    tool_call_count=tool_call_count,
+                )
+
+                if not response.tool_calls:
+                    output = response.content or ""
+                    if run_control is not None:
+                        run_control.check()
+                    self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.COMPLETED,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                        output=output,
+                    )
+                    self._emit(run_id, AgentEventType.RUN_COMPLETED, turn=turn)
+                    return AgentRunResult(run_id, output, turn, tool_call_count)
+
+                for call in response.tool_calls:
+                    if run_control is not None:
+                        run_control.check()
+                    tool_call_count += 1
+                    content = await self._run_tool(
+                        run_id, call.id, call.name, call.arguments
+                    )
+                    messages.append(
+                        Message(
+                            role="tool",
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=content,
+                        )
+                    )
+                    # Persist successful tool evidence before the next safe-point
+                    # check can observe cooperative cancellation.
+                    checkpoint = self._save_checkpoint(
+                        checkpoint,
+                        run_id=run_id,
+                        messages=messages,
+                        status=RunStatus.RUNNING,
+                        current_turn=turn,
+                        tool_call_count=tool_call_count,
+                    )
+
+            raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
+        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunCancelledError):
+            raise
+        except Exception as exc:
+            self._save_checkpoint(
+                checkpoint,
+                run_id=run_id,
+                messages=messages,
+                status=RunStatus.FAILED,
+                current_turn=current_turn,
+                tool_call_count=tool_call_count,
+            )
+            self._emit(run_id, AgentEventType.RUN_FAILED, error_type=type(exc).__name__)
+            raise
+
+    async def _run_tool(
+        self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]
+    ) -> str:
+        context = ToolExecutionContext.create(run_id, tool_call_id)
+        requested = ToolExecutionRecord(
+            run_id=run_id,
+            tool_call_id=tool_call_id,
+            idempotency_key=context.idempotency_key,
+            tool_name=name,
+            status=ToolExecutionStatus.RUNNING,
+        )
+        record, created = self.execution_ledger.start(requested)
+        if not created:
+            if record.status == ToolExecutionStatus.SUCCEEDED:
+                result = json.loads(record.result_content or "null")
+                return json.dumps(result, ensure_ascii=False, default=str)
+            if record.status == ToolExecutionStatus.RUNNING:
+                raise ToolOutcomeUnknown(
+                    f"tool outcome is unknown for {name} ({tool_call_id}); "
+                    "reconcile the external side effect before retrying"
+                )
+            raise ToolExecutionPreviouslyFailed(
+                f"tool previously failed for {name} ({tool_call_id}); "
+                "manual reconciliation is required"
+            )
+
+        self._emit(run_id, AgentEventType.TOOL_CALL_REQUESTED, tool_name=name)
+        started_at = time.perf_counter()
+        self._emit(run_id, AgentEventType.TOOL_EXECUTION_STARTED, tool_name=name)
+        try:
+            result = await self.tools.execute(
+                name,
+                arguments,
+                allowed_names=self.allowed_tools,
+                context=context,
+            )
+            serialized = json.dumps(result, ensure_ascii=False, default=str)
+            self.execution_ledger.succeed(context.idempotency_key, serialized)
+            self._emit(
+                run_id,
+                AgentEventType.TOOL_EXECUTION_COMPLETED,
+                tool_name=name,
+                duration_ms=(time.perf_counter() - started_at) * 1000,
+            )
+            return serialized
+        except Exception as exc:
+            self.execution_ledger.fail(context.idempotency_key, str(exc))
+            self._emit(
+                run_id,
+                AgentEventType.TOOL_EXECUTION_FAILED,
+                tool_name=name,
+                duration_ms=(time.perf_counter() - started_at) * 1000,
+                error_type=type(exc).__name__,
+            )
+            return json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+    def _save_checkpoint(
+        self,
+        previous: AgentRunState | None,
+        *,
+        run_id: str,
+        messages: list[Message],
+        status: RunStatus,
+        current_turn: int,
+        tool_call_count: int,
+        output: str | None = None,
+    ) -> AgentRunState | None:
+        if self.checkpoint_store is None:
+            return None
+        exporter = getattr(self.provider, "export_state", None)
+        provider_state = exporter() if exporter is not None else {}
+        if not isinstance(provider_state, dict):
+            raise TypeError("provider export_state() must return a dictionary")
+        state = AgentRunState(
+            run_id=run_id,
+            status=status,
+            messages=tuple(messages),
+            current_turn=current_turn,
+            tool_call_count=tool_call_count,
+            output=output,
+            provider_state=provider_state,
+            version=previous.version if previous else 0,
+            created_at=previous.created_at if previous else AgentRunState(
+                run_id=run_id, status=status, messages=tuple(messages)
+            ).created_at,
+        )
+        return self.checkpoint_store.save(state)
+
+    def _emit(
+        self,
+        run_id: str,
+        event_type: AgentEventType,
+        *,
+        turn: int | None = None,
+        tool_name: str | None = None,
+        duration_ms: float | None = None,
+        error_type: str | None = None,
+    ) -> None:
+        if self.event_handler is None:
+            return
+        event = AgentEvent.create(
+            run_id=run_id,
+            event_type=event_type,
+            turn=turn,
+            tool_name=tool_name,
+            duration_ms=duration_ms,
+            error_type=error_type,
+        )
+        try:
+            self.event_handler(event)
+        except Exception as exc:
+            logger.warning(
+                "AsyncAgent event handler failed: error_type=%s", type(exc).__name__
+            )
