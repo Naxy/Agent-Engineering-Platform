@@ -26,11 +26,19 @@ It is opt-in and does not implicitly mutate AsyncAgent or global package behavio
 - Cancellation of a waiting task removes it from the waiter count. Cancellation
   of an admitted task is safe when the permit is used as an async context manager.
 - Capacity is process/event-loop local, not shared between processes or hosts.
+- AsyncAgent may receive the controller through explicit constructor injection;
+  each run and resume acquires one permit and releases it in a finally path.
+  Without injection, AsyncAgent behavior remains backward compatible.
 - The controller does not schedule work, persist waiters, or replace RunQueue,
   WorkerLeaseStore, fencing, or task execution ownership.
 - Waiter ordering is not guaranteed to be FIFO in this initial implementation.
 
 ## Consequences
+
+Admission limits simultaneous runs but does not make shared providers or tools
+concurrency-safe. A provider shared by concurrent runs must support concurrent
+calls and isolate per-run mutable continuation state; otherwise hosts should use
+separate provider/AsyncAgent instances sharing one admission controller.
 
 The host can bound concurrent AsyncAgent runs without adding a web framework or
 third-party dependency. Hosts needing durable backlog should enqueue work in the

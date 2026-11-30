@@ -4,6 +4,11 @@ import asyncio
 
 import pytest
 
+from agent_engineering.admission import (
+    AdmissionRejected,
+    AdmissionTimeout,
+    AsyncAdmissionController,
+)
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.checkpoint import AgentRunState, InMemoryCheckpointStore, RunStatus
@@ -317,3 +322,157 @@ def test_deadline_expiry_preserves_running_checkpoint() -> None:
     state = checkpoints.load(events[0].run_id)
     assert state is not None and state.status == RunStatus.RUNNING
     assert provider.calls == 0
+
+
+def test_async_agent_admission_bounds_concurrent_runs() -> None:
+    class TrackingProvider:
+        def __init__(self) -> None:
+            self.active = 0
+            self.peak = 0
+
+        async def complete(self, messages, tools=()):
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            await asyncio.sleep(0.005)
+            self.active -= 1
+            return Message(role="assistant", content="done")
+
+    async def run() -> None:
+        provider = TrackingProvider()
+        controller = AsyncAdmissionController(max_concurrent=2)
+        agent = AsyncAgent(
+            provider=provider,
+            tools=AsyncToolRegistry(),
+            admission_controller=controller,
+        )
+
+        results = await asyncio.gather(*(agent.run(f"run-{index}") for index in range(8)))
+
+        assert results == ["done"] * 8
+        assert provider.peak == 2
+        assert controller.active == 0
+        assert controller.waiting == 0
+
+    asyncio.run(run())
+
+
+def test_async_agent_admission_rejects_and_times_out_before_starting_run() -> None:
+    class BlockingProvider:
+        def __init__(self) -> None:
+            self.entered = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def complete(self, messages, tools=()):
+            self.entered.set()
+            await self.release.wait()
+            return Message(role="assistant", content="done")
+
+    async def run() -> None:
+        provider = BlockingProvider()
+        controller = AsyncAdmissionController(max_concurrent=1, max_waiters=1)
+        agent = AsyncAgent(
+            provider=provider,
+            tools=AsyncToolRegistry(),
+            admission_controller=controller,
+        )
+        active_run = asyncio.create_task(agent.run("active"))
+        await provider.entered.wait()
+
+        with pytest.raises(AdmissionRejected):
+            await agent.run("reject", admission_wait=False)
+        with pytest.raises(AdmissionTimeout):
+            await agent.run("timeout", admission_timeout=0.001)
+
+        assert controller.active == 1
+        assert controller.waiting == 0
+        provider.release.set()
+        assert await active_run == "done"
+        assert controller.active == 0
+
+    asyncio.run(run())
+
+
+def test_async_agent_task_cancellation_releases_admission_capacity() -> None:
+    class FirstCallBlocksProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.entered = asyncio.Event()
+
+        async def complete(self, messages, tools=()):
+            self.calls += 1
+            if self.calls == 1:
+                self.entered.set()
+                await asyncio.Event().wait()
+            return Message(role="assistant", content="done")
+
+    async def run() -> None:
+        provider = FirstCallBlocksProvider()
+        controller = AsyncAdmissionController(max_concurrent=1)
+        agent = AsyncAgent(
+            provider=provider,
+            tools=AsyncToolRegistry(),
+            admission_controller=controller,
+        )
+        cancelled_run = asyncio.create_task(agent.run("cancel me"))
+        await provider.entered.wait()
+        cancelled_run.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled_run
+
+        assert controller.active == 0
+        assert await agent.run("next run") == "done"
+        assert controller.active == 0
+
+    asyncio.run(run())
+
+
+def test_async_agent_resume_also_acquires_admission_capacity() -> None:
+    class FirstCallBlocksProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.entered = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def complete(self, messages, tools=()):
+            self.calls += 1
+            if self.calls == 1:
+                self.entered.set()
+                await self.release.wait()
+            return Message(role="assistant", content="done")
+
+    async def run() -> None:
+        provider = FirstCallBlocksProvider()
+        controller = AsyncAdmissionController(max_concurrent=1)
+        checkpoints = InMemoryCheckpointStore()
+        checkpoints.save(
+            AgentRunState(
+                run_id="queued-resume",
+                status=RunStatus.RUNNING,
+                messages=(
+                    Message(role="system", content="system"),
+                    Message(role="user", content="resume me"),
+                ),
+            )
+        )
+        agent = AsyncAgent(
+            provider=provider,
+            tools=AsyncToolRegistry(),
+            checkpoint_store=checkpoints,
+            admission_controller=controller,
+        )
+
+        first_run = asyncio.create_task(agent.run("hold capacity"))
+        await provider.entered.wait()
+        resume_run = asyncio.create_task(agent.resume("queued-resume"))
+        await asyncio.sleep(0)
+        assert controller.active == 1
+        assert controller.waiting == 1
+
+        provider.release.set()
+        assert await first_run == "done"
+        resumed = await resume_run
+        assert resumed.output == "done"
+        assert controller.active == 0
+        assert controller.waiting == 0
+
+    asyncio.run(run())

@@ -14,6 +14,7 @@ from collections.abc import Callable, Collection
 from typing import Any
 from uuid import uuid4
 
+from agent_engineering.admission import AdmissionPermit, AsyncAdmissionController
 from agent_engineering.async_tools import AsyncToolRegistry
 from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
 from agent_engineering.execution import (
@@ -57,6 +58,7 @@ class AsyncAgent:
         allowed_tools: Collection[str] | None = None,
         checkpoint_store: CheckpointStore | None = None,
         execution_ledger: ExecutionLedger | None = None,
+        admission_controller: AsyncAdmissionController | None = None,
     ) -> None:
         if isinstance(max_turns, bool) or not isinstance(max_turns, int) or max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -68,21 +70,48 @@ class AsyncAgent:
         self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
         self.checkpoint_store = checkpoint_store
         self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
+        self.admission_controller = admission_controller
         self.tools.schemas(self.allowed_tools)
 
     async def run(
-        self, user_input: str, *, run_control: RunControl | None = None
+        self,
+        user_input: str,
+        *,
+        run_control: RunControl | None = None,
+        admission_wait: bool = True,
+        admission_timeout: float | None = None,
     ) -> str:
         """Run a new conversation and return its final assistant text."""
-        return (await self.run_with_result(user_input, run_control=run_control)).output
+        return (
+            await self.run_with_result(
+                user_input,
+                run_control=run_control,
+                admission_wait=admission_wait,
+                admission_timeout=admission_timeout,
+            )
+        ).output
 
     async def run_with_result(
-        self, user_input: str, *, run_control: RunControl | None = None
+        self,
+        user_input: str,
+        *,
+        run_control: RunControl | None = None,
+        admission_wait: bool = True,
+        admission_timeout: float | None = None,
     ) -> AgentRunResult:
-        """Run a new conversation and return output plus execution counters."""
+        """Run a new conversation, acquiring configured runtime capacity first."""
         if not isinstance(user_input, str) or not user_input.strip():
             raise ValueError("user_input must not be empty")
+        permit = await self._acquire_admission(admission_wait, admission_timeout)
+        try:
+            return await self._run_new_run(user_input, run_control=run_control)
+        finally:
+            if permit is not None:
+                await permit.release()
 
+    async def _run_new_run(
+        self, user_input: str, *, run_control: RunControl | None
+    ) -> AgentRunResult:
         run_id = str(uuid4())
         messages = [
             Message(role="system", content=self.system_prompt),
@@ -105,6 +134,17 @@ class AsyncAgent:
             tool_call_count=0,
             run_control=run_control,
         )
+
+    async def _acquire_admission(
+        self, wait: bool, timeout: float | None
+    ) -> AdmissionPermit | None:
+        if self.admission_controller is None:
+            if not wait or timeout is not None:
+                raise ValueError(
+                    "admission_wait and admission_timeout require an admission_controller"
+                )
+            return None
+        return await self.admission_controller.acquire(wait=wait, timeout=timeout)
 
     def initialize_run(self, user_input: str, *, run_id: str | None = None) -> str:
         """Persist an initial RUNNING checkpoint for an externally queued run."""
@@ -140,9 +180,24 @@ class AsyncAgent:
         return run_id
 
     async def resume(
-        self, run_id: str, *, run_control: RunControl | None = None
+        self,
+        run_id: str,
+        *,
+        run_control: RunControl | None = None,
+        admission_wait: bool = True,
+        admission_timeout: float | None = None,
     ) -> AgentRunResult:
-        """Resume a RUNNING run from its last durable checkpoint."""
+        """Resume a RUNNING run, acquiring configured runtime capacity first."""
+        permit = await self._acquire_admission(admission_wait, admission_timeout)
+        try:
+            return await self._resume_admitted(run_id, run_control=run_control)
+        finally:
+            if permit is not None:
+                await permit.release()
+
+    async def _resume_admitted(
+        self, run_id: str, *, run_control: RunControl | None
+    ) -> AgentRunResult:
         if self.checkpoint_store is None:
             raise RuntimeError("resume requires a configured checkpoint_store")
         state = self.checkpoint_store.load(run_id)
