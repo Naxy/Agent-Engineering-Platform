@@ -282,6 +282,51 @@ class SQLiteFencedCheckpointStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    def save(
+        self, state: AgentRunState, *, expected_version: int | None = None
+    ) -> AgentRunState:
+        """Create an initial checkpoint exactly once, before a worker lease exists.
+
+        Subsequent mutations must use save_fenced() so lease validation and the
+        checkpoint write remain atomic. This method intentionally cannot update
+        an existing checkpoint.
+        """
+        expected = state.version if expected_version is None else expected_version
+        if expected != 0:
+            raise CheckpointConflict(
+                f"initial checkpoint for {state.run_id} must start at version 0"
+            )
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            lease = connection.execute(
+                "SELECT owner_id, expires_at FROM worker_leases WHERE run_id = ?",
+                (state.run_id,),
+            ).fetchone()
+            if lease is not None and float(lease["expires_at"]) > datetime.now(UTC).timestamp():
+                raise CheckpointLeaseRejected(
+                    f"cannot create an unfenced checkpoint while a worker lease is active: {state.run_id}"
+                )
+            existing = connection.execute(
+                "SELECT version FROM agent_checkpoints WHERE run_id = ?",
+                (state.run_id,),
+            ).fetchone()
+            if existing is not None:
+                raise CheckpointConflict(
+                    f"initial checkpoint already exists for {state.run_id}; use save_fenced"
+                )
+            committed = _committed_state(copy.deepcopy(state), 1, None)
+            payload = json.dumps(
+                committed.to_dict(), ensure_ascii=False, separators=(",", ":")
+            )
+            connection.execute(
+                """
+                INSERT INTO agent_checkpoints(run_id, version, state_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (state.run_id, committed.version, payload, committed.updated_at),
+            )
+            return copy.deepcopy(committed)
+
     def save_fenced(
         self,
         state: AgentRunState,
