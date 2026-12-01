@@ -111,6 +111,7 @@ def test_async_dispatcher_retries_when_run_lease_is_busy(tmp_path: Path) -> None
 
 def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> None:
     from agent_engineering.execution import (
+        SQLiteExecutionLedger,
         ToolExecutionContext,
         ToolExecutionRecord,
         ToolExecutionStatus,
