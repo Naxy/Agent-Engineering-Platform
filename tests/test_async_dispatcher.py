@@ -290,3 +290,54 @@ def test_async_dispatcher_heartbeat_prevents_competing_claim_during_slow_run(
         assert provider.calls == 1
 
     asyncio.run(scenario())
+
+
+
+def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
+    tmp_path: Path,
+) -> None:
+    import threading
+
+    async def scenario() -> None:
+        database = tmp_path / "lost-queue-lease.db"
+        provider_entered = asyncio.Event()
+        release_provider = asyncio.Event()
+        renew_attempted = threading.Event()
+
+        class BlockingProvider:
+            async def complete(self, messages, tools=()):
+                provider_entered.set()
+                await release_provider.wait()
+                return Message(role="assistant", content="stale result")
+
+        class LosingRenewQueue(SQLiteRunQueue):
+            def renew(self, task, lease_seconds, *, now=None):
+                renew_attempted.set()
+                return None
+
+        dispatcher, agent, _, provider = build_dispatcher(
+            database, BlockingProvider()
+        )
+        queue = LosingRenewQueue(database)
+        dispatcher.queue = queue
+        dispatcher.queue_lease_seconds = 0.3
+        await dispatcher.submit("Lease may be lost", run_id="async-lost-queue")
+
+        dispatch_task = asyncio.create_task(dispatcher.run_once())
+        await provider_entered.wait()
+        assert await asyncio.to_thread(renew_attempted.wait, 1)
+        release_provider.set()
+
+        outcome = await dispatch_task
+        state = await asyncio.to_thread(
+            agent.checkpoint_store.load, "async-lost-queue"
+        )
+        task = await asyncio.to_thread(queue.load, "async-lost-queue")
+
+        assert outcome is not None
+        assert "lost queue claim" in (outcome.error or "")
+        assert task is not None and task.status == QueueTaskStatus.CLAIMED
+        assert state is not None and state.status == RunStatus.RUNNING
+        assert [message.role for message in state.messages] == ["system", "user"]
+
+    asyncio.run(scenario())
