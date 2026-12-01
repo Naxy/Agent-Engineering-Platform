@@ -115,24 +115,35 @@ class AsyncRunDispatcher:
         if task is None:
             return None
         if self._stop.is_set():
-            await asyncio.to_thread(self.queue.retry, task, "dispatcher shutting down", 0)
+            retried = await asyncio.to_thread(
+                self.queue.retry, task, "dispatcher shutting down", 0
+            )
+            self._emit(
+                DispatchEventType.RETRY_SCHEDULED,
+                retried,
+                status="pending",
+                error_type="DispatcherShuttingDown",
+            )
             return None
+
         dispatch_started = time.perf_counter()
+        current_claim = [task]
         self._emit(DispatchEventType.CLAIM_ACQUIRED, task, status="claimed")
         self._emit(DispatchEventType.DISPATCH_STARTED, task, status="running")
         queue_lease_loss_reported = False
 
         def report_queue_lease_loss(error_type: str = "QueueLeaseLost") -> None:
             nonlocal queue_lease_loss_reported
-            if not queue_lease_loss_reported:
-                queue_lease_loss_reported = True
-                self._emit(
-                    DispatchEventType.QUEUE_LEASE_LOST,
-                    current_claim[0],
-                    status="lost",
-                    error_type=error_type,
-                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
-                )
+            if queue_lease_loss_reported:
+                return
+            queue_lease_loss_reported = True
+            self._emit(
+                DispatchEventType.QUEUE_LEASE_LOST,
+                current_claim[0],
+                status="lost",
+                error_type=error_type,
+                duration_ms=(time.perf_counter() - dispatch_started) * 1000,
+            )
 
         current_task = asyncio.current_task()
         if current_task is not None:
@@ -140,7 +151,6 @@ class AsyncRunDispatcher:
 
         stop_heartbeat = asyncio.Event()
         claim_lost = asyncio.Event()
-        current_claim = [task]
         interval = self.queue_lease_seconds / 3
 
         async def heartbeat() -> None:
@@ -176,7 +186,9 @@ class AsyncRunDispatcher:
         )
         try:
             ensure_claim()
-            state = await asyncio.to_thread(self.agent.checkpoint_store.load, task.run_id)
+            state = await asyncio.to_thread(
+                self.agent.checkpoint_store.load, task.run_id
+            )
             if state is None:
                 ensure_claim()
                 try:
@@ -210,31 +222,13 @@ class AsyncRunDispatcher:
                         "queue payload does not match the existing Agent checkpoint",
                     )
                     self._emit(
-                    DispatchEventType.DEAD_LETTERED, current_claim[0],
-                    status="dead", error_type="CheckpointConflict",
-                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
-                )
-                self._emit(
-                    DispatchEventType.DEAD_LETTERED, current_claim[0],
-                    status="dead", error_type="CheckpointFailed",
-                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
-                )
-                self._emit(
-                    DispatchEventType.DEAD_LETTERED, current_claim[0],
-                    status="dead", error_type="UnsupportedCheckpointStatus",
-                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
-                )
-                self._emit(
-                    DispatchEventType.DEAD_LETTERED, dead,
-                    status="dead", error_type=type(exc).__name__,
-                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
-                )
-                self._emit(
-                    DispatchEventType.DEAD_LETTERED, dead,
-                    status="dead", error_type=type(exc).__name__,
-                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
-                )
-                return AsyncDispatchResult(dead, error=dead.last_error)
+                        DispatchEventType.DEAD_LETTERED,
+                        dead,
+                        status="dead",
+                        error_type="CheckpointPayloadConflict",
+                        duration_ms=(time.perf_counter() - dispatch_started) * 1000,
+                    )
+                    return AsyncDispatchResult(dead, error=dead.last_error)
 
             ensure_claim()
             if state is not None and state.status == RunStatus.COMPLETED:
@@ -248,21 +242,24 @@ class AsyncRunDispatcher:
                     self.queue.complete, current_claim[0]
                 )
                 self._emit(
-                    DispatchEventType.DISPATCH_COMPLETED, current_claim[0],
+                    DispatchEventType.DISPATCH_COMPLETED,
+                    completed,
                     status="completed",
                     duration_ms=(time.perf_counter() - dispatch_started) * 1000,
                 )
-                self._emit(
-                DispatchEventType.DISPATCH_COMPLETED, current_claim[0],
-                status="completed",
-                duration_ms=(time.perf_counter() - dispatch_started) * 1000,
-            )
-            return AsyncDispatchResult(completed, result)
+                return AsyncDispatchResult(completed, result)
             if state is not None and state.status == RunStatus.FAILED:
                 dead = await asyncio.to_thread(
                     self.queue.dead_letter,
                     current_claim[0],
                     "Agent checkpoint is FAILED; manual review is required",
+                )
+                self._emit(
+                    DispatchEventType.DEAD_LETTERED,
+                    dead,
+                    status="dead",
+                    error_type="CheckpointFailed",
+                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
                 )
                 return AsyncDispatchResult(dead, error=dead.last_error)
             if state is not None and state.status != RunStatus.RUNNING:
@@ -271,6 +268,13 @@ class AsyncRunDispatcher:
                     current_claim[0],
                     f"unsupported checkpoint status: {state.status.value}",
                 )
+                self._emit(
+                    DispatchEventType.DEAD_LETTERED,
+                    dead,
+                    status="dead",
+                    error_type="UnsupportedCheckpointStatus",
+                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
+                )
                 return AsyncDispatchResult(dead, error=dead.last_error)
 
             result = await self.worker.resume(task.run_id, run_guard=ensure_claim)
@@ -278,12 +282,21 @@ class AsyncRunDispatcher:
             completed = await asyncio.to_thread(
                 self.queue.complete, current_claim[0]
             )
+            self._emit(
+                DispatchEventType.DISPATCH_COMPLETED,
+                completed,
+                status="completed",
+                duration_ms=(time.perf_counter() - dispatch_started) * 1000,
+            )
             return AsyncDispatchResult(completed, result)
         except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
-            self._emit(
+            event_type = (
                 DispatchEventType.RUN_LEASE_CONTENTION
                 if isinstance(exc, WorkerLeaseUnavailable)
-                else DispatchEventType.RUN_LEASE_LOST,
+                else DispatchEventType.RUN_LEASE_LOST
+            )
+            self._emit(
+                event_type,
                 current_claim[0],
                 status="contended" if isinstance(exc, WorkerLeaseUnavailable) else "lost",
                 error_type=type(exc).__name__,
@@ -297,12 +310,15 @@ class AsyncRunDispatcher:
                     self.retry_delay_seconds,
                 )
                 self._emit(
-                    DispatchEventType.RETRY_SCHEDULED, retried,
-                    status="pending", error_type=type(exc).__name__,
+                    DispatchEventType.RETRY_SCHEDULED,
+                    retried,
+                    status="pending",
+                    error_type=type(exc).__name__,
                     duration_ms=(time.perf_counter() - dispatch_started) * 1000,
                 )
                 return AsyncDispatchResult(retried, error=retried.last_error)
             except QueueLeaseLost:
+                report_queue_lease_loss()
                 current = await asyncio.to_thread(self.queue.load, task.run_id)
                 return AsyncDispatchResult(
                     current or task, error="queue claim expired before retry"
@@ -318,8 +334,16 @@ class AsyncRunDispatcher:
                     current_claim[0],
                     f"{type(exc).__name__}: {exc}",
                 )
+                self._emit(
+                    DispatchEventType.DEAD_LETTERED,
+                    dead,
+                    status="dead",
+                    error_type=type(exc).__name__,
+                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
+                )
                 return AsyncDispatchResult(dead, error=dead.last_error)
             except QueueLeaseLost:
+                report_queue_lease_loss()
                 current = await asyncio.to_thread(self.queue.load, task.run_id)
                 return AsyncDispatchResult(
                     current or task, error="queue claim expired before dead-lettering"
@@ -337,8 +361,16 @@ class AsyncRunDispatcher:
                     current_claim[0],
                     f"{type(exc).__name__}: {exc}",
                 )
+                self._emit(
+                    DispatchEventType.DEAD_LETTERED,
+                    dead,
+                    status="dead",
+                    error_type=type(exc).__name__,
+                    duration_ms=(time.perf_counter() - dispatch_started) * 1000,
+                )
                 return AsyncDispatchResult(dead, error=dead.last_error)
             except QueueLeaseLost:
+                report_queue_lease_loss()
                 current = await asyncio.to_thread(self.queue.load, task.run_id)
                 return AsyncDispatchResult(
                     current or task, error="queue claim expired before dead-lettering"
