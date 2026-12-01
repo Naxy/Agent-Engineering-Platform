@@ -315,7 +315,7 @@ def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
                 renew_attempted.set()
                 return None
 
-        dispatcher, agent, _, provider = build_dispatcher(
+        dispatcher, agent, _, _ = build_dispatcher(
             database, BlockingProvider()
         )
         queue = LosingRenewQueue(database)
