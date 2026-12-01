@@ -7,8 +7,8 @@ from typing import Any
 
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
-from agent_engineering.dispatch_events import DispatchEventType
 from agent_engineering.async_tools import AsyncToolRegistry
+from agent_engineering.dispatch_events import DispatchEventType
 from agent_engineering.checkpoint import (
     AgentRunState,
     RunStatus,
