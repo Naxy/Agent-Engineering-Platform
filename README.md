@@ -35,7 +35,8 @@ Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入
 - OpenAI Responses API 与 OpenAI-compatible Chat Completions Provider（同步与原生异步），支持 DashScope / Qwen 等兼容网关。
 - FunctionTool / ToolRegistry、Single Agent Tool Calling Loop 和工具 allowlist。
 - Agent Runtime 生命周期事件、Checkpoint / Resume、Tool Execution Ledger。
-- SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。\n- Native async durable execution：AsyncAgentWorker、AsyncRunDispatcher、queue/run lease heartbeat 与 fenced checkpoint persistence。
+- SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。
+- Native async durable execution：AsyncAgentWorker、AsyncRunDispatcher、queue/run lease heartbeat 与 fenced checkpoint persistence。
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
