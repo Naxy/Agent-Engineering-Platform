@@ -298,6 +298,8 @@ class AgentWorker:
                 run_guard()
             if run_guard is not None:
                 run_guard()
+            if run_guard is not None:
+                run_guard()
 
         try:
             result = self.agent.resume(run_id, run_guard=ensure_lease)
