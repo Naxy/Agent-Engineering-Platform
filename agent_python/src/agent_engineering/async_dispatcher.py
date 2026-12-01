@@ -77,8 +77,6 @@ class AsyncRunDispatcher:
         duration_ms: float | None = None,
     ) -> bool:
         """Deliver optional metadata-only events without affecting dispatch semantics."""
-        if self.event_handler is None:
-            return False
         event = DispatchEvent.create(
             event_type,
             dispatcher_id=self.owner_id,
