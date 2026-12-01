@@ -304,7 +304,8 @@ class SQLiteFencedCheckpointStore:
             ).fetchone()
             if lease is not None and float(lease["expires_at"]) > datetime.now(UTC).timestamp():
                 raise CheckpointLeaseRejected(
-                    f"cannot create an unfenced checkpoint while a worker lease is active: {state.run_id}"
+                    "cannot create an unfenced checkpoint while a worker lease "
+                    f"is active: {state.run_id}"
                 )
             existing = connection.execute(
                 "SELECT version FROM agent_checkpoints WHERE run_id = ?",
