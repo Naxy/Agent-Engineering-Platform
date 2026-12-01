@@ -82,10 +82,12 @@ from agent_engineering.queue import (
     QueueLeaseLost,
     QueueTask,
     QueueTaskStatus,
+    QueueSummary,
     RunQueue,
     RunQueueConflict,
     SQLiteRunQueue,
 )
+from agent_engineering.queue_metrics import record_queue_summary
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
 from agent_engineering.runtime_control import (
     CancellationToken,
@@ -250,6 +252,8 @@ __all__ = [
     "QueueLeaseLost",
     "QueueTask",
     "QueueTaskStatus",
+    "QueueSummary",
+    "record_queue_summary",
     "SpanKind",
     "SpanStatus",
     "SummaryEvaluation",
