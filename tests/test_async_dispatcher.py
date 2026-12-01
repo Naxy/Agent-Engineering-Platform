@@ -7,6 +7,7 @@ from typing import Any
 
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
+from agent_engineering.dispatch_events import DispatchEventType
 from agent_engineering.async_tools import AsyncToolRegistry
 from agent_engineering.checkpoint import (
     AgentRunState,
@@ -35,6 +36,7 @@ def build_dispatcher(
     database: Path,
     provider: Any | None = None,
     execution_ledger: Any | None = None,
+    event_handler: Any | None = None,
 ):
     selected_provider = provider or AsyncFinalProvider()
     checkpoints = SQLiteFencedCheckpointStore(database)
@@ -58,6 +60,7 @@ def build_dispatcher(
         owner_id="async-dispatcher",
         queue_lease_seconds=2,
         retry_delay_seconds=0,
+        event_handler=event_handler,
     )
     return dispatcher, agent, worker, selected_provider
 
@@ -365,5 +368,66 @@ def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
         assert task is not None and task.status == QueueTaskStatus.CLAIMED
         assert state is not None and state.status == RunStatus.RUNNING
         assert [message.role for message in state.messages] == ["system", "user"]
+
+    asyncio.run(scenario())
+
+
+
+def test_async_dispatcher_emits_metadata_only_lifecycle_events(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        events = []
+        dispatcher, _, _, _ = build_dispatcher(
+            tmp_path / "dispatch-events.db",
+            event_handler=events.append,
+        )
+        await dispatcher.submit("private task payload", run_id="event-run")
+        outcome = await dispatcher.run_once()
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.COMPLETED
+
+        await dispatcher.shutdown()
+
+        assert [event.event_type for event in events] == [
+            DispatchEventType.CLAIM_ACQUIRED,
+            DispatchEventType.DISPATCH_STARTED,
+            DispatchEventType.DISPATCH_COMPLETED,
+            DispatchEventType.DRAINING,
+            DispatchEventType.STOPPED,
+        ]
+        dispatch_events = events[:3]
+        assert all(event.run_id == "event-run" for event in dispatch_events)
+        assert all(event.dispatcher_id == "async-dispatcher" for event in dispatch_events)
+        assert all(event.worker_id == "async-agent-worker" for event in dispatch_events)
+        assert all(event.queue_lease_token == 1 for event in dispatch_events)
+        assert events[2].status == "completed"
+        assert events[2].duration_ms is not None
+        assert all(not hasattr(event, "user_input") for event in events)
+
+    asyncio.run(scenario())
+
+
+def test_async_dispatcher_telemetry_callback_failure_does_not_change_execution(
+    tmp_path: Path,
+) -> None:
+    def broken_handler(_event) -> None:
+        raise RuntimeError("telemetry backend unavailable")
+
+    async def scenario() -> None:
+        dispatcher, agent, _, provider = build_dispatcher(
+            tmp_path / "broken-events.db",
+            event_handler=broken_handler,
+        )
+        await dispatcher.submit("Still execute", run_id="event-handler-failure")
+        outcome = await dispatcher.run_once()
+
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.COMPLETED
+        assert outcome.agent_result is not None
+        assert outcome.agent_result.output == "async queued answer"
+        assert provider.calls == 1
+        checkpoint = await asyncio.to_thread(
+            agent.checkpoint_store.load, "event-handler-failure"
+        )
+        assert checkpoint is not None and checkpoint.status == RunStatus.COMPLETED
 
     asyncio.run(scenario())
