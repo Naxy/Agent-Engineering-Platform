@@ -103,7 +103,6 @@ def test_sqlite_concurrent_claim_has_single_winner(tmp_path: Any) -> None:
     assert winners[0].lease_token == 1
 
 
-
 @pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
 def test_claim_heartbeat_renews_visibility_lease(
     store_kind: str, tmp_path: Any
@@ -123,7 +122,6 @@ def test_claim_heartbeat_renews_visibility_lease(
     assert queue.claim("worker-b", 5, now=105) is None
 
     assert queue.renew(claim, 10, now=115) is None
-
 
 
 @pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
@@ -152,7 +150,6 @@ def test_expired_claim_cannot_mutate_task_without_takeover(
     assert current is not None
     assert current.status == QueueTaskStatus.CLAIMED
     assert current.lease_owner == "worker-a"
-
 
 
 @pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
@@ -194,6 +191,7 @@ def test_queue_summary_reports_counts_and_oldest_task_ages(
     assert summary.oldest_pending_age_seconds == 9
     assert summary.oldest_claimed_age_seconds == 25
     assert summary.observed_at == 40
+
 
 def test_empty_queue_summary_has_zero_counts_and_no_ages(tmp_path: Any) -> None:
     summary = SQLiteRunQueue(tmp_path / "empty-summary.db").summarize(now=100)
