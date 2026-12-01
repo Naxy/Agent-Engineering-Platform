@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from agent_engineering.agent import RunGuardRejected
 from agent_engineering.async_agent import AsyncAgent
-from agent_engineering.checkpoint import RunStatus
+from agent_engineering.checkpoint import CheckpointLeaseRejected, RunStatus
 from agent_engineering.execution import (
     ToolExecutionPreviouslyFailed,
     ToolOutcomeUnknown,
@@ -125,9 +125,18 @@ class AsyncRunDispatcher:
             state = await asyncio.to_thread(self.agent.checkpoint_store.load, task.run_id)
             if state is None:
                 ensure_claim()
-                await asyncio.to_thread(
-                    self.agent.initialize_run, task.user_input, run_id=task.run_id
-                )
+                try:
+                    await asyncio.to_thread(
+                        self.agent.initialize_run,
+                        task.user_input,
+                        run_id=task.run_id,
+                    )
+                except CheckpointLeaseRejected as exc:
+                    # An existing worker owns the run before its initial checkpoint
+                    # exists. Treat this as contention, not a permanent task failure.
+                    raise WorkerLeaseUnavailable(
+                        f"run is already leased: {task.run_id}"
+                    ) from exc
                 state = await asyncio.to_thread(
                     self.agent.checkpoint_store.load, task.run_id
                 )

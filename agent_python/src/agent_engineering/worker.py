@@ -450,6 +450,8 @@ class AsyncAgentWorker:
                 raise WorkerLeaseLost(
                     f"worker lost lease while resuming run: {run_id}"
                 )
+            if run_guard is not None:
+                run_guard()
 
         try:
             try:

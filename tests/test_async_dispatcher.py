@@ -18,7 +18,6 @@ from agent_engineering.queue import QueueTaskStatus, SQLiteRunQueue
 from agent_engineering.worker import (
     AsyncAgentWorker,
     SQLiteWorkerLeaseStore,
-    WorkerLeaseUnavailable,
 )
 
 
@@ -32,13 +31,18 @@ class AsyncFinalProvider:
         return Message(role="assistant", content="async queued answer")
 
 
-def build_dispatcher(database: Path, provider: Any | None = None):
+def build_dispatcher(
+    database: Path,
+    provider: Any | None = None,
+    execution_ledger: Any | None = None,
+):
     selected_provider = provider or AsyncFinalProvider()
     checkpoints = SQLiteFencedCheckpointStore(database)
     agent = AsyncAgent(
         provider=selected_provider,
         tools=AsyncToolRegistry(),
         checkpoint_store=checkpoints,
+        execution_ledger=execution_ledger,
     )
     worker = AsyncAgentWorker(
         agent,
@@ -74,7 +78,9 @@ def test_async_dispatcher_submits_and_executes_durable_run(tmp_path: Path) -> No
         assert provider.calls == 1
         state = agent.checkpoint_store.load("async-dispatch")
         assert state is not None and state.status == RunStatus.COMPLETED
-        assert (await asyncio.to_thread(dispatcher.queue.load, "async-dispatch")).status == QueueTaskStatus.COMPLETED
+        completed = await asyncio.to_thread(dispatcher.queue.load, "async-dispatch")
+        assert completed is not None
+        assert completed.status == QueueTaskStatus.COMPLETED
 
     asyncio.run(scenario())
 
@@ -104,12 +110,19 @@ def test_async_dispatcher_retries_when_run_lease_is_busy(tmp_path: Path) -> None
 
 
 def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> None:
-    from agent_engineering.execution import ToolExecutionRecord, ToolExecutionStatus
+    from agent_engineering.execution import (
+        SQLiteExecutionLedger,
+        ToolExecutionContext,
+        ToolExecutionRecord,
+        ToolExecutionStatus,
+    )
 
     async def scenario() -> None:
         database = tmp_path / "unknown.db"
         provider = AsyncFinalProvider()
-        dispatcher, agent, _, _ = build_dispatcher(database, provider)
+        dispatcher, agent, _, _ = build_dispatcher(
+            database, provider, execution_ledger=SQLiteExecutionLedger(database)
+        )
         await dispatcher.submit("Resume pending tool", run_id="async-unknown")
         agent.initialize_run("Resume pending tool", run_id="async-unknown")
         ledger = agent.execution_ledger
@@ -117,30 +130,41 @@ def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> N
             ToolExecutionRecord(
                 run_id="async-unknown",
                 tool_call_id="call-unknown",
-                idempotency_key="async-unknown:call-unknown",
+                idempotency_key=ToolExecutionContext.create(
+                    "async-unknown", "call-unknown"
+                ).idempotency_key,
                 tool_name="side_effect",
                 status=ToolExecutionStatus.RUNNING,
             )
         )
         from agent_engineering.models import ToolCall
+
         state = agent.checkpoint_store.load("async-unknown")
-        agent.checkpoint_store.save(
-            replace(
-                state,
-                messages=state.messages
-                + (
-                    Message(
-                        role="assistant",
-                        content=None,
-                        tool_calls=(
-                            ToolCall(
-                                id="call-unknown", name="side_effect", arguments={}
-                            ),
+        assert state is not None
+        lease_store = SQLiteWorkerLeaseStore(database)
+        lease = await asyncio.to_thread(
+            lease_store.acquire, "async-unknown", "test-fixture", 10
+        )
+        assert lease is not None
+        updated = replace(
+            state,
+            messages=state.messages
+            + (
+                Message(
+                    role="assistant",
+                    content=None,
+                    tool_calls=(
+                        ToolCall(
+                            id="call-unknown", name="side_effect", arguments={}
                         ),
                     ),
                 ),
-            )
+            ),
         )
+        await asyncio.to_thread(
+            agent.checkpoint_store.save_fenced, updated, lease
+        )
+        await asyncio.to_thread(lease_store.release, lease)
 
         outcome = await dispatcher.run_once()
         assert outcome is not None
@@ -158,7 +182,9 @@ def test_async_dispatcher_shutdown_stops_future_claims(tmp_path: Path) -> None:
         await dispatcher.shutdown()
 
         assert await dispatcher.run_once() is None
-        assert (await asyncio.to_thread(dispatcher.queue.load, "async-shutdown")).status == QueueTaskStatus.PENDING
+        pending = await asyncio.to_thread(dispatcher.queue.load, "async-shutdown")
+        assert pending is not None
+        assert pending.status == QueueTaskStatus.PENDING
         assert provider.calls == 0
 
     asyncio.run(scenario())
@@ -268,17 +294,17 @@ def test_async_dispatcher_heartbeat_prevents_competing_claim_during_slow_run(
             agent=second_agent,
             worker=second_worker,
             owner_id="second-dispatcher",
-            queue_lease_seconds=0.06,
+            queue_lease_seconds=0.3,
             retry_delay_seconds=0,
         )
-        first.queue_lease_seconds = 0.06
+        first.queue_lease_seconds = 0.3
         first.worker.lease_seconds = 1
         first.worker.heartbeat_interval = 0.1
         await first.submit("Competing run", run_id="async-compete")
 
         first_task = asyncio.create_task(first.run_once())
         await entered.wait()
-        await asyncio.sleep(0.09)
+        await asyncio.sleep(0.45)
         second_outcome = await second.run_once()
         assert second_outcome is None
         assert provider.calls == 1
@@ -288,5 +314,56 @@ def test_async_dispatcher_heartbeat_prevents_competing_claim_during_slow_run(
         assert first_outcome is not None
         assert first_outcome.task.status == QueueTaskStatus.COMPLETED
         assert provider.calls == 1
+
+    asyncio.run(scenario())
+
+
+
+def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
+    tmp_path: Path,
+) -> None:
+    import threading
+
+    async def scenario() -> None:
+        database = tmp_path / "lost-queue-lease.db"
+        provider_entered = asyncio.Event()
+        release_provider = asyncio.Event()
+        renew_attempted = threading.Event()
+
+        class BlockingProvider:
+            async def complete(self, messages, tools=()):
+                provider_entered.set()
+                await release_provider.wait()
+                return Message(role="assistant", content="stale result")
+
+        class LosingRenewQueue(SQLiteRunQueue):
+            def renew(self, task, lease_seconds, *, now=None):
+                renew_attempted.set()
+                return None
+
+        dispatcher, agent, _, _ = build_dispatcher(
+            database, BlockingProvider()
+        )
+        queue = LosingRenewQueue(database)
+        dispatcher.queue = queue
+        dispatcher.queue_lease_seconds = 0.3
+        await dispatcher.submit("Lease may be lost", run_id="async-lost-queue")
+
+        dispatch_task = asyncio.create_task(dispatcher.run_once())
+        await provider_entered.wait()
+        assert await asyncio.to_thread(renew_attempted.wait, 1)
+        release_provider.set()
+
+        outcome = await dispatch_task
+        state = await asyncio.to_thread(
+            agent.checkpoint_store.load, "async-lost-queue"
+        )
+        task = await asyncio.to_thread(queue.load, "async-lost-queue")
+
+        assert outcome is not None
+        assert "lost queue claim" in (outcome.error or "")
+        assert task is not None and task.status == QueueTaskStatus.CLAIMED
+        assert state is not None and state.status == RunStatus.RUNNING
+        assert [message.role for message in state.messages] == ["system", "user"]
 
     asyncio.run(scenario())

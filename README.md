@@ -24,9 +24,9 @@
 
 ## 当前阶段
 
-**Phase 5：Durable Async Execution（架构方案评审中）**
+**Phase 5：Durable Async Execution（5.4 收尾，5.5 运维集成推进中）**
 
-Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 将把 AsyncAgent 接入现有持久化 RunQueue 与 Worker Lease，并重点解决 fencing token 与 Checkpoint 原子提交，构建可恢复的异步 Worker 执行链路。
+Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 正在将 AsyncAgent 接入持久化 RunQueue、Worker Lease、Fenced Checkpoint 和执行账本，形成可恢复的异步 Worker 执行链路。
 
 ## 已实现能力
 
@@ -36,6 +36,7 @@ Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入
 - FunctionTool / ToolRegistry、Single Agent Tool Calling Loop 和工具 allowlist。
 - Agent Runtime 生命周期事件、Checkpoint / Resume、Tool Execution Ledger。
 - SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。
+- Native async durable execution：AsyncAgentWorker、AsyncRunDispatcher、queue/run lease heartbeat 与 fenced checkpoint persistence。
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
@@ -171,6 +172,20 @@ See [Observability Correlation Context V1](docs/phase-2/observability-correlatio
 
 Run the offline [end-to-end observability demo](examples/observability_end_to_end.py) to see correlated structured logs, Agent/Task traces, and low-cardinality metrics. See [the walkthrough](docs/phase-2/observability-demo.md) for setup and limitations.
 
+
+
+## Durable Async Worker（Phase 5）
+
+Submit durable Agent runs, start a worker, and inspect queue/checkpoint state with the [durable async worker example](examples/durable_async_worker.py):
+
+~~~powershell
+python -m pip install -e ".[async-openai]"
+python examples/durable_async_worker.py submit "What is 23 multiplied by 19?" --run-id demo-001
+python examples/durable_async_worker.py worker --owner-id worker-a
+python examples/durable_async_worker.py status demo-001
+~~~
+
+See [Durable Async Operations](docs/phase-5/operations.md) for restart recovery, competing workers, graceful drain, dead-letter inspection, and SQLite operational boundaries.
 
 ## Native Async Runtime（Phase 4）
 
