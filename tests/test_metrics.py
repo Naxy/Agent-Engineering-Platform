@@ -127,7 +127,6 @@ def test_worker_resume_emits_resume_metrics() -> None:
     assert any(p.name == "worker.resume.duration_ms" for p in points)
 
 
-
 def test_queue_summary_records_low_cardinality_observations(tmp_path) -> None:
     from agent_engineering.queue import SQLiteRunQueue
     from agent_engineering.queue_metrics import record_queue_summary
