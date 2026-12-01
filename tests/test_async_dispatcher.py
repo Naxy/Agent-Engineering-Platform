@@ -9,6 +9,7 @@ from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
 from agent_engineering.async_tools import AsyncToolRegistry
 from agent_engineering.checkpoint import (
+    AgentRunState,
     RunStatus,
     SQLiteFencedCheckpointStore,
 )
@@ -188,5 +189,104 @@ def test_async_dispatcher_shutdown_drains_active_run(tmp_path: Path) -> None:
         await shutdown_task
         assert outcome is not None
         assert outcome.task.status == QueueTaskStatus.COMPLETED
+
+    asyncio.run(scenario())
+
+
+def test_async_dispatcher_reconciles_completed_checkpoint_after_queue_claim_expiry(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        database = tmp_path / "reconcile.db"
+        dispatcher, agent, _, provider = build_dispatcher(database)
+        await dispatcher.submit("Already completed", run_id="async-reconcile")
+        old_claim = await asyncio.to_thread(
+            dispatcher.queue.claim, "crashed-dispatcher", 0.01
+        )
+        assert old_claim is not None
+        agent.checkpoint_store.save(
+            AgentRunState(
+                run_id="async-reconcile",
+                status=RunStatus.COMPLETED,
+                messages=(
+                    Message(role="system", content="system"),
+                    Message(role="user", content="Already completed"),
+                    Message(role="assistant", content="recovered output"),
+                ),
+                current_turn=2,
+                output="recovered output",
+            )
+        )
+
+        await asyncio.sleep(0.02)
+        outcome = await dispatcher.run_once()
+
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.COMPLETED
+        assert outcome.agent_result is not None
+        assert outcome.agent_result.output == "recovered output"
+        assert provider.calls == 0
+        assert dispatcher.queue.load("async-reconcile").status == QueueTaskStatus.COMPLETED
+
+    asyncio.run(scenario())
+
+
+def test_async_dispatcher_heartbeat_prevents_competing_claim_during_slow_run(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        database = tmp_path / "competing-dispatchers.db"
+
+        class BlockingProvider:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            async def complete(self, messages, tools=()):
+                self.calls += 1
+                entered.set()
+                await release.wait()
+                return Message(role="assistant", content="single execution")
+
+        provider = BlockingProvider()
+        first, _, _, _ = build_dispatcher(database, provider)
+        second_agent = AsyncAgent(
+            provider=provider,
+            tools=AsyncToolRegistry(),
+            checkpoint_store=SQLiteFencedCheckpointStore(database),
+        )
+        second_worker = AsyncAgentWorker(
+            second_agent,
+            SQLiteWorkerLeaseStore(database),
+            owner_id="second-worker",
+            lease_seconds=1,
+            heartbeat_interval=0.1,
+        )
+        second = AsyncRunDispatcher(
+            queue=SQLiteRunQueue(database),
+            agent=second_agent,
+            worker=second_worker,
+            owner_id="second-dispatcher",
+            queue_lease_seconds=0.06,
+            retry_delay_seconds=0,
+        )
+        first.queue_lease_seconds = 0.06
+        first.worker.lease_seconds = 1
+        first.worker.heartbeat_interval = 0.1
+        await first.submit("Competing run", run_id="async-compete")
+
+        first_task = asyncio.create_task(first.run_once())
+        await entered.wait()
+        await asyncio.sleep(0.09)
+        second_outcome = await second.run_once()
+        assert second_outcome is None
+        assert provider.calls == 1
+
+        release.set()
+        first_outcome = await first_task
+        assert first_outcome is not None
+        assert first_outcome.task.status == QueueTaskStatus.COMPLETED
+        assert provider.calls == 1
 
     asyncio.run(scenario())
