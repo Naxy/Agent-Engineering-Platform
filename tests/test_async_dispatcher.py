@@ -449,3 +449,33 @@ def test_async_dispatcher_telemetry_callback_failure_does_not_change_execution(
         assert checkpoint is not None and checkpoint.status == RunStatus.COMPLETED
 
     asyncio.run(scenario())
+
+
+def test_async_dispatcher_records_metrics_without_event_callback(tmp_path: Path) -> None:
+    from agent_engineering.metrics import InMemoryMetricsRecorder
+
+    async def scenario() -> None:
+        recorder = InMemoryMetricsRecorder()
+        dispatcher, _, _, _ = build_dispatcher(
+            tmp_path / "dispatch-metrics.db",
+            metrics_recorder=recorder,
+        )
+        await dispatcher.submit("Metric task", run_id="metrics-run")
+        outcome = await dispatcher.run_once()
+
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.COMPLETED
+        points = recorder.snapshot()
+        assert any(
+            point.name == "dispatcher.events"
+            and dict(point.labels).get("event_type") == "dispatch.claim_acquired"
+            for point in points
+        )
+        assert any(
+            point.name == "dispatcher.duration_ms"
+            and dict(point.labels).get("status") == "completed"
+            for point in points
+        )
+        assert all("metrics-run" not in repr(point) for point in points)
+
+    asyncio.run(scenario())
