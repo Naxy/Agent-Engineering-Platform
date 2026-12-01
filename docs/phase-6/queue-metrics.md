@@ -21,6 +21,7 @@ record_queue_summary(queue, recorder, now=...) reuses the existing MetricsRecord
 | queue.tasks | observation | status = pending / claimed / completed / dead |
 | queue.oldest_pending_age_seconds | observation | none |
 | queue.oldest_claimed_age_seconds | observation | none |
+| queue.wait_duration_seconds | observation | none (first claim only) |
 | dispatcher.events | counter | event_type |
 | dispatcher.duration_ms | observation | optional status |
 
