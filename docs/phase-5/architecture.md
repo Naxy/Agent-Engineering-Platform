@@ -1,6 +1,6 @@
 # Phase 5 · Durable Async Execution
 
-**Status:** Architecture approved; 5.1 fenced persistence and 5.2 async worker merged. 5.3 async dispatcher implementation in review.
+**Status:** 5.1 fenced persistence, 5.2 async worker, and 5.3 async dispatcher are implemented. 5.4 recovery/concurrency is in final verification. 5.5 operational integration is in progress.
 
 ## Goal
 
@@ -69,7 +69,7 @@ Acceptance:
 
 ### 5.5 Operational integration
 
-Add a runnable durable async worker example and an operations guide covering configuration, worker identity, polling, concurrency, shutdown, lease expiry, retries, dead letters, and reconciliation.
+The runnable example is `examples/durable_async_worker.py`; the operational guide is [Durable Async Operations](operations.md). It covers durable submission, worker polling, status/dead-letter inspection, graceful drain, and restart recovery.
 
 Acceptance:
 
