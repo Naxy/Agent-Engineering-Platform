@@ -164,37 +164,36 @@ def test_queue_summary_reports_counts_and_oldest_task_ages(
         if store_kind == "memory"
         else SQLiteRunQueue(tmp_path / "summary.db")
     )
-    queue.submit("pending-old", "old pending", now=10)
-    queue.submit("pending-new", "new pending", now=20)
-    queue.submit("claimed-old", "old claimed", now=15)
-    queue.submit("completed", "done", now=5)
-    queue.submit("dead", "dead", now=6)
+    queue.submit("old-pending", "old pending", now=10)
+    queue.submit("claimed", "claimed", now=15)
+    queue.submit("completed", "done", now=20)
+    queue.submit("dead", "dead", now=25)
 
-    claimed = queue.claim("worker-a", 30, now=25)
-    assert claimed is not None and claimed.run_id == "pending-old"
-    # Return the first task to pending, then claim the next task.
-    queue.retry(claimed, "retry", delay_seconds=0, now=26)
-    claimed = queue.claim("worker-b", 30, now=27)
-    assert claimed is not None and claimed.run_id == "pending-new"
-    queue.complete(claimed, now=28)
+    first = queue.claim("worker-a", 30, now=30)
+    assert first is not None and first.run_id == "old-pending"
+    queue.complete(first, now=31)
 
-    claimed = queue.claim("worker-c", 30, now=29)
-    assert claimed is not None and claimed.run_id == "pending-old"
-    queue.dead_letter(claimed, "manual", now=30)
+    second = queue.claim("worker-b", 30, now=32)
+    assert second is not None and second.run_id == "claimed"
+    third = queue.claim("worker-c", 30, now=33)
+    assert third is not None and third.run_id == "completed"
+    queue.complete(third, now=34)
 
-    # One task is claimed; the remaining task is pending.
+    fourth = queue.claim("worker-d", 30, now=35)
+    assert fourth is not None and fourth.run_id == "dead"
+    queue.dead_letter(fourth, "manual", now=36)
     queue.submit("still-pending", "pending", now=31)
+
     summary = queue.summarize(now=40)
 
     assert summary.pending == 1
-    assert summary.claimed == 0
-    assert summary.completed == 1
+    assert summary.claimed == 1
+    assert summary.completed == 2
     assert summary.dead == 1
-    assert summary.total == 3
+    assert summary.total == 5
     assert summary.oldest_pending_age_seconds == 9
-    assert summary.oldest_claimed_age_seconds is None
+    assert summary.oldest_claimed_age_seconds == 25
     assert summary.observed_at == 40
-
 
 def test_empty_queue_summary_has_zero_counts_and_no_ages(tmp_path: Any) -> None:
     summary = SQLiteRunQueue(tmp_path / "empty-summary.db").summarize(now=100)
