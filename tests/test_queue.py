@@ -198,3 +198,54 @@ def test_empty_queue_summary_has_zero_counts_and_no_ages(tmp_path: Any) -> None:
     assert summary.total == 0
     assert summary.oldest_pending_age_seconds is None
     assert summary.oldest_claimed_age_seconds is None
+
+
+def test_sqlite_queue_summary_migrates_existing_queue_rows(tmp_path: Any) -> None:
+    import sqlite3
+
+    database = tmp_path / "legacy-queue.db"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            CREATE TABLE agent_run_queue (
+                run_id TEXT PRIMARY KEY,
+                user_input TEXT NOT NULL,
+                status TEXT NOT NULL,
+                attempts INTEGER NOT NULL,
+                max_attempts INTEGER NOT NULL,
+                available_at REAL NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                lease_owner TEXT,
+                lease_expires_at REAL,
+                lease_token INTEGER NOT NULL,
+                last_error TEXT
+            )
+            """
+        )
+        connection.executemany(
+            """
+            INSERT INTO agent_run_queue VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            )
+            """,
+            [
+                ("legacy-pending", "pending", "pending", 0, 3, 10, 10, 10, None, None, 0, None),
+                ("legacy-done", "done", "completed", 1, 3, 10, 10, 20, None, None, 1, None),
+            ],
+        )
+
+    queue = SQLiteRunQueue(database)
+    initial = queue.summarize(now=30)
+    assert initial.pending == 1
+    assert initial.completed == 1
+
+    claim = queue.claim("worker-migration", 10, now=30)
+    assert claim is not None and claim.run_id == "legacy-pending"
+    queue.complete(claim, now=31)
+
+    migrated = queue.summarize(now=32)
+    assert migrated.pending == 0
+    assert migrated.claimed == 0
+    assert migrated.completed == 2
+    assert migrated.total == 2
