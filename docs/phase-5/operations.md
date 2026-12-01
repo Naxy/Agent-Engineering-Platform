@@ -1,6 +1,6 @@
 # Phase 5 · Durable Async Operations
 
-> **Status:** Operational integration in progress. This guide describes the SQLite single-host worker path; it is not a multi-host deployment recipe.
+> **Status:** Operational CLI and Worker path are merged. Local smoke verification has covered installation, submission, status/dead-letter inspection, and a completed real Worker run. Graceful-stop confirmation and abrupt-crash recovery remain manual acceptance exercises. This guide describes the SQLite single-host worker path; it is not a multi-host deployment recipe.
 
 ## Local verification
 

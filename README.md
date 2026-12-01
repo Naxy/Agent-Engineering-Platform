@@ -24,9 +24,9 @@
 
 ## 当前阶段
 
-**Phase 5：Durable Async Execution（5.4 收尾，5.5 运维集成推进中）**
+**Phase 5：Durable Async Execution（实现已合并；本机 Worker smoke test 已通过，优雅关闭与崩溃恢复演练待补）**
 
-Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 正在将 AsyncAgent 接入持久化 RunQueue、Worker Lease、Fenced Checkpoint 和执行账本，形成可恢复的异步 Worker 执行链路。
+Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 已将 AsyncAgent 接入持久化 RunQueue、Worker Lease、Fenced Checkpoint 和执行账本。5.5 运维 CLI 的本机安装、提交、状态查询、死信查询及真实 Worker 完成路径已验证；优雅关闭后的状态确认与进程崩溃恢复演练仍列为待完成验收项。
 
 ## 已实现能力
 
