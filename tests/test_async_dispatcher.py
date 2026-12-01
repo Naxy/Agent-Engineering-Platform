@@ -90,7 +90,10 @@ def test_async_dispatcher_submits_and_executes_durable_run(tmp_path: Path) -> No
 
 def test_async_dispatcher_retries_when_run_lease_is_busy(tmp_path: Path) -> None:
     async def scenario() -> None:
-        dispatcher, _, worker, provider = build_dispatcher(tmp_path / "busy.db")
+        events = []
+        dispatcher, _, worker, provider = build_dispatcher(
+            tmp_path / "busy.db", event_handler=events.append
+        )
         await dispatcher.submit("Retry me", run_id="async-busy")
         held = await asyncio.to_thread(
             worker.lease_store.acquire, "async-busy", "other-worker", 10
@@ -101,6 +104,10 @@ def test_async_dispatcher_retries_when_run_lease_is_busy(tmp_path: Path) -> None
         assert first is not None
         assert first.task.status == QueueTaskStatus.PENDING
         assert "WorkerLeaseUnavailable" in (first.error or "")
+        assert [event.event_type for event in events][-2:] == [
+            DispatchEventType.RUN_LEASE_CONTENTION,
+            DispatchEventType.RETRY_SCHEDULED,
+        ]
         assert provider.calls == 0
 
         await asyncio.to_thread(worker.lease_store.release, held)
@@ -123,8 +130,12 @@ def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> N
     async def scenario() -> None:
         database = tmp_path / "unknown.db"
         provider = AsyncFinalProvider()
+        events = []
         dispatcher, agent, _, _ = build_dispatcher(
-            database, provider, execution_ledger=SQLiteExecutionLedger(database)
+            database,
+            provider,
+            execution_ledger=SQLiteExecutionLedger(database),
+            event_handler=events.append,
         )
         await dispatcher.submit("Resume pending tool", run_id="async-unknown")
         agent.initialize_run("Resume pending tool", run_id="async-unknown")
@@ -173,6 +184,8 @@ def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> N
         assert outcome is not None
         assert outcome.task.status == QueueTaskStatus.DEAD
         assert "ToolOutcomeUnknown" in (outcome.error or "")
+        assert events[-1].event_type == DispatchEventType.DEAD_LETTERED
+        assert events[-1].error_type == "ToolOutcomeUnknown"
         assert provider.calls == 0
 
     asyncio.run(scenario())
@@ -344,8 +357,9 @@ def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
                 renew_attempted.set()
                 return None
 
+        events = []
         dispatcher, agent, _, _ = build_dispatcher(
-            database, BlockingProvider()
+            database, BlockingProvider(), event_handler=events.append
         )
         queue = LosingRenewQueue(database)
         dispatcher.queue = queue
@@ -365,6 +379,10 @@ def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
 
         assert outcome is not None
         assert "lost queue claim" in (outcome.error or "")
+        assert any(
+            event.event_type == DispatchEventType.QUEUE_LEASE_LOST
+            for event in events
+        )
         assert task is not None and task.status == QueueTaskStatus.CLAIMED
         assert state is not None and state.status == RunStatus.RUNNING
         assert [message.role for message in state.messages] == ["system", "user"]
