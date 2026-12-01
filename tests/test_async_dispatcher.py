@@ -474,6 +474,11 @@ def test_async_dispatcher_records_metrics_without_event_callback(tmp_path: Path)
             for point in points
         )
         assert any(
+            point.name == "queue.wait_duration_seconds"
+            and point.kind.value == "observation"
+            for point in points
+        )
+        assert any(
             point.name == "dispatcher.duration_ms"
             and dict(point.labels).get("status") == "completed"
             for point in points
