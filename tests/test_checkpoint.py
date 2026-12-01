@@ -5,6 +5,7 @@ import pytest
 from agent_engineering.checkpoint import (
     AgentRunState,
     CheckpointConflict,
+    CheckpointLeaseRejected,
     InMemoryCheckpointStore,
     RunStatus,
     SQLiteCheckpointStore,
@@ -113,6 +114,21 @@ def test_fenced_checkpoint_store_allows_only_one_initial_unfenced_save(tmp_path:
     assert committed.version == 2
     assert committed.status == RunStatus.COMPLETED
     assert store.load(initial.run_id) == committed
+
+
+def test_fenced_checkpoint_store_rejects_initial_save_during_active_lease(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "fenced-active-lease.db"
+    store = SQLiteFencedCheckpointStore(database)
+    lease_store = SQLiteWorkerLeaseStore(database)
+    lease = lease_store.acquire("run-123", "worker-a", 30)
+    assert lease is not None
+
+    with pytest.raises(CheckpointLeaseRejected, match="worker lease is active"):
+        store.save(make_state())
+
+    assert store.load("run-123") is None
 
 
 def test_checkpoint_state_rejects_invalid_counters() -> None:
