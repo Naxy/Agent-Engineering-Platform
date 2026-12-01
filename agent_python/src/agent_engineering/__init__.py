@@ -80,9 +80,9 @@ from agent_engineering.provider import AsyncLLMProvider
 from agent_engineering.queue import (
     InMemoryRunQueue,
     QueueLeaseLost,
+    QueueSummary,
     QueueTask,
     QueueTaskStatus,
-    QueueSummary,
     RunQueue,
     RunQueueConflict,
     SQLiteRunQueue,
