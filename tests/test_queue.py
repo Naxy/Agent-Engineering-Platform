@@ -152,3 +152,52 @@ def test_expired_claim_cannot_mutate_task_without_takeover(
     assert current is not None
     assert current.status == QueueTaskStatus.CLAIMED
     assert current.lease_owner == "worker-a"
+
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "sqlite"])
+def test_queue_summary_reports_counts_and_oldest_task_ages(
+    store_kind: str, tmp_path: Any
+) -> None:
+    queue = (
+        InMemoryRunQueue()
+        if store_kind == "memory"
+        else SQLiteRunQueue(tmp_path / "summary.db")
+    )
+    queue.submit("pending-old", "old pending", now=10)
+    queue.submit("pending-new", "new pending", now=20)
+    queue.submit("claimed-old", "old claimed", now=15)
+    queue.submit("completed", "done", now=5)
+    queue.submit("dead", "dead", now=6)
+
+    claimed = queue.claim("worker-a", 30, now=25)
+    assert claimed is not None and claimed.run_id == "pending-old"
+    # Return the first task to pending, then claim the next task.
+    queue.retry(claimed, "retry", delay_seconds=0, now=26)
+    claimed = queue.claim("worker-b", 30, now=27)
+    assert claimed is not None and claimed.run_id == "pending-new"
+    queue.complete(claimed, now=28)
+
+    claimed = queue.claim("worker-c", 30, now=29)
+    assert claimed is not None and claimed.run_id == "pending-old"
+    queue.dead_letter(claimed, "manual", now=30)
+
+    # One task is claimed; the remaining task is pending.
+    queue.submit("still-pending", "pending", now=31)
+    summary = queue.summarize(now=40)
+
+    assert summary.pending == 1
+    assert summary.claimed == 0
+    assert summary.completed == 1
+    assert summary.dead == 1
+    assert summary.total == 3
+    assert summary.oldest_pending_age_seconds == 9
+    assert summary.oldest_claimed_age_seconds is None
+    assert summary.observed_at == 40
+
+
+def test_empty_queue_summary_has_zero_counts_and_no_ages(tmp_path: Any) -> None:
+    summary = SQLiteRunQueue(tmp_path / "empty-summary.db").summarize(now=100)
+    assert summary.total == 0
+    assert summary.oldest_pending_age_seconds is None
+    assert summary.oldest_claimed_age_seconds is None
