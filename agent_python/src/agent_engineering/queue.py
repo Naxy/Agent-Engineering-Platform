@@ -307,6 +307,62 @@ class SQLiteRunQueue:
             )
             connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS agent_run_queue_stats (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    pending INTEGER NOT NULL,
+                    claimed INTEGER NOT NULL,
+                    completed INTEGER NOT NULL,
+                    dead INTEGER NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO agent_run_queue_stats(
+                    singleton, pending, claimed, completed, dead
+                )
+                SELECT 1,
+                    COALESCE(SUM(status = 'pending'), 0),
+                    COALESCE(SUM(status = 'claimed'), 0),
+                    COALESCE(SUM(status = 'completed'), 0),
+                    COALESCE(SUM(status = 'dead'), 0)
+                FROM agent_run_queue
+                """
+            )
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_agent_run_queue_stats_insert
+                AFTER INSERT ON agent_run_queue
+                BEGIN
+                    UPDATE agent_run_queue_stats
+                    SET pending = pending + (NEW.status = 'pending'),
+                        claimed = claimed + (NEW.status = 'claimed'),
+                        completed = completed + (NEW.status = 'completed'),
+                        dead = dead + (NEW.status = 'dead')
+                    WHERE singleton = 1;
+                END
+                """
+            )
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_agent_run_queue_stats_status
+                AFTER UPDATE OF status ON agent_run_queue
+                WHEN OLD.status != NEW.status
+                BEGIN
+                    UPDATE agent_run_queue_stats
+                    SET pending = pending - (OLD.status = 'pending')
+                                  + (NEW.status = 'pending'),
+                        claimed = claimed - (OLD.status = 'claimed')
+                                  + (NEW.status = 'claimed'),
+                        completed = completed - (OLD.status = 'completed')
+                                    + (NEW.status = 'completed'),
+                        dead = dead - (OLD.status = 'dead') + (NEW.status = 'dead')
+                    WHERE singleton = 1;
+                END
+                """
+            )
+            connection.execute(
+                """
                 CREATE INDEX IF NOT EXISTS idx_agent_run_queue_ready
                 ON agent_run_queue(status, available_at, created_at)
                 """
@@ -535,28 +591,33 @@ class SQLiteRunQueue:
 
     def summarize(self, *, now: float | None = None) -> QueueSummary:
         timestamp = _resolve_timestamp(now)
-        # A covering index keeps the aggregate result bounded to at most four rows.
+        # Counts are maintained transactionally by SQLite triggers; oldest ages
+        # use indexed MIN lookups and never hydrate task payload rows.
         with self._connection() as connection:
-            rows = connection.execute(
+            counts_row = connection.execute(
                 """
-                SELECT status, COUNT(*) AS task_count, MIN(created_at) AS oldest_created
-                FROM agent_run_queue INDEXED BY idx_agent_run_queue_status_created
-                GROUP BY status
+                SELECT pending, claimed, completed, dead
+                FROM agent_run_queue_stats WHERE singleton = 1
                 """
-            ).fetchall()
-        counts = {status: 0 for status in QueueTaskStatus}
-        oldest: dict[QueueTaskStatus, float | None] = {
-            status: None for status in QueueTaskStatus
-        }
-        for row in rows:
-            status = QueueTaskStatus(row["status"])
-            counts[status] = int(row["task_count"])
-            oldest[status] = (
-                float(row["oldest_created"])
-                if row["oldest_created"] is not None else None
-            )
-        pending_created = oldest[QueueTaskStatus.PENDING]
-        claimed_created = oldest[QueueTaskStatus.CLAIMED]
+            ).fetchone()
+            pending_row = connection.execute(
+                "SELECT MIN(created_at) AS oldest FROM agent_run_queue "
+                "WHERE status = ?",
+                (QueueTaskStatus.PENDING.value,),
+            ).fetchone()
+            claimed_row = connection.execute(
+                "SELECT MIN(created_at) AS oldest FROM agent_run_queue "
+                "WHERE status = ?",
+                (QueueTaskStatus.CLAIMED.value,),
+            ).fetchone()
+        if counts_row is None:
+            raise RuntimeError("queue aggregate state is not initialized")
+        pending_created = (
+            float(pending_row["oldest"]) if pending_row["oldest"] is not None else None
+        )
+        claimed_created = (
+            float(claimed_row["oldest"]) if claimed_row["oldest"] is not None else None
+        )
         return QueueSummary(
             pending=counts[QueueTaskStatus.PENDING],
             claimed=counts[QueueTaskStatus.CLAIMED],
