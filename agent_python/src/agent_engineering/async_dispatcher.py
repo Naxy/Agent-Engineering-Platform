@@ -146,6 +146,13 @@ class AsyncRunDispatcher:
 
         dispatch_started = time.perf_counter()
         current_claim = [task]
+        if task.attempts == 1:
+            record_metric(
+                self.metrics_recorder,
+                "queue.wait_duration_seconds",
+                max(0.0, time.time() - task.created_at),
+                kind=MetricKind.OBSERVATION,
+            )
         self._emit(DispatchEventType.CLAIM_ACQUIRED, task, status="claimed")
         self._emit(DispatchEventType.DISPATCH_STARTED, task, status="running")
         queue_lease_loss_reported = False
