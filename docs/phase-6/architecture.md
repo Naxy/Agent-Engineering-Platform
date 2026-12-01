@@ -1,6 +1,6 @@
 # Phase 6 · Durable Execution Observability
 
-**Status:** Proposed — architecture review required before implementation.
+**Status:** Accepted — Phase 6 implementation is underway; 6.1 dispatch event contract is the first delivery slice.
 
 ## Goal
 
@@ -26,7 +26,7 @@ The main gap is `AsyncRunDispatcher` and the durable queue lifecycle. Dispatcher
 
 ### 6.1 Durable dispatch event contract
 
-Introduce immutable, provider-neutral dispatch events for bounded lifecycle transitions, for example:
+Implementation in progress: immutable, provider-neutral dispatch events for bounded lifecycle transitions, for example:
 
 - dispatch claim acquired / claim unavailable
 - dispatch started / completed
