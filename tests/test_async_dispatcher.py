@@ -105,7 +105,11 @@ def test_async_dispatcher_retries_when_run_lease_is_busy(tmp_path: Path) -> None
 
 
 def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> None:
-    from agent_engineering.execution import ToolExecutionRecord, ToolExecutionStatus
+    from agent_engineering.execution import (
+        ToolExecutionContext,
+        ToolExecutionRecord,
+        ToolExecutionStatus,
+    )
 
     async def scenario() -> None:
         database = tmp_path / "unknown.db"
@@ -118,7 +122,9 @@ def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> N
             ToolExecutionRecord(
                 run_id="async-unknown",
                 tool_call_id="call-unknown",
-                idempotency_key="async-unknown:call-unknown",
+                idempotency_key=ToolExecutionContext.create(
+                    "async-unknown", "call-unknown"
+                ).idempotency_key,
                 tool_name="side_effect",
                 status=ToolExecutionStatus.RUNNING,
             )
