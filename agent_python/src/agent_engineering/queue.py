@@ -602,6 +602,7 @@ class SQLiteRunQueue:
         # Counts are maintained transactionally by SQLite triggers; oldest ages
         # use indexed MIN lookups and never hydrate task payload rows.
         with self._connection() as connection:
+            connection.execute("BEGIN")
             counts_row = connection.execute(
                 """
                 SELECT pending, claimed, completed, dead
