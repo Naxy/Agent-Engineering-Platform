@@ -365,6 +365,12 @@ class SQLiteRunQueue:
             )
             connection.execute(
                 """
+                CREATE INDEX IF NOT EXISTS idx_agent_run_queue_status_created
+                ON agent_run_queue(status, created_at)
+                """
+            )
+            connection.execute(
+                """
                 CREATE INDEX IF NOT EXISTS idx_agent_run_queue_ready
                 ON agent_run_queue(status, available_at, created_at)
                 """
