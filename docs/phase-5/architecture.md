@@ -1,6 +1,6 @@
 # Phase 5 · Durable Async Execution
 
-**Status:** 5.1 fenced persistence, 5.2 async worker, and 5.3 async dispatcher are implemented. 5.4 recovery/concurrency is in final verification. 5.5 operational integration is in progress.
+**Status:** 5.1–5.5 implementation is merged into `main`. Local verification has covered editable installation, durable submission, status/dead-letter inspection, and a real Worker completing a run. Graceful-stop confirmation and an abrupt-process-loss recovery exercise remain manual acceptance items.
 
 ## Goal
 
@@ -75,7 +75,7 @@ Acceptance:
 
 - The example uses the durable SQLite queue and native AsyncAgent path.
 - Graceful shutdown stops new claims before draining active work.
-- Recovery after process restart is demonstrated with deterministic local steps.
+- Recovery after process restart is documented; the manual crash/reclaim exercise remains pending final evidence.
 - Logs and traces remain metadata-only.
 
 ## Architecture constraints
