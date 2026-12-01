@@ -621,10 +621,10 @@ class SQLiteRunQueue:
             float(claimed_row["oldest"]) if claimed_row["oldest"] is not None else None
         )
         return QueueSummary(
-            pending=counts[QueueTaskStatus.PENDING],
-            claimed=counts[QueueTaskStatus.CLAIMED],
-            completed=counts[QueueTaskStatus.COMPLETED],
-            dead=counts[QueueTaskStatus.DEAD],
+            pending=int(counts_row["pending"]),
+            claimed=int(counts_row["claimed"]),
+            completed=int(counts_row["completed"]),
+            dead=int(counts_row["dead"]),
             oldest_pending_age_seconds=(
                 max(0.0, timestamp - pending_created)
                 if pending_created is not None else None
