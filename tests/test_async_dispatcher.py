@@ -31,13 +31,18 @@ class AsyncFinalProvider:
         return Message(role="assistant", content="async queued answer")
 
 
-def build_dispatcher(database: Path, provider: Any | None = None):
+def build_dispatcher(
+    database: Path,
+    provider: Any | None = None,
+    execution_ledger: Any | None = None,
+):
     selected_provider = provider or AsyncFinalProvider()
     checkpoints = SQLiteFencedCheckpointStore(database)
     agent = AsyncAgent(
         provider=selected_provider,
         tools=AsyncToolRegistry(),
         checkpoint_store=checkpoints,
+        execution_ledger=execution_ledger,
     )
     worker = AsyncAgentWorker(
         agent,
@@ -114,7 +119,9 @@ def test_async_dispatcher_dead_letters_unknown_tool_outcome(tmp_path: Path) -> N
     async def scenario() -> None:
         database = tmp_path / "unknown.db"
         provider = AsyncFinalProvider()
-        dispatcher, agent, _, _ = build_dispatcher(database, provider)
+        dispatcher, agent, _, _ = build_dispatcher(
+            database, provider, execution_ledger=SQLiteExecutionLedger(database)
+        )
         await dispatcher.submit("Resume pending tool", run_id="async-unknown")
         agent.initialize_run("Resume pending tool", run_id="async-unknown")
         ledger = agent.execution_ledger
