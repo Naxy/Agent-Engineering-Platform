@@ -37,6 +37,23 @@ class QueueTask:
     last_error: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class QueueSummary:
+    """Bounded aggregate queue snapshot; never contains task payloads or identifiers."""
+
+    pending: int
+    claimed: int
+    completed: int
+    dead: int
+    oldest_pending_age_seconds: float | None
+    oldest_claimed_age_seconds: float | None
+    observed_at: float
+
+    @property
+    def total(self) -> int:
+        return self.pending + self.claimed + self.completed + self.dead
+
+
 class RunQueueConflict(RuntimeError):
     """Raised when a run_id is submitted with a different payload."""
 
@@ -72,7 +89,7 @@ class RunQueue(Protocol):
 
     def load(self, run_id: str) -> QueueTask | None: ...
 
-    def list_dead_letters(self, limit: int = 100) -> list[QueueTask]: ...
+    def list_dead_letters(self, limit: int = 100) -> list[QueueTask]: ...\n\n    def summarize(self, *, now: float | None = None) -> QueueSummary: ...
 
 
 class InMemoryRunQueue:
@@ -221,6 +238,36 @@ class InMemoryRunQueue:
     def load(self, run_id: str) -> QueueTask | None:
         with self._lock:
             return self._tasks.get(run_id)
+
+    def summarize(self, *, now: float | None = None) -> QueueSummary:
+        timestamp = _resolve_timestamp(now)
+        with self._lock:
+            tasks = tuple(self._tasks.values())
+        grouped = {
+            status: [task for task in tasks if task.status == status]
+            for status in QueueTaskStatus
+        }
+        pending_created = min(
+            (task.created_at for task in grouped[QueueTaskStatus.PENDING]), default=None
+        )
+        claimed_created = min(
+            (task.created_at for task in grouped[QueueTaskStatus.CLAIMED]), default=None
+        )
+        return QueueSummary(
+            pending=len(grouped[QueueTaskStatus.PENDING]),
+            claimed=len(grouped[QueueTaskStatus.CLAIMED]),
+            completed=len(grouped[QueueTaskStatus.COMPLETED]),
+            dead=len(grouped[QueueTaskStatus.DEAD]),
+            oldest_pending_age_seconds=(
+                max(0.0, timestamp - pending_created)
+                if pending_created is not None else None
+            ),
+            oldest_claimed_age_seconds=(
+                max(0.0, timestamp - claimed_created)
+                if claimed_created is not None else None
+            ),
+            observed_at=timestamp,
+        )
 
     def list_dead_letters(self, limit: int = 100) -> list[QueueTask]:
         if limit < 1:
@@ -485,6 +532,46 @@ class SQLiteRunQueue:
                 "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
             ).fetchone()
         return _from_row(row) if row else None
+
+    def summarize(self, *, now: float | None = None) -> QueueSummary:
+        timestamp = _resolve_timestamp(now)
+        # A covering index keeps the aggregate result bounded to at most four rows.
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT status, COUNT(*) AS task_count, MIN(created_at) AS oldest_created
+                FROM agent_run_queue INDEXED BY idx_agent_run_queue_status_created
+                GROUP BY status
+                """
+            ).fetchall()
+        counts = {status: 0 for status in QueueTaskStatus}
+        oldest: dict[QueueTaskStatus, float | None] = {
+            status: None for status in QueueTaskStatus
+        }
+        for row in rows:
+            status = QueueTaskStatus(row["status"])
+            counts[status] = int(row["task_count"])
+            oldest[status] = (
+                float(row["oldest_created"])
+                if row["oldest_created"] is not None else None
+            )
+        pending_created = oldest[QueueTaskStatus.PENDING]
+        claimed_created = oldest[QueueTaskStatus.CLAIMED]
+        return QueueSummary(
+            pending=counts[QueueTaskStatus.PENDING],
+            claimed=counts[QueueTaskStatus.CLAIMED],
+            completed=counts[QueueTaskStatus.COMPLETED],
+            dead=counts[QueueTaskStatus.DEAD],
+            oldest_pending_age_seconds=(
+                max(0.0, timestamp - pending_created)
+                if pending_created is not None else None
+            ),
+            oldest_claimed_age_seconds=(
+                max(0.0, timestamp - claimed_created)
+                if claimed_created is not None else None
+            ),
+            observed_at=timestamp,
+        )
 
     def list_dead_letters(self, limit: int = 100) -> list[QueueTask]:
         if limit < 1:
