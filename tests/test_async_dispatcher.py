@@ -336,7 +336,6 @@ def test_async_dispatcher_heartbeat_prevents_competing_claim_during_slow_run(
     asyncio.run(scenario())
 
 
-
 def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
     tmp_path: Path,
 ) -> None:
@@ -390,7 +389,6 @@ def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
         assert [message.role for message in state.messages] == ["system", "user"]
 
     asyncio.run(scenario())
-
 
 
 def test_async_dispatcher_emits_metadata_only_lifecycle_events(tmp_path: Path) -> None:
