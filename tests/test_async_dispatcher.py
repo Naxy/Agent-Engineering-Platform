@@ -8,12 +8,12 @@ from typing import Any
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
 from agent_engineering.async_tools import AsyncToolRegistry
-from agent_engineering.dispatch_events import DispatchEventType
 from agent_engineering.checkpoint import (
     AgentRunState,
     RunStatus,
     SQLiteFencedCheckpointStore,
 )
+from agent_engineering.dispatch_events import DispatchEventType
 from agent_engineering.models import Message
 from agent_engineering.queue import QueueTaskStatus, SQLiteRunQueue
 from agent_engineering.worker import (
