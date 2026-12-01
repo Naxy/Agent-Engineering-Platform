@@ -24,7 +24,7 @@
 
 ## 当前阶段
 
-**Phase 5：Durable Async Execution（实现已合并；本机 Worker smoke test 已通过，优雅关闭与崩溃恢复演练待补）**
+**Phase 6：Durable Execution Observability（6.1 Dispatcher 生命周期事件实现中）；Phase 5 本机 Worker smoke test 已通过，优雅关闭与崩溃恢复演练待补**
 
 Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 已将 AsyncAgent 接入持久化 RunQueue、Worker Lease、Fenced Checkpoint 和执行账本。5.5 运维 CLI 的本机安装、提交、状态查询、死信查询及真实 Worker 完成路径已验证；优雅关闭后的状态确认与进程崩溃恢复演练仍列为待完成验收项。
 
@@ -37,6 +37,7 @@ Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入
 - Agent Runtime 生命周期事件、Checkpoint / Resume、Tool Execution Ledger。
 - SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。
 - Native async durable execution：AsyncAgentWorker、AsyncRunDispatcher、queue/run lease heartbeat 与 fenced checkpoint persistence。
+- Phase 6.1（进行中）：Durable dispatcher metadata-only lifecycle events，复用现有事件/观测基础；支持 claim、dispatch、retry、dead-letter、lease-loss 和 graceful drain 事件，回调失败不影响任务执行。
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
