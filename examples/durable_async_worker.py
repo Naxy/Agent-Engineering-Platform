@@ -110,11 +110,13 @@ async def submit(args: argparse.Namespace) -> None:
 def show_status(args: argparse.Namespace) -> None:
     queue = ae.SQLiteRunQueue(args.db)
     checkpoints = ae.SQLiteFencedCheckpointStore(args.db)
+    lease_store = ae.SQLiteWorkerLeaseStore(args.db)
     task = queue.load(args.run_id)
     if task is None:
         print(f"Run not found: {args.run_id}")
         return
     checkpoint = checkpoints.load(args.run_id)
+    run_lease = lease_store.load(args.run_id)
     print(
         f"run_id={task.run_id}\n"
         f"queue_status={task.status.value}\n"
@@ -122,7 +124,10 @@ def show_status(args: argparse.Namespace) -> None:
         f"queue_owner={task.lease_owner or '-'}\n"
         f"queue_lease_token={task.lease_token}\n"
         f"queue_lease_expires_at={task.lease_expires_at or '-'}\n"
-        f"last_error={task.last_error or '-'}"
+        f"last_error={task.last_error or '-'}\n"
+        f"run_lease_owner={run_lease.owner_id if run_lease else '-'}\n"
+        f"run_fencing_token={run_lease.fencing_token if run_lease else '-'}\n"
+        f"run_lease_expires_at={run_lease.expires_at if run_lease else '-'}"
     )
     if checkpoint is None:
         print("checkpoint_status=not-created")
