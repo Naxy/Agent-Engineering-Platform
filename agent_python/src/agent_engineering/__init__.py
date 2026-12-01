@@ -36,8 +36,8 @@ from agent_engineering.correlation import (
     run_with_correlation_context,
     submit_with_correlation_context,
 )
-from agent_engineering.dispatcher import DispatchResult, RunDispatcher
 from agent_engineering.async_dispatcher import AsyncDispatchResult, AsyncRunDispatcher
+from agent_engineering.dispatcher import DispatchResult, RunDispatcher
 from agent_engineering.evaluation import (
     CaseEvaluation,
     EvaluationCase,
