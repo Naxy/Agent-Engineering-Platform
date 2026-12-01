@@ -79,7 +79,7 @@ python examples/durable_async_worker.py status demo-001
 python examples/durable_async_worker.py dead-letters
 ~~~
 
-The status command reports queue ownership, attempts, lease token, checkpoint status/version, turn count, and tool-call count. It deliberately does not print prompt or conversation content.
+The status command reports queue ownership, queue claim token, run-lease owner/fencing token, checkpoint status/version, turn count, and tool-call count. It deliberately does not print prompt or conversation content.
 
 A task can be:
 
