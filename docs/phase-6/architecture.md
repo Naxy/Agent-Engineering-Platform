@@ -51,7 +51,8 @@ Phase 6.2 implementation adds:
 - dispatch execution duration
 - queue lease renewal failures / lease loss
 - retry and dead-letter counts
-- queue state counts (pending / claimed / completed / dead) from transactionally maintained SQLite aggregate counters\n- oldest pending / claimed task age from indexed lookups
+- queue state counts (pending / claimed / completed / dead) from transactionally maintained SQLite aggregate counters
+- oldest pending / claimed task age from indexed lookups
 
 Metric labels must remain low-cardinality and reuse the existing allowlist or a reviewed bounded extension. IDs, run IDs, owner IDs, fencing tokens, and exception messages must never become metric labels.
 
