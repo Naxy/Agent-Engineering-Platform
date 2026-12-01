@@ -47,7 +47,6 @@ Extend the existing `MetricsRecorder` path; do not add a second metrics API.
 Phase 6.2 implementation adds:
 
 - dispatch attempts and terminal outcomes
-- queue wait duration (created to first successful claim)
 - dispatch execution duration
 - first-claim queue wait duration
 - queue lease renewal failures / lease loss
