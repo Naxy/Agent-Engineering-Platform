@@ -13,6 +13,7 @@ from agent_engineering.agent import RunGuardRejected
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.checkpoint import CheckpointLeaseRejected, RunStatus
 from agent_engineering.dispatch_events import DispatchEvent, DispatchEventType
+from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.execution import (
     ToolExecutionPreviouslyFailed,
     ToolOutcomeUnknown,
@@ -48,6 +49,7 @@ class AsyncRunDispatcher:
         queue_lease_seconds: float = 60.0,
         retry_delay_seconds: float = 2.0,
         event_handler: Callable[[DispatchEvent], None] | None = None,
+        metrics_recorder: MetricsRecorder | None = None,
     ) -> None:
         if not math.isfinite(queue_lease_seconds) or queue_lease_seconds <= 0:
             raise ValueError("queue_lease_seconds must be finite and positive")
@@ -64,6 +66,7 @@ class AsyncRunDispatcher:
         self.queue_lease_seconds = queue_lease_seconds
         self.retry_delay_seconds = retry_delay_seconds
         self.event_handler = event_handler
+        self.metrics_recorder = metrics_recorder
         self._stop = asyncio.Event()
         self._active: set[asyncio.Task] = set()
 
