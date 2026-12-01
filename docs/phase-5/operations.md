@@ -2,6 +2,18 @@
 
 > **Status:** Operational integration in progress. This guide describes the SQLite single-host worker path; it is not a multi-host deployment recipe.
 
+## Local verification
+
+Run the offline test and lint suite from the repository root:
+
+~~~powershell
+python -m pip install -e ".[dev,async-openai,otel]"
+python -m pytest -vv
+python -m ruff check .
+~~~
+
+The durable worker example itself uses a real model gateway; the automated suite should use deterministic fake providers and local SQLite files. Keep those two validation layers separate.
+
 ## What this delivers
 
 The durable async path composes:
