@@ -13,11 +13,11 @@ from agent_engineering.agent import RunGuardRejected
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.checkpoint import CheckpointLeaseRejected, RunStatus
 from agent_engineering.dispatch_events import DispatchEvent, DispatchEventType
-from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.execution import (
     ToolExecutionPreviouslyFailed,
     ToolOutcomeUnknown,
 )
+from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
 from agent_engineering.runtime import AgentRunResult
 from agent_engineering.worker import (
