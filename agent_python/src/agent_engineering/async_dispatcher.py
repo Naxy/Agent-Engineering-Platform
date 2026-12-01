@@ -17,6 +17,7 @@ from agent_engineering.execution import (
     ToolExecutionPreviouslyFailed,
     ToolOutcomeUnknown,
 )
+from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
 from agent_engineering.runtime import AgentRunResult
 from agent_engineering.worker import (
@@ -48,6 +49,7 @@ class AsyncRunDispatcher:
         queue_lease_seconds: float = 60.0,
         retry_delay_seconds: float = 2.0,
         event_handler: Callable[[DispatchEvent], None] | None = None,
+        metrics_recorder: MetricsRecorder | None = None,
     ) -> None:
         if not math.isfinite(queue_lease_seconds) or queue_lease_seconds <= 0:
             raise ValueError("queue_lease_seconds must be finite and positive")
@@ -64,6 +66,7 @@ class AsyncRunDispatcher:
         self.queue_lease_seconds = queue_lease_seconds
         self.retry_delay_seconds = retry_delay_seconds
         self.event_handler = event_handler
+        self.metrics_recorder = metrics_recorder
         self._stop = asyncio.Event()
         self._active: set[asyncio.Task] = set()
 
@@ -77,8 +80,6 @@ class AsyncRunDispatcher:
         duration_ms: float | None = None,
     ) -> bool:
         """Deliver optional metadata-only events without affecting dispatch semantics."""
-        if self.event_handler is None:
-            return False
         event = DispatchEvent.create(
             event_type,
             dispatcher_id=self.owner_id,
@@ -90,6 +91,23 @@ class AsyncRunDispatcher:
             error_type=error_type,
             duration_ms=duration_ms,
         )
+        record_metric(
+            self.metrics_recorder,
+            "dispatcher.events",
+            1,
+            labels={"event_type": event_type.value},
+        )
+        if duration_ms is not None:
+            metric_labels = {"status": status} if status else None
+            record_metric(
+                self.metrics_recorder,
+                "dispatcher.duration_ms",
+                duration_ms,
+                kind=MetricKind.OBSERVATION,
+                labels=metric_labels,
+            )
+        if self.event_handler is None:
+            return True
         try:
             self.event_handler(event)
         except Exception:
@@ -128,6 +146,13 @@ class AsyncRunDispatcher:
 
         dispatch_started = time.perf_counter()
         current_claim = [task]
+        if task.attempts == 1:
+            record_metric(
+                self.metrics_recorder,
+                "queue.wait_duration_seconds",
+                max(0.0, time.time() - task.created_at),
+                kind=MetricKind.OBSERVATION,
+            )
         self._emit(DispatchEventType.CLAIM_ACQUIRED, task, status="claimed")
         self._emit(DispatchEventType.DISPATCH_STARTED, task, status="running")
         queue_lease_loss_reported = False

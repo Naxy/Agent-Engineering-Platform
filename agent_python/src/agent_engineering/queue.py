@@ -37,6 +37,23 @@ class QueueTask:
     last_error: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class QueueSummary:
+    """Bounded aggregate queue snapshot; never contains task payloads or identifiers."""
+
+    pending: int
+    claimed: int
+    completed: int
+    dead: int
+    oldest_pending_age_seconds: float | None
+    oldest_claimed_age_seconds: float | None
+    observed_at: float
+
+    @property
+    def total(self) -> int:
+        return self.pending + self.claimed + self.completed + self.dead
+
+
 class RunQueueConflict(RuntimeError):
     """Raised when a run_id is submitted with a different payload."""
 
@@ -73,6 +90,8 @@ class RunQueue(Protocol):
     def load(self, run_id: str) -> QueueTask | None: ...
 
     def list_dead_letters(self, limit: int = 100) -> list[QueueTask]: ...
+
+    def summarize(self, *, now: float | None = None) -> QueueSummary: ...
 
 
 class InMemoryRunQueue:
@@ -222,6 +241,36 @@ class InMemoryRunQueue:
         with self._lock:
             return self._tasks.get(run_id)
 
+    def summarize(self, *, now: float | None = None) -> QueueSummary:
+        timestamp = _resolve_timestamp(now)
+        with self._lock:
+            tasks = tuple(self._tasks.values())
+        grouped = {
+            status: [task for task in tasks if task.status == status]
+            for status in QueueTaskStatus
+        }
+        pending_created = min(
+            (task.created_at for task in grouped[QueueTaskStatus.PENDING]), default=None
+        )
+        claimed_created = min(
+            (task.created_at for task in grouped[QueueTaskStatus.CLAIMED]), default=None
+        )
+        return QueueSummary(
+            pending=len(grouped[QueueTaskStatus.PENDING]),
+            claimed=len(grouped[QueueTaskStatus.CLAIMED]),
+            completed=len(grouped[QueueTaskStatus.COMPLETED]),
+            dead=len(grouped[QueueTaskStatus.DEAD]),
+            oldest_pending_age_seconds=(
+                max(0.0, timestamp - pending_created)
+                if pending_created is not None else None
+            ),
+            oldest_claimed_age_seconds=(
+                max(0.0, timestamp - claimed_created)
+                if claimed_created is not None else None
+            ),
+            observed_at=timestamp,
+        )
+
     def list_dead_letters(self, limit: int = 100) -> list[QueueTask]:
         if limit < 1:
             raise ValueError("limit must be positive")
@@ -256,6 +305,68 @@ class SQLiteRunQueue:
                     lease_token INTEGER NOT NULL,
                     last_error TEXT
                 )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS agent_run_queue_stats (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    pending INTEGER NOT NULL,
+                    claimed INTEGER NOT NULL,
+                    completed INTEGER NOT NULL,
+                    dead INTEGER NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO agent_run_queue_stats(
+                    singleton, pending, claimed, completed, dead
+                )
+                SELECT 1,
+                    COALESCE(SUM(status = 'pending'), 0),
+                    COALESCE(SUM(status = 'claimed'), 0),
+                    COALESCE(SUM(status = 'completed'), 0),
+                    COALESCE(SUM(status = 'dead'), 0)
+                FROM agent_run_queue
+                """
+            )
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_agent_run_queue_stats_insert
+                AFTER INSERT ON agent_run_queue
+                BEGIN
+                    UPDATE agent_run_queue_stats
+                    SET pending = pending + (NEW.status = 'pending'),
+                        claimed = claimed + (NEW.status = 'claimed'),
+                        completed = completed + (NEW.status = 'completed'),
+                        dead = dead + (NEW.status = 'dead')
+                    WHERE singleton = 1;
+                END
+                """
+            )
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS trg_agent_run_queue_stats_status
+                AFTER UPDATE OF status ON agent_run_queue
+                WHEN OLD.status != NEW.status
+                BEGIN
+                    UPDATE agent_run_queue_stats
+                    SET pending = pending - (OLD.status = 'pending')
+                                  + (NEW.status = 'pending'),
+                        claimed = claimed - (OLD.status = 'claimed')
+                                  + (NEW.status = 'claimed'),
+                        completed = completed - (OLD.status = 'completed')
+                                    + (NEW.status = 'completed'),
+                        dead = dead - (OLD.status = 'dead') + (NEW.status = 'dead')
+                    WHERE singleton = 1;
+                END
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_agent_run_queue_status_created
+                ON agent_run_queue(status, created_at)
                 """
             )
             connection.execute(
@@ -485,6 +596,52 @@ class SQLiteRunQueue:
                 "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
             ).fetchone()
         return _from_row(row) if row else None
+
+    def summarize(self, *, now: float | None = None) -> QueueSummary:
+        timestamp = _resolve_timestamp(now)
+        # Counts are maintained transactionally by SQLite triggers; oldest ages
+        # use indexed MIN lookups and never hydrate task payload rows.
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            counts_row = connection.execute(
+                """
+                SELECT pending, claimed, completed, dead
+                FROM agent_run_queue_stats WHERE singleton = 1
+                """
+            ).fetchone()
+            pending_row = connection.execute(
+                "SELECT MIN(created_at) AS oldest FROM agent_run_queue "
+                "WHERE status = ?",
+                (QueueTaskStatus.PENDING.value,),
+            ).fetchone()
+            claimed_row = connection.execute(
+                "SELECT MIN(created_at) AS oldest FROM agent_run_queue "
+                "WHERE status = ?",
+                (QueueTaskStatus.CLAIMED.value,),
+            ).fetchone()
+        if counts_row is None:
+            raise RuntimeError("queue aggregate state is not initialized")
+        pending_created = (
+            float(pending_row["oldest"]) if pending_row["oldest"] is not None else None
+        )
+        claimed_created = (
+            float(claimed_row["oldest"]) if claimed_row["oldest"] is not None else None
+        )
+        return QueueSummary(
+            pending=int(counts_row["pending"]),
+            claimed=int(counts_row["claimed"]),
+            completed=int(counts_row["completed"]),
+            dead=int(counts_row["dead"]),
+            oldest_pending_age_seconds=(
+                max(0.0, timestamp - pending_created)
+                if pending_created is not None else None
+            ),
+            oldest_claimed_age_seconds=(
+                max(0.0, timestamp - claimed_created)
+                if claimed_created is not None else None
+            ),
+            observed_at=timestamp,
+        )
 
     def list_dead_letters(self, limit: int = 100) -> list[QueueTask]:
         if limit < 1:

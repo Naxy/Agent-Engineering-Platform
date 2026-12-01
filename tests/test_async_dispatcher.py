@@ -37,6 +37,7 @@ def build_dispatcher(
     provider: Any | None = None,
     execution_ledger: Any | None = None,
     event_handler: Any | None = None,
+    metrics_recorder: Any | None = None,
 ):
     selected_provider = provider or AsyncFinalProvider()
     checkpoints = SQLiteFencedCheckpointStore(database)
@@ -61,6 +62,7 @@ def build_dispatcher(
         queue_lease_seconds=2,
         retry_delay_seconds=0,
         event_handler=event_handler,
+        metrics_recorder=metrics_recorder,
     )
     return dispatcher, agent, worker, selected_provider
 
@@ -334,7 +336,6 @@ def test_async_dispatcher_heartbeat_prevents_competing_claim_during_slow_run(
     asyncio.run(scenario())
 
 
-
 def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
     tmp_path: Path,
 ) -> None:
@@ -388,7 +389,6 @@ def test_async_dispatcher_does_not_commit_after_queue_lease_loss(
         assert [message.role for message in state.messages] == ["system", "user"]
 
     asyncio.run(scenario())
-
 
 
 def test_async_dispatcher_emits_metadata_only_lifecycle_events(tmp_path: Path) -> None:
@@ -447,5 +447,40 @@ def test_async_dispatcher_telemetry_callback_failure_does_not_change_execution(
             agent.checkpoint_store.load, "event-handler-failure"
         )
         assert checkpoint is not None and checkpoint.status == RunStatus.COMPLETED
+
+    asyncio.run(scenario())
+
+
+def test_async_dispatcher_records_metrics_without_event_callback(tmp_path: Path) -> None:
+    from agent_engineering.metrics import InMemoryMetricsRecorder
+
+    async def scenario() -> None:
+        recorder = InMemoryMetricsRecorder()
+        dispatcher, _, _, _ = build_dispatcher(
+            tmp_path / "dispatch-metrics.db",
+            metrics_recorder=recorder,
+        )
+        await dispatcher.submit("Metric task", run_id="metrics-run")
+        outcome = await dispatcher.run_once()
+
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.COMPLETED
+        points = recorder.snapshot()
+        assert any(
+            point.name == "dispatcher.events"
+            and dict(point.labels).get("event_type") == "dispatch.claim_acquired"
+            for point in points
+        )
+        assert any(
+            point.name == "queue.wait_duration_seconds"
+            and point.kind.value == "observation"
+            for point in points
+        )
+        assert any(
+            point.name == "dispatcher.duration_ms"
+            and dict(point.labels).get("status") == "completed"
+            for point in points
+        )
+        assert all("metrics-run" not in repr(point) for point in points)
 
     asyncio.run(scenario())

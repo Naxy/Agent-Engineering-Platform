@@ -1,6 +1,6 @@
 # Phase 6 · Durable Execution Observability
 
-**Status:** Accepted — Phase 6 implementation is underway; 6.1 dispatch event contract is the first delivery slice.
+**Status:** Accepted — Phase 6.1 is merged; Phase 6.2 queue metrics and bounded inspection are implemented in the current review slice.
 
 ## Goal
 
@@ -26,7 +26,7 @@ The main gap is `AsyncRunDispatcher` and the durable queue lifecycle. Dispatcher
 
 ### 6.1 Durable dispatch event contract
 
-Implementation in progress: immutable, provider-neutral dispatch events for bounded lifecycle transitions, for example:
+Implemented: immutable, provider-neutral dispatch events for bounded lifecycle transitions, including:
 
 - dispatch claim acquired / claim unavailable
 - dispatch started / completed
@@ -44,14 +44,15 @@ Callbacks are optional and best-effort. A telemetry callback failure must never 
 
 Extend the existing `MetricsRecorder` path; do not add a second metrics API.
 
-Candidate measurements:
+Phase 6.2 implementation adds:
 
 - dispatch attempts and terminal outcomes
-- queue wait duration (created to first successful claim)
 - dispatch execution duration
+- first-claim queue wait duration
 - queue lease renewal failures / lease loss
 - retry and dead-letter counts
-- queue state counts (pending / claimed / completed / dead), if a bounded snapshot can be provided without expensive full-table scans
+- queue state counts (pending / claimed / completed / dead) from transactionally maintained SQLite aggregate counters
+- oldest pending / claimed task age from indexed lookups
 
 Metric labels must remain low-cardinality and reuse the existing allowlist or a reviewed bounded extension. IDs, run IDs, owner IDs, fencing tokens, and exception messages must never become metric labels.
 
