@@ -37,6 +37,7 @@ def build_dispatcher(
     provider: Any | None = None,
     execution_ledger: Any | None = None,
     event_handler: Any | None = None,
+    metrics_recorder: Any | None = None,
 ):
     selected_provider = provider or AsyncFinalProvider()
     checkpoints = SQLiteFencedCheckpointStore(database)
@@ -61,6 +62,7 @@ def build_dispatcher(
         queue_lease_seconds=2,
         retry_delay_seconds=0,
         event_handler=event_handler,
+        metrics_recorder=metrics_recorder,
     )
     return dispatcher, agent, worker, selected_provider
 
