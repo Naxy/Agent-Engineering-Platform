@@ -90,6 +90,23 @@ class AsyncRunDispatcher:
             error_type=error_type,
             duration_ms=duration_ms,
         )
+        record_metric(
+            self.metrics_recorder,
+            "dispatcher.events",
+            1,
+            labels={"event_type": event_type.value},
+        )
+        if duration_ms is not None:
+            metric_labels = {"status": status} if status else None
+            record_metric(
+                self.metrics_recorder,
+                "dispatcher.duration_ms",
+                duration_ms,
+                kind=MetricKind.OBSERVATION,
+                labels=metric_labels,
+            )
+        if self.event_handler is None:
+            return True
         try:
             self.event_handler(event)
         except Exception:
