@@ -125,3 +125,34 @@ def test_worker_resume_emits_resume_metrics() -> None:
     points = recorder.snapshot()
     assert any(p.name == "worker.resumes" and dict(p.labels).get("status") == "ok" for p in points)
     assert any(p.name == "worker.resume.duration_ms" for p in points)
+
+
+
+def test_queue_summary_records_low_cardinality_observations(tmp_path) -> None:
+    from agent_engineering.queue import SQLiteRunQueue
+    from agent_engineering.queue_metrics import record_queue_summary
+
+    queue = SQLiteRunQueue(tmp_path / "queue-metrics.db")
+    queue.submit("private-run-id", "private payload", now=10)
+    recorder = InMemoryMetricsRecorder()
+
+    summary = record_queue_summary(queue, recorder, now=15)
+
+    assert summary.pending == 1
+    points = recorder.snapshot()
+    assert any(
+        point.name == "queue.tasks"
+        and point.value == 1
+        and dict(point.labels) == {"status": "pending"}
+        for point in points
+    )
+    assert any(
+        point.name == "queue.oldest_pending_age_seconds"
+        and point.value == 5
+        for point in points
+    )
+    assert all(
+        "private-run-id" not in repr(point)
+        and "private payload" not in repr(point)
+        for point in points
+    )
