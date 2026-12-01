@@ -35,13 +35,18 @@ Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入
 - OpenAI Responses API 与 OpenAI-compatible Chat Completions Provider（同步与原生异步），支持 DashScope / Qwen 等兼容网关。
 - FunctionTool / ToolRegistry、Single Agent Tool Calling Loop 和工具 allowlist。
 - Agent Runtime 生命周期事件、Checkpoint / Resume、Tool Execution Ledger。
-- SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。
-- Native async durable execution：AsyncAgentWorker、AsyncRunDispatcher、queue/run lease heartbeat 与 fenced checkpoint persistence。
+- SQLite Worker Lease、Persistent Run Queue、Dispatcher、有限重试与 DLQ。\n- Native async durable execution：AsyncAgentWorker、AsyncRunDispatcher、queue/run lease heartbeat 与 fenced checkpoint persistence。
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
-- Task Planning / Execution：依赖 DAG、乐观锁持久化、租约心跳、fencing token 和过期任务恢复。
-- Evaluation System：确定性评估、版本化数据集与 SQLite 报告持久化，以及可选 LLM-as-a-Judge。
-- Observability：Trace、structured logging、metrics、敏感字段过滤和显式删除接口。
+- Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
+- Task Execution V1.3：注入式 TaskExecutor、自动 Heartbeat、统一 SQLite 执行存储、原子任务领取与租约获取、基于 fencing token 的原子结果提交，以及过期任务恢复。
+- Evaluation System V1.2：确定性评估、版本化数据集与 SQLite 报告持久化，并提供可选 LLM-as-a-Judge 语义评分；模型评分是启发式信号，不替代事实核验或人工审核。
+- Observability Trace Foundation V1：Provider-independent TraceSpan、父子 Span 关联、敏感属性键脱敏，以及 InMemory / SQLite TraceStore。
+- Agent Trace Instrumentation V1：可选注入 TraceStore，自动记录 Agent 根 Span、模型调用 Span 和工具执行 Span；只采集运行元数据，Trace 写入失败不影响 Agent。
+- Task / Worker Trace Correlation V1：TaskExecutionEngine 记录 task.execute Span，AgentWorker 记录 worker.resume Span；包含 worker ID、task ID、fencing token 和执行状态，不记录业务正文。
+- Structured Logging Foundation V1：基于标准库 LogRecord 提供结构化字段、ContextVar 关联上下文、字段 allowlist 与敏感字段过滤；Agent、Task、Worker 生命周期输出统一事件字段，不配置全局 Handler。
+- Metrics Foundation V1：提供 provider-neutral MetricPoint / MetricsRecorder、线程安全 InMemoryMetricsRecorder；Agent 事件、上下文 token 估算、Task 执行和 Worker resume 输出计数与耗时观测，默认限制低基数标签。
+- Observability Security V1：限制 Trace 元数据长度、扩展敏感键脱敏，并为 InMemory / SQLite TraceStore 提供按 trace 和 cutoff 显式删除能力；保留期调度与外部日志/指标后端清理由宿主应用负责。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -59,9 +64,118 @@ python -m pytest
 python -m ruff check .
 ~~~
 
-复制仓库根目录的 .env.example 为 .env，填写模型网关、模型和 API Key。真实 .env 已被 Git 忽略，不要提交或分享 API Key。
+复制仓库根目录的 .env.example 为 .env，填写网关、模型和 API Key。示例会通过 python-dotenv 自动加载该文件。真实 .env 已被 Git 忽略，不要提交或分享 API Key。
 
-## Durable async worker quick start
+运行真实模型 + 本地工具调用示例：
+
+~~~bash
+python examples/openai_tool_calling.py
+~~~
+
+## 目录结构
+
+~~~text
+agent-engineering-platform/
+├── agent_python/src/agent_engineering/
+│   ├── agent.py
+│   ├── checkpoint.py
+│   ├── context.py
+│   ├── dispatcher.py
+│   ├── execution.py
+│   ├── evaluation.py
+│   ├── evaluation_store.py
+│   ├── models.py
+│   ├── provider.py
+│   ├── queue.py
+│   ├── runtime.py
+│   ├── summarization.py
+│   ├── summary_evaluation.py
+│   ├── task_planning.py
+│   ├── task_execution.py
+│   ├── tools.py
+│   └── worker.py
+├── docs/
+│   ├── decisions/
+│   ├── phase-1/
+│   └── phase-2/
+├── examples/
+├── tests/
+├── pyproject.toml
+└── README.md
+~~~
+
+## 文档
+
+- [Phase 5 · Durable Async Execution](docs/phase-5/architecture.md)
+- [ADR-0030：Durable Async Agent Execution（Proposed）](docs/decisions/ADR-0030-durable-async-execution.md)
+- [Phase 4 · Agent Production Runtime](docs/phase-4/production-runtime.md)
+- [ADR-0026：Production Runtime Evolution（Proposed）](docs/decisions/ADR-0026-production-runtime-evolution.md)
+- [Phase 1 · Runtime Foundation](docs/phase-1/runtime-foundation.md)
+- [Phase 1 · Reliability Hardening](docs/phase-1/v1.1-reliability-hardening.md)
+- [ADR-0007：Context Management](docs/decisions/ADR-0007-context-management.md)
+- [ADR-0008：Provider-backed Context Summarization and Evaluation](docs/decisions/ADR-0008-context-summarization-and-evaluation.md)
+- [ADR-0009：Task Planning V1](docs/decisions/ADR-0009-task-planning-v1.md)
+- [Context Management V1.3](docs/phase-2/context-management.md)
+- [Task Planning V1](docs/phase-2/task-planning.md)
+- [ADR-0010：Leased Task Execution](docs/decisions/ADR-0010-leased-task-execution.md)
+- [ADR-0011：Automatic Task Lease Heartbeat](docs/decisions/ADR-0011-automatic-task-lease-heartbeat.md)
+- [Evaluation System V1.1](docs/phase-2/evaluation-persistence.md)
+- [ADR-0014：Versioned Evaluation Datasets and Reports](docs/decisions/ADR-0014-versioned-evaluation-datasets-and-reports.md)
+- [Evaluation System V1](docs/phase-2/evaluation.md)
+- [Evaluation System V1.2 · LLM-as-a-Judge](docs/phase-2/evaluation-llm-judge.md)
+- [ADR-0015：LLM-as-a-Judge Evaluation](docs/decisions/ADR-0015-llm-as-a-judge-evaluation.md)
+- [Observability · Trace Foundation V1](docs/phase-2/observability-tracing.md)
+- [ADR-0016：Trace Model and Local Persistence](docs/decisions/ADR-0016-trace-model-and-local-persistence.md)
+- [Observability · Agent Trace Instrumentation V1](docs/phase-2/observability-agent-tracing.md)
+- [ADR-0017：Agent Lifecycle Trace Instrumentation](docs/decisions/ADR-0017-agent-lifecycle-trace-instrumentation.md)
+- [ADR-0025：OpenTelemetry Integration Architecture](docs/decisions/ADR-0025-opentelemetry-integration-architecture.md)
+- [OpenTelemetry Agent Trace Integration](docs/phase-3/opentelemetry-agent-tracing.md)
+- [OpenTelemetry Task Tracing and Metrics](docs/phase-3/opentelemetry-task-and-metrics.md)
+- [OpenTelemetry Collector End-to-End](docs/phase-3/opentelemetry-collector.md)
+- [Observability · Task and Worker Trace Correlation V1](docs/phase-2/observability-task-worker-tracing.md)
+- [ADR-0018：Task and Worker Trace Correlation](docs/decisions/ADR-0018-task-worker-trace-correlation.md)
+- [Observability · Structured Logging Foundation V1](docs/phase-2/observability-structured-logging.md)
+- [ADR-0019：Structured Logging Foundation](docs/decisions/ADR-0019-structured-logging-foundation.md)
+- [Observability · Metrics Foundation V1](docs/phase-2/observability-metrics.md)
+- [ADR-0020：Metrics Foundation](docs/decisions/ADR-0020-metrics-foundation.md)
+- [ADR-0021：Observability Data Minimization and Trace Retention](docs/decisions/ADR-0021-observability-data-minimization-and-retention.md)
+
+## Context Management（Phase 2）
+
+Agent 支持可选的 `ContextManager`，按预算构建发送给 Provider 的上下文视图；系统指令固定保留，工具调用与对应工具结果作为整体保留。可选注入 `ContextSummarizer`，在历史超预算时压缩较早的完整对话组，并把摘要及覆盖边界持久化到 Checkpoint；原始完整 transcript 始终保留，恢复时从已保存摘要继续增量压缩。
+
+V1.3 增加 `ProviderContextSummarizer`，复用 `LLMProvider` 接口调用模型生成摘要，并提供提示注入防护提示、禁用工具调用、失败显式传播，以及不含正文的延迟/token 估算指标。另提供确定性摘要回归评估，可检查关键事实标记和已知危险指令泄漏。该评估是词面检查，不等同于语义质量评估。默认 Token Counter 是近似估算，生产使用应注入目标模型对应的 Tokenizer。详见 [Context Management V1.3](docs/phase-2/context-management.md)。
+
+## Task Planning（Phase 2）
+
+Task Planning V1 将用户目标转成带依赖关系的任务 DAG。Provider 只负责提出结构化计划，平台负责严格校验依赖、循环和字段；所有任务从 PENDING 开始，必须按依赖顺序转换状态。支持 ready / blocked 任务派生视图，以及 InMemory / SQLite 持久化和乐观版本校验。
+
+Task Execution V1.3 增加统一 SQLiteTaskExecutionStore：同一数据库事务内完成任务领取 + Lease 获取，以及 Lease 所有权校验 + 任务结果提交 + Lease 释放，消除统一存储模式下的 Plan Store / Lease Store check-then-write 竞态。自动 Heartbeat 仍负责同步执行期间续租。分离的 TaskPlanStore + TaskLeaseStore 仍兼容，但保留旧竞态。外部副作用与本地数据库无法跨系统原子提交；进程在外部动作后、本地提交前崩溃仍可能重放，因此依然是 at-least-once，必须使用稳定幂等键或下游对账。详见 [Task Planning V1](docs/phase-2/task-planning.md) 和 ADR-0012。
+
+## 安全说明
+
+不要将 API Key、访问令牌、真实业务数据或个人敏感信息提交到仓库。使用环境变量或本地未跟踪的环境文件。Agent Runtime 生命周期事件默认只包含 run_id、事件类型、轮次、工具名、耗时、错误类型及必要的上下文计数指标，不包含原始工具参数、工具结果、消息正文或用户输入。摘要和规划均由模型生成，属于不可信数据；摘要和计划中的文本不得作为授权或工具执行依据。工具 allowlist 是工具名称级别的基础防线，不能替代参数级授权、人工审批或执行沙箱。当前工具仍在同一 Python 进程内同步执行，尚不具备强制超时和沙箱隔离能力。
+
+
+## Evaluation System（Phase 2）
+
+Evaluation System 提供确定性 Agent 回归评估：通过 EvaluationCase 定义输入和验收条件，通过可扩展 Evaluator 执行精确输出、必需/禁止短语和运行预算检查，再由 EvaluationSuite 汇总每个 case 的结果与通过率。V1.1 增加版本化 EvaluationDataset、SQLite 数据集版本存储、评估报告持久化，以及按数据集和版本回溯历史运行。评估器与 Agent/provider 解耦，可直接传入 Agent.run_with_result，也可使用 mock runner。V1.2 增加可选 LLMJudgeEvaluator，与确定性检查并列执行，严格校验 JSON 评分结果并将模型评分作为启发式信号；评估器失败按 case 隔离，不影响后续用例。详见 [Evaluation System V1](docs/phase-2/evaluation.md)、[V1.1 持久化](docs/phase-2/evaluation-persistence.md) 和 [V1.2 LLM-as-a-Judge](docs/phase-2/evaluation-llm-judge.md)。
+
+
+## Observability Correlation
+
+See [Observability Correlation Context V1](docs/phase-2/observability-correlation.md) for shared log context, explicit thread-pool propagation, trace ID namespaces, and low-cardinality metrics guidance.
+
+
+## Observability Demo
+
+Run the offline [end-to-end observability demo](examples/observability_end_to_end.py) to see correlated structured logs, Agent/Task traces, and low-cardinality metrics. See [the walkthrough](docs/phase-2/observability-demo.md) for setup and limitations.
+
+
+
+## Durable Async Worker（Phase 5）
+
+Submit durable Agent runs, start a worker, and inspect queue/checkpoint state with the [durable async worker example](examples/durable_async_worker.py):
 
 ~~~powershell
 python -m pip install -e ".[async-openai]"
@@ -70,27 +184,12 @@ python examples/durable_async_worker.py worker --owner-id worker-a
 python examples/durable_async_worker.py status demo-001
 ~~~
 
-详见 [Phase 5 Durable Async Operations](docs/phase-5/operations.md)。
+See [Durable Async Operations](docs/phase-5/operations.md) for restart recovery, competing workers, graceful drain, dead-letter inspection, and SQLite operational boundaries.
 
-## 目录结构
+## Native Async Runtime（Phase 4）
 
-~~~text
-agent-engineering-platform/
-├── agent_python/src/agent_engineering/
-├── docs/
-│   ├── decisions/
-│   ├── phase-1/
-│   ├── phase-2/
-│   ├── phase-4/
-│   └── phase-5/
-├── examples/
-├── tests/
-└── pyproject.toml
-~~~
-
-## 文档
-
-- [Phase 5 · Durable Async Execution](docs/phase-5/architecture.md)
-- [Phase 5 · Durable Async Operations](docs/phase-5/operations.md)
-- [ADR-0030：Durable Async Agent Execution](docs/decisions/ADR-0030-durable-async-execution.md)
-- [Phase 4 · Agent Production Runtime](docs/phase-4/production-runtime.md)
+Phase 4 provides native async Agent execution, process-local admission limits,
+and graceful runtime draining. The end-to-end integration example is
+[async_runtime_end_to_end.py](examples/async_runtime_end_to_end.py); operational
+startup, admission, shutdown, and recovery guidance is in
+[Async Runtime Operations](docs/phase-4/runtime-operations.md). See the [Phase 4 acceptance report](docs/phase-4/acceptance.md) for the milestone evidence and operational boundaries.
