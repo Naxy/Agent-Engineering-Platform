@@ -150,3 +150,27 @@ def test_dispatch_event_recorder_exports_standalone_lifecycle_events():
     assert span.name == "dispatcher.lifecycle_event"
     assert span.events[0].name == "dispatcher.stopped"
     assert span.events[0].attributes["dispatch.status"] == "stopped"
+
+
+
+def test_dispatch_event_recorder_failure_is_best_effort(monkeypatch):
+    from agent_engineering.integrations import opentelemetry as adapter
+
+    class BrokenSpan:
+        def is_recording(self):
+            return True
+
+        def add_event(self, name, attributes=None):
+            raise RuntimeError("span exporter unavailable")
+
+    monkeypatch.setattr(adapter.trace, "get_current_span", lambda: BrokenSpan())
+    recorder = OpenTelemetryDispatchTraceRecorder()
+    event = DispatchEvent.create(
+        DispatchEventType.DISPATCH_COMPLETED,
+        dispatcher_id="dispatcher-test",
+        run_id="private-run-id",
+        status="completed",
+    )
+
+    # A telemetry SDK/exporter failure must not escape into dispatcher execution.
+    recorder(event)
