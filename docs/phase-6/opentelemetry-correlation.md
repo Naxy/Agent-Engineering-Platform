@@ -99,8 +99,10 @@ and span IDs.
 - The integration is optional and requires the otel extra; core imports do
   not load OpenTelemetry.
 - The dispatch adapter is best-effort. Event recording failures are isolated
-  from queue execution. A dispatcher exception is recorded by type and then
-  re-raised unchanged.
+  from queue execution. Events emitted outside a run_once span (such as
+  DRAINING/STOPPED) receive standalone diagnostic spans without inferred
+  parentage. A dispatcher exception is recorded by type and then re-raised
+  unchanged.
 - The adapter does not own the injected TracerProvider. The host must flush and
   shut it down at its application lifecycle boundary.
 - A process crash can prevent spans/events from being exported. OTel remains
