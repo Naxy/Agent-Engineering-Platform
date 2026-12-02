@@ -134,7 +134,7 @@ class _BoundedCapture:
 
     def _read(self) -> None:
         while True:
-            chunk = self.stream.read(8192)
+            chunk = self.stream.read1(8192)
             if not chunk:
                 return
             remaining = self.limit - len(self.data)
