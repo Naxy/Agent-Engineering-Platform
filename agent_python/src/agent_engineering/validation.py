@@ -8,7 +8,7 @@ import signal
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field, field
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
