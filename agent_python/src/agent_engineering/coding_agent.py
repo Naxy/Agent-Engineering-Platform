@@ -22,10 +22,7 @@ from agent_engineering.patch_application import (
     PatchPreview,
     ScopedPatchApplier,
 )
-from agent_engineering.repository_workspace import (
-    LocalRepositoryWorkspace,
-    WorkspacePathError,
-)
+from agent_engineering.repository_workspace import LocalRepositoryWorkspace
 from agent_engineering.task_planning import Task
 from agent_engineering.validation import ValidationResult, ValidationRunner
 
