@@ -19,6 +19,7 @@ except ImportError as exc:  # pragma: no cover - exercised in base-install tests
         "install agent-engineering-platform[otel]"
     ) from exc
 
+from agent_engineering.dispatch_events import DispatchEvent
 from agent_engineering.metrics import MetricKind, MetricPoint, MetricsRecorder
 from agent_engineering.runtime import AgentEvent, AgentEventType
 from agent_engineering.task_execution import TaskExecutionEvent, TaskExecutionEventType
@@ -300,3 +301,114 @@ class OpenTelemetryMetricsRecorder(MetricsRecorder):
             self._instruments[key] = instrument
             return instrument
 
+
+class OpenTelemetryDispatchTraceRecorder:
+    """Correlate one durable dispatcher attempt with nested Agent spans.
+
+    Pass this object as the dispatcher's optional event_handler, then execute
+    each claim attempt through await recorder.run_once(dispatcher). The wrapper
+    activates a native OTel span across the await; AsyncAgent's existing Agent
+    recorder automatically creates its run span beneath it.
+    """
+
+    def __init__(
+        self,
+        tracer_provider: TracerProvider | None = None,
+        *,
+        tracer_name: str = "agent_engineering.dispatcher",
+        tracer_version: str | None = None,
+    ) -> None:
+        if not isinstance(tracer_name, str) or not tracer_name.strip():
+            raise ValueError("tracer_name must be a non-empty string")
+        provider = tracer_provider or trace.get_tracer_provider()
+        self._tracer: Tracer = provider.get_tracer(tracer_name, tracer_version)
+
+    def __call__(self, event: DispatchEvent) -> None:
+        """Attach a metadata-only dispatcher event to the active attempt span."""
+        try:
+            if not isinstance(event, DispatchEvent):
+                raise TypeError("event must be a DispatchEvent")
+            span = trace.get_current_span()
+            if span.is_recording():
+                self._add_event(span, event)
+            else:
+                # Lifecycle events emitted outside run_once (for example
+                # DRAINING/STOPPED) remain observable without false parentage.
+                with self._tracer.start_as_current_span(
+                    "dispatcher.lifecycle_event"
+                ) as event_span:
+                    self._add_event(event_span, event)
+        except Exception as exc:
+            logger.warning(
+                "OpenTelemetry Dispatcher recorder failed: error_type=%s",
+                type(exc).__name__,
+            )
+
+    @staticmethod
+    def _add_event(span: Span, event: DispatchEvent) -> None:
+        attributes: dict[str, str | int | float] = {
+            "dispatch.event_type": event.event_type.value,
+        }
+        for key, value, limit in (
+            ("dispatcher.id", event.dispatcher_id, 256),
+            ("worker.id", event.worker_id, 256),
+            ("run.id", event.run_id, 256),
+            ("dispatch.status", event.status, 64),
+            ("error.type", event.error_type, 128),
+        ):
+            if value:
+                attributes[key] = value[:limit]
+        if event.attempt is not None:
+            attributes["dispatch.attempt"] = event.attempt
+        if event.queue_lease_token is not None:
+            attributes["queue.lease_token"] = event.queue_lease_token
+        if event.duration_ms is not None and math.isfinite(event.duration_ms):
+            attributes["duration_ms"] = event.duration_ms
+        span.add_event(event.event_type.value, attributes=attributes)
+
+    async def run_once(self, dispatcher: object) -> object:
+        """Run one dispatcher claim attempt inside an active OTel span.
+
+        This method deliberately wraps the dispatcher's public run_once method
+        rather than changing core dispatcher behavior or importing OTel from
+        the core runtime.
+        """
+        run_once = getattr(dispatcher, "run_once", None)
+        if not callable(run_once):
+            raise TypeError("dispatcher must provide an async run_once() method")
+        with self._tracer.start_as_current_span("dispatcher.run_once") as span:
+            try:
+                result = await run_once()
+                if result is None:
+                    span.set_attribute("dispatch.outcome", "idle")
+                    span.set_status(Status(StatusCode.OK))
+                    return result
+
+                task = getattr(result, "task", None)
+                if task is not None:
+                    run_id = getattr(task, "run_id", None)
+                    attempts = getattr(task, "attempts", None)
+                    status = getattr(task, "status", None)
+                    status_value = getattr(status, "value", status)
+                    if isinstance(run_id, str):
+                        span.set_attribute("run.id", run_id[:256])
+                    if isinstance(attempts, int) and not isinstance(attempts, bool):
+                        span.set_attribute("dispatch.attempt", attempts)
+                    if isinstance(status_value, str):
+                        span.set_attribute("queue.status", status_value[:64])
+
+                error = getattr(result, "error", None)
+                if error is not None:
+                    span.set_attribute("dispatch.has_error", True)
+                    span.set_status(
+                        Status(StatusCode.ERROR, "dispatch attempt reported an error")
+                    )
+                else:
+                    span.set_status(Status(StatusCode.OK))
+                return result
+            except BaseException as exc:
+                # Record only the exception type; exception text may contain
+                # task data or provider details and is intentionally omitted.
+                span.set_attribute("error.type", type(exc).__name__[:128])
+                span.set_status(Status(StatusCode.ERROR, type(exc).__name__[:128]))
+                raise
