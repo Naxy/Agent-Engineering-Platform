@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import fnmatch
 import hashlib
 import os
@@ -30,9 +31,13 @@ class PatchApplicationPolicy:
     max_file_bytes: int = 256 * 1024
     max_changed_files: int = 20
     max_total_written_bytes: int = 1024 * 1024
+    max_preview_chars: int = 32_000
 
     def __post_init__(self) -> None:
-        for name in ("max_file_bytes", "max_changed_files", "max_total_written_bytes"):
+        for name in (
+            "max_file_bytes", "max_changed_files", "max_total_written_bytes",
+            "max_preview_chars",
+        ):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -76,6 +81,17 @@ class PatchApplicationResult:
     total_written_bytes: int
 
 
+@dataclass(frozen=True, slots=True)
+class PatchPreview:
+    """Bounded, non-mutating unified diff for one approved file replacement."""
+
+    path: str
+    action: str
+    diff: str
+    previous_sha256: str | None
+    replacement_sha256: str
+
+
 class ScopedPatchApplier:
     """Apply bounded replacements only within a human-approved task scope.
 
@@ -94,6 +110,64 @@ class ScopedPatchApplier:
         self._lock = RLock()
         self._changed_paths: set[str] = set()
         self._total_written_bytes = 0
+
+    def preview(
+        self,
+        patch: FilePatch,
+        *,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval,
+        task_id: str,
+    ) -> PatchPreview:
+        """Return a bounded unified diff without changing workspace files."""
+        self._validate_approval(patch.path, proposal, approval, task_id)
+        target = self._resolve_target(patch.path)
+        replacement = patch.replacement_content.encode("utf-8")
+        max_bytes = min(self.policy.max_file_bytes, self.workspace.policy.max_file_bytes)
+        if len(replacement) > max_bytes:
+            raise PatchApplicationError("replacement exceeds max_file_bytes")
+        exists = os.path.lexists(target)
+        if exists and target.is_symlink():
+            raise PatchApplicationError("symbolic links cannot be modified")
+        if exists and not target.is_file():
+            raise PatchApplicationError("patch target is not a regular file")
+        if patch.expected_content is None and exists:
+            raise StaleFileContent("new-file target already exists")
+        if patch.expected_content is not None and not exists:
+            raise StaleFileContent("expected file no longer exists")
+        try:
+            previous = target.read_bytes() if exists else None
+        except OSError as exc:
+            raise PatchApplicationError("patch target cannot be read") from exc
+        if previous is not None and len(previous) > max_bytes:
+            raise PatchApplicationError("existing file exceeds max_file_bytes")
+        if previous is None:
+            current_text = None
+        else:
+            try:
+                decoded = previous.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise PatchApplicationError("patch target is not UTF-8 text") from exc
+            current_text = decoded.replace("\\r\\n", "\\n").replace("\\r", "\\n")
+        if current_text != patch.expected_content:
+            raise StaleFileContent("file content differs from expected_content")
+
+        old_lines = [] if current_text is None else current_text.splitlines(keepends=True)
+        new_lines = patch.replacement_content.splitlines(keepends=True)
+        diff = "".join(difflib.unified_diff(
+            old_lines, new_lines, fromfile=f"a/{patch.path}", tofile=f"b/{patch.path}"
+        ))
+        if len(diff) > self.policy.max_preview_chars:
+            raise PatchApplicationError("preview exceeds max_preview_chars")
+        return PatchPreview(
+            path=patch.path,
+            action="updated" if exists else "created",
+            diff=diff,
+            previous_sha256=(
+                hashlib.sha256(previous).hexdigest() if previous is not None else None
+            ),
+            replacement_sha256=hashlib.sha256(replacement).hexdigest(),
+        )
 
     def apply(
         self,
