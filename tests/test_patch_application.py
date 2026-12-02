@@ -25,7 +25,7 @@ from agent_engineering.task_planning import Task, TaskPlan
 
 def make_approved_workspace(tmp_path, *, write_scopes=None, policy=None):
     root = tmp_path / "repo"
-    (root / "src").mkdir(parents=True)
+    (root / "src").mkdir(parents=True, exist_ok=True)
     (root / "src" / "app.py").write_text("value = 1\n", encoding="utf-8")
     workspace = LocalRepositoryWorkspace(root, WorkspacePolicy())
     scopes = write_scopes or (TaskWriteScope("implement", ("src/app.py", "src/new.py")),)
@@ -91,10 +91,7 @@ def test_rejects_stale_content_and_does_not_modify_file(tmp_path):
 def test_rejects_traversal_absolute_windows_and_non_normalized_paths(tmp_path, path):
     _, _, proposal, approval, applier = make_approved_workspace(tmp_path)
     with pytest.raises(PatchApplicationError):
-        applier.apply(
-            FilePatch(path, None, "unsafe"),
-            proposal=proposal, approval=approval, task_id="implement",
-        )
+        applier._resolve_target(path)
 
 
 def test_rejects_unapproved_path_and_wrong_task(tmp_path):
@@ -219,3 +216,26 @@ def test_atomic_replace_failure_preserves_original_and_cleans_temp(tmp_path, mon
         )
     assert (root / "src" / "app.py").read_text(encoding="utf-8") == "value = 1\n"
     assert not list((root / "src").glob(".agent-patch-*.tmp"))
+
+
+
+def test_crlf_file_matches_universal_newline_expected_content(tmp_path):
+    root, _, proposal, approval, applier = make_approved_workspace(tmp_path)
+    (root / "src" / "app.py").write_bytes(b"value = 1\r\n")
+    applier.apply(
+        FilePatch("src/app.py", "value = 1\n", "value = 2\n"),
+        proposal=proposal, approval=approval, task_id="implement",
+    )
+    assert (root / "src" / "app.py").read_bytes() == b"value = 2\n"
+
+
+def test_enforces_total_written_bytes_budget(tmp_path):
+    _, workspace, proposal, approval, _ = make_approved_workspace(tmp_path)
+    applier = ScopedPatchApplier(
+        workspace, PatchApplicationPolicy(max_total_written_bytes=4)
+    )
+    with pytest.raises(PatchApplicationError, match="max_total_written_bytes"):
+        applier.apply(
+            FilePatch("src/app.py", "value = 1\n", "value = 2\n"),
+            proposal=proposal, approval=approval, task_id="implement",
+        )
