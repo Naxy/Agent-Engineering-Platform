@@ -24,6 +24,7 @@ _DEFAULT_DENIED_NAMES = frozenset(
 _DEFAULT_DENIED_PATTERNS = (
     ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa", "id_ed25519",
     "credentials.json", "secrets.json", "*.secret", "*.token", "*credential*", "*secret*",
+    ".agent-patch-*",
 )
 
 
