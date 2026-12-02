@@ -1,6 +1,6 @@
 # Phase 7.1 · Repository Workspace
 
-**Status:** Implementation slice in progress
+**Status:** Completed — merged in PR #70 (2026-12-02)
 
 ## Scope
 
@@ -40,4 +40,4 @@ python -m pytest tests/test_repository_workspace.py
 python -m ruff check agent_python/src/agent_engineering/repository_workspace.py tests/test_repository_workspace.py agent_python/src/agent_engineering/__init__.py
 ~~~
 
-The full repository test suite and Ruff check remain required before merge.
+Full local verification passed before merge: python -m pytest — 374 passed in 11.50s; python -m ruff check . — All checks passed. GitHub Actions logs were unavailable (BlobNotFound); no Actions success is claimed.
