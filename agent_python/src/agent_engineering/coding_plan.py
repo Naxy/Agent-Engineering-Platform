@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -71,13 +72,18 @@ class CodingPlanPolicy:
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
-        if not isinstance(self.allowed_write_paths, tuple) or not isinstance(self.validation_profiles, tuple):
+        if not isinstance(self.allowed_write_paths, tuple) or not isinstance(
+            self.validation_profiles, tuple
+        ):
             raise ValueError("path roots and validation profiles must be immutable tuples")
         for path in self.allowed_write_paths:
             _validate_repository_path(path)
         if len(set(self.allowed_write_paths)) != len(self.allowed_write_paths):
             raise ValueError("allowed_write_paths must be unique")
-        if any(not isinstance(item, str) or not item.strip() for item in self.validation_profiles):
+        if any(
+            not isinstance(item, str) or not item.strip()
+            for item in self.validation_profiles
+        ):
             raise ValueError("validation_profiles must contain non-empty strings")
         if len(set(self.validation_profiles)) != len(self.validation_profiles):
             raise ValueError("validation_profiles must be unique")
@@ -93,6 +99,8 @@ class TaskWriteScope:
     def __post_init__(self) -> None:
         if not isinstance(self.task_id, str) or not self.task_id.strip():
             raise ValueError("task_id must be a non-empty string")
+        if not isinstance(self.paths, tuple):
+            raise ValueError("write paths must be an immutable tuple")
         if len(set(self.paths)) != len(self.paths):
             raise ValueError("write paths must be unique")
         for path in self.paths:
@@ -209,8 +217,12 @@ class CodingPlanPlanner:
                 dependencies = item.get("dependencies", [])
                 criteria = item.get("acceptance_criteria", [])
                 paths = item.get("write_paths", [])
-                if not all(isinstance(value, list) for value in (dependencies, criteria, paths)):
-                    raise ValueError("dependencies, acceptance_criteria, and write_paths must be arrays")
+                if not all(
+                    isinstance(value, list) for value in (dependencies, criteria, paths)
+                ):
+                    raise ValueError(
+                        "dependencies, acceptance_criteria, and write_paths must be arrays"
+                    )
                 if not all(isinstance(value, str) for value in dependencies + criteria + paths):
                     raise ValueError("task arrays must contain strings")
                 if not criteria:
@@ -218,8 +230,14 @@ class CodingPlanPlanner:
                 if len(criteria) > self.policy.max_acceptance_criteria:
                     raise ValueError("task exceeds max_acceptance_criteria")
                 text_values = (item["id"], item["title"], item["description"], *criteria)
-                if any(not isinstance(value, str) or len(value) > self.policy.max_task_text_chars for value in text_values):
+                if any(
+                    not isinstance(value, str)
+                    or len(value) > self.policy.max_task_text_chars
+                    for value in text_values
+                ):
                     raise ValueError("task text exceeds max_task_text_chars")
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", item["id"]):
+                    raise ValueError("task IDs must use 1-64 letters, digits, underscores, or hyphens")
                 tasks.append(Task(
                     task_id=item["id"], title=item["title"], description=item["description"],
                     dependencies=tuple(dependencies), acceptance_criteria=tuple(criteria),
@@ -347,7 +365,9 @@ class PlanApprovalService:
             if scope.task_id in approved_ids:
                 raise ValueError("approved write scopes must have unique task IDs")
             approved_ids.add(scope.task_id)
-            if scope.task_id not in proposed or not set(scope.paths).issubset(proposed[scope.task_id]):
+            if scope.task_id not in proposed or not set(scope.paths).issubset(
+                proposed[scope.task_id]
+            ):
                 raise ValueError("approved write scope must be a subset of the proposal")
         if not set(approved_validation_profiles).issubset(proposal.permitted_validation_profiles):
             raise ValueError("approved validation profiles exceed host policy")
