@@ -7,7 +7,7 @@ import signal
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
@@ -64,6 +64,7 @@ class ValidationPolicy:
     profiles: tuple[ValidationProfile, ...]
     max_timeout_seconds: float = 300.0
     max_output_bytes: int = 256 * 1024
+    _profile_map: Mapping[str, ValidationProfile] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.profiles, tuple):
