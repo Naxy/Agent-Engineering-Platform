@@ -37,12 +37,12 @@ class ValidationProfile:
         if (
             not isinstance(self.executable, str)
             or not self.executable.strip()
-            or "\\x00" in self.executable
+            or "\x00" in self.executable
             or not os.path.isabs(self.executable)
         ):
             raise ValueError("profile executable must be an absolute non-empty path")
         if not isinstance(self.args, tuple) or any(
-            not isinstance(item, str) or "\\x00" in item for item in self.args
+            not isinstance(item, str) or "\x00" in item for item in self.args
         ):
             raise ValueError("profile args must be an immutable tuple of NUL-free strings")
         if not isinstance(self.environment, tuple):
