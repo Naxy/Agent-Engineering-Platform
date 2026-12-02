@@ -99,7 +99,8 @@ def test_dispatch_span_correlates_agent_run_and_dispatch_events():
     assert "dispatch.claim_acquired" in event_names
     assert "dispatch.completed" in event_names
     claim_event = next(
-        event for event in dispatch_span.events
+        event
+        for event in dispatch_span.events
         if event.name == "dispatch.claim_acquired"
     )
     assert claim_event.attributes["queue.lease_token"] == 7
