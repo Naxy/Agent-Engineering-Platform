@@ -1,6 +1,6 @@
 # Phase 6 · Durable Execution Observability
 
-**Status:** Accepted — Phase 6.1 and 6.2 are merged; Phase 6.3 OpenTelemetry dispatch correlation is implemented in the current review slice.
+**Status:** Accepted — Phase 6.1–6.3 are merged; Phase 6.4 CLI operational inspection is implemented in the current review slice.
 
 ## Goal
 
@@ -20,7 +20,7 @@ The current `main` branch already provides:
 - `AsyncAgentWorker` metadata-only trace, log and metric recording.
 - AsyncAgent lifecycle events through its existing event handler.
 
-The remaining gap is end-to-end trace correlation for `AsyncRunDispatcher`. Phase 6.1 and 6.2 now expose metadata-only lifecycle events and queue metrics; Phase 6.3 adds a native OpenTelemetry dispatch span and carries its active context into the existing Agent run spans.
+Phase 6.1 and 6.2 expose metadata-only lifecycle events and queue metrics; Phase 6.3 adds native OpenTelemetry dispatch correlation; Phase 6.4 brings the existing aggregate and per-run diagnostics to the durable worker CLI without exposing task payloads or raw errors.
 
 ## Proposed workstreams
 
@@ -71,14 +71,15 @@ No parent-child relationship is synthesized between independent Task and Agent t
 
 ### 6.4 Operational inspection
 
-Add a bounded queue summary / inspection surface suitable for the existing CLI:
+Implemented in the current review slice. The durable worker CLI now exposes a bounded queue summary / inspection surface:
 
 - aggregate counts by queue state
 - oldest pending age / oldest claimed age where efficiently available
 - attempt and last-error-type summary without raw payloads
 - per-run status remains the source for detailed ownership/checkpoint metadata
+- dead-letter inspection is capped at 100 rows and reports only sanitized error types
 
-Do not expose user input or raw last_error strings in routine status output. Keep detailed manual reconciliation outside automatic retry decisions.
+Do not expose user input or raw last_error strings in routine status output. The CLI extracts only a conservative exception-type token; unclassified text is rendered as `RecordedError`. Keep detailed manual reconciliation outside automatic retry decisions.
 
 ### 6.5 Fault-injection acceptance
 
@@ -117,7 +118,7 @@ Tests must prove that telemetry failure cannot affect fencing or queue correctne
 - 6.1 event contract and dispatcher instrumentation
 - 6.2 queue metrics and bounded aggregate inspection
 - 6.3 OpenTelemetry correlation/export integration
-- 6.4 CLI and operations guide
+- 6.4 CLI and operations guide (current review slice)
 - 6.5 fault-injection acceptance and milestone report
 
 Each implementation slice is a small PR. The Phase 6 acceptance PR remains a milestone review and is merged only after owner acceptance.
