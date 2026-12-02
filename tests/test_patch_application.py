@@ -16,6 +16,7 @@ from agent_engineering.patch_application import (
     FilePatch,
     PatchApplicationError,
     PatchApplicationPolicy,
+    PatchPreview,
     ScopedPatchApplier,
     StaleFileContent,
 )
@@ -237,5 +238,28 @@ def test_enforces_total_written_bytes_budget(tmp_path):
     with pytest.raises(PatchApplicationError, match="max_total_written_bytes"):
         applier.apply(
             FilePatch("src/app.py", "value = 1\n", "value = 2\n"),
+            proposal=proposal, approval=approval, task_id="implement",
+        )
+
+
+
+def test_preview_returns_diff_without_mutating_workspace(tmp_path):
+    root, _, proposal, approval, applier = make_approved_workspace(tmp_path)
+    preview = applier.preview(
+        FilePatch("src/app.py", "value = 1\n", "value = 2\n"),
+        proposal=proposal, approval=approval, task_id="implement",
+    )
+    assert isinstance(preview, PatchPreview)
+    assert preview.action == "updated"
+    assert "-value = 1" in preview.diff
+    assert "+value = 2" in preview.diff
+    assert (root / "src" / "app.py").read_text(encoding="utf-8") == "value = 1\n"
+
+
+def test_preview_rejects_stale_content(tmp_path):
+    _, _, proposal, approval, applier = make_approved_workspace(tmp_path)
+    with pytest.raises(StaleFileContent):
+        applier.preview(
+            FilePatch("src/app.py", "old value\n", "new value\n"),
             proposal=proposal, approval=approval, task_id="implement",
         )
