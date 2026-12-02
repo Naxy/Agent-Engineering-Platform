@@ -237,6 +237,7 @@ Phase 5's graceful-shutdown confirmation and controlled abrupt-process-loss/recl
 - Shell-free process invocation, timeout and output limits.
 - Sanitized command results and deterministic validation evidence.
 - No arbitrary command execution.
+- Initial implementation is in PR #73: immutable named profile registry, proposal/approval binding, fixed argument arrays, bounded concurrent output capture, timeout handling, and explicit process result status.
 
 ### 7.5 End-to-end Coding Agent
 

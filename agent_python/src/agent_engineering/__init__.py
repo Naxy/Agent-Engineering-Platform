@@ -176,6 +176,13 @@ from agent_engineering.tracing import (
     TraceSpan,
     TraceStore,
 )
+from agent_engineering.validation import (
+    ValidationError,
+    ValidationPolicy,
+    ValidationProfile,
+    ValidationResult,
+    ValidationRunner,
+)
 from agent_engineering.worker import (
     AgentWorker,
     AsyncAgentWorker,
@@ -347,4 +354,9 @@ __all__ = [
     "PatchApplicationResult",
     "ScopedPatchApplier",
     "StaleFileContent",
+    "ValidationError",
+    "ValidationPolicy",
+    "ValidationProfile",
+    "ValidationResult",
+    "ValidationRunner",
 ]
