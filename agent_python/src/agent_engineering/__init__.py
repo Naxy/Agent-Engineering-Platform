@@ -166,13 +166,6 @@ from agent_engineering.task_planning import (
     TaskStatus,
 )
 from agent_engineering.tools import FunctionTool, ToolRegistry
-from agent_engineering.validation import (
-    ValidationError,
-    ValidationPolicy,
-    ValidationProfile,
-    ValidationResult,
-    ValidationRunner,
-)
 from agent_engineering.tracing import (
     AgentTraceRecorder,
     InMemoryTraceStore,
@@ -182,6 +175,13 @@ from agent_engineering.tracing import (
     TraceConflict,
     TraceSpan,
     TraceStore,
+)
+from agent_engineering.validation import (
+    ValidationError,
+    ValidationPolicy,
+    ValidationProfile,
+    ValidationResult,
+    ValidationRunner,
 )
 from agent_engineering.worker import (
     AgentWorker,
