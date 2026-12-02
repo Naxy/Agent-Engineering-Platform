@@ -96,7 +96,9 @@ class ValidationPolicy:
         ) or self.max_output_bytes < 1:
             raise ValueError("max_output_bytes must be a positive integer")
         object.__setattr__(
-            self, "_profile_map", MappingProxyType({profile.name: profile for profile in self.profiles})
+            self,
+            "_profile_map",
+            MappingProxyType({profile.name: profile for profile in self.profiles}),
         )
 
     @property
@@ -213,7 +215,9 @@ class ValidationRunner:
             stderr_capture.join()
         except OSError as exc:
             status = "failed"
-            error_text = f"validation process could not start: {exc}".encode("utf-8", errors="replace")
+            error_text = f"validation process could not start: {exc}".encode(
+                "utf-8", errors="replace"
+            )
             return ValidationResult(
                 profile_name, status, None, time.monotonic() - started,
                 error_text[:output_limit].decode("utf-8", errors="replace"), "",
