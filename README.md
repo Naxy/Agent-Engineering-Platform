@@ -24,7 +24,7 @@
 
 ## 当前阶段
 
-**Phase 6：Durable Execution Observability（6.1–6.3 已合并；6.4 CLI Operational Inspection 实现中）；Phase 5 本机 Worker smoke test 已通过，优雅关闭与崩溃恢复演练待补**
+**Phase 6：Durable Execution Observability（6.1–6.5 已完成并合并）；Phase 5 本机 Worker smoke test 已通过，优雅关闭与崩溃恢复演练待补**
 
 Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 已将 AsyncAgent 接入持久化 RunQueue、Worker Lease、Fenced Checkpoint 和执行账本。5.5 运维 CLI 的本机安装、提交、状态查询、死信查询及真实 Worker 完成路径已验证；优雅关闭后的状态确认与进程崩溃恢复演练仍列为待完成验收项。
 
@@ -40,7 +40,8 @@ Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入
 - Phase 6.1：Durable dispatcher metadata-only lifecycle events，复用现有事件/观测基础；支持 claim、dispatch、retry、dead-letter、lease-loss 和 graceful drain 事件，回调失败不影响任务执行。
 - Phase 6.2：Queue summary counts、oldest pending/claimed age、SQLite transactional aggregate counters，以及复用 MetricsRecorder 的 queue / dispatcher 指标；不暴露任务正文或高基数标识。
 - Phase 6.3：可选 OpenTelemetry dispatch attempt span，将 Dispatcher lifecycle events 与现有 Agent / model / tool spans 建立真实父子关联；不伪造 Trace ID，不增加高基数 metric labels。
-- Phase 6.4（进行中）：durable worker CLI 提供 queue-summary 聚合状态、per-run sanitized error type 和有上限的 dead-letter 检查；例行诊断不输出任务正文或原始异常消息。
+- Phase 6.4：durable worker CLI 提供 queue-summary 聚合状态、per-run sanitized error type 和有上限的 dead-letter 检查；例行诊断不输出任务正文或原始异常消息。
+- Phase 6.5：通过确定性 fault-injection 测试验证 event callback、MetricsRecorder 与 OpenTelemetry 记录异常不会改变 durable queue 执行结果或绕过 queue lease fencing；未知外部副作用结果仍进入人工 reconciliation。
 - Context Management：上下文预算、工具调用原子组、历史摘要、Checkpoint 持久化和恢复。
 - Provider-backed summarizer、内容不落日志的摘要指标和确定性摘要回归检查。
 - Task Planning V1：Provider-independent 任务模型、依赖 DAG 校验、任务状态转换、ready/blocked 派生视图，以及 InMemory / SQLite 乐观锁持久化。
