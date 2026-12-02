@@ -1,6 +1,6 @@
 # Phase 7 · AI Coding Agent Architecture
 
-**Status:** Proposed — architecture review required before implementation.
+**Status:** Accepted — approved by the project owner through merged PR #69 on 2026-12-02.
 
 ## 1. Goal
 
