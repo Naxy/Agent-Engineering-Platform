@@ -148,7 +148,7 @@ class ScopedPatchApplier:
                 decoded = previous.decode("utf-8")
             except UnicodeDecodeError as exc:
                 raise PatchApplicationError("patch target is not UTF-8 text") from exc
-            current_text = decoded.replace("\\r\\n", "\\n").replace("\\r", "\\n")
+            current_text = decoded.replace("\r\n", "\n").replace("\r", "\n")
         if current_text != patch.expected_content:
             raise StaleFileContent("file content differs from expected_content")
 
