@@ -34,10 +34,17 @@ class ValidationProfile:
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("profile name must be non-empty")
-        if not isinstance(self.executable, str) or not self.executable.strip():
-            raise ValueError("profile executable must be non-empty")
-        if not isinstance(self.args, tuple) or any(not isinstance(x, str) for x in self.args):
-            raise ValueError("profile args must be an immutable tuple of strings")
+        if (
+            not isinstance(self.executable, str)
+            or not self.executable.strip()
+            or "\\x00" in self.executable
+            or not os.path.isabs(self.executable)
+        ):
+            raise ValueError("profile executable must be an absolute non-empty path")
+        if not isinstance(self.args, tuple) or any(
+            not isinstance(item, str) or "\\x00" in item for item in self.args
+        ):
+            raise ValueError("profile args must be an immutable tuple of NUL-free strings")
         if not isinstance(self.environment, tuple):
             raise ValueError("profile environment must be an immutable tuple")
         if any(
@@ -159,6 +166,8 @@ class ValidationRunner:
         approval: PlanApproval,
     ) -> ValidationResult:
         """Execute one registered profile after revalidating plan and profile approval."""
+        if not isinstance(profile_name, str) or not profile_name:
+            raise ValidationError("profile name must be a non-empty string")
         self._validate_authorization(profile_name, proposal, approval)
         profile = self.policy.profile_map[profile_name]
         timeout = min(profile.timeout_seconds, self.policy.max_timeout_seconds)
