@@ -1,6 +1,6 @@
 # Phase 6 · Durable Execution Observability
 
-**Status:** Accepted — Phase 6.1–6.3 are merged; Phase 6.4 CLI operational inspection is implemented in the current review slice.
+**Status:** Accepted — Phase 6.1–6.4 are merged; Phase 6.5 fault-injection acceptance is in review.
 
 ## Goal
 

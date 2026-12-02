@@ -484,3 +484,123 @@ def test_async_dispatcher_records_metrics_without_event_callback(tmp_path: Path)
         assert all("metrics-run" not in repr(point) for point in points)
 
     asyncio.run(scenario())
+
+
+
+def test_async_dispatcher_metrics_recorder_failure_does_not_change_execution(
+    tmp_path: Path,
+) -> None:
+    class BrokenMetricsRecorder:
+        def record(self, point) -> None:
+            raise RuntimeError("metrics exporter unavailable")
+
+    async def scenario() -> None:
+        dispatcher, agent, _, provider = build_dispatcher(
+            tmp_path / "broken-metrics.db",
+            metrics_recorder=BrokenMetricsRecorder(),
+        )
+        await dispatcher.submit("Still execute", run_id="metrics-recorder-failure")
+        outcome = await dispatcher.run_once()
+
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.COMPLETED
+        assert outcome.agent_result is not None
+        assert outcome.agent_result.output == "async queued answer"
+        assert provider.calls == 1
+        checkpoint = await asyncio.to_thread(
+            agent.checkpoint_store.load, "metrics-recorder-failure"
+        )
+        assert checkpoint is not None and checkpoint.status == RunStatus.COMPLETED
+
+    asyncio.run(scenario())
+
+
+def test_async_dispatcher_telemetry_failures_do_not_bypass_queue_fencing(
+    tmp_path: Path,
+) -> None:
+    import threading
+
+    def broken_handler(_event) -> None:
+        raise RuntimeError("event exporter unavailable")
+
+    class BrokenMetricsRecorder:
+        def record(self, point) -> None:
+            raise RuntimeError("metrics exporter unavailable")
+
+    async def scenario() -> None:
+        database = tmp_path / "telemetry-fencing.db"
+        provider_entered = asyncio.Event()
+        release_provider = asyncio.Event()
+        renew_attempted = threading.Event()
+
+        class BlockingProvider:
+            async def complete(self, messages, tools=()):
+                provider_entered.set()
+                await release_provider.wait()
+                return Message(role="assistant", content="stale result")
+
+        class LosingRenewQueue(SQLiteRunQueue):
+            def renew(self, task, lease_seconds, *, now=None):
+                renew_attempted.set()
+                return None
+
+        dispatcher, agent, _, _ = build_dispatcher(
+            database,
+            BlockingProvider(),
+            event_handler=broken_handler,
+            metrics_recorder=BrokenMetricsRecorder(),
+        )
+        queue = LosingRenewQueue(database)
+        dispatcher.queue = queue
+        dispatcher.queue_lease_seconds = 0.3
+        await dispatcher.submit("Do not commit after lease loss", run_id="telemetry-fencing")
+
+        dispatch_task = asyncio.create_task(dispatcher.run_once())
+        await provider_entered.wait()
+        assert await asyncio.to_thread(renew_attempted.wait, 1)
+        release_provider.set()
+
+        outcome = await dispatch_task
+        state = await asyncio.to_thread(
+            agent.checkpoint_store.load, "telemetry-fencing"
+        )
+        task = await asyncio.to_thread(queue.load, "telemetry-fencing")
+
+        assert outcome is not None
+        assert "lost queue claim" in (outcome.error or "")
+        assert task is not None and task.status == QueueTaskStatus.CLAIMED
+        assert state is not None and state.status == RunStatus.RUNNING
+        assert [message.role for message in state.messages] == ["system", "user"]
+
+    asyncio.run(scenario())
+
+
+
+def test_async_dispatcher_retries_after_run_lease_loss(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        events = []
+        dispatcher, _, _, provider = build_dispatcher(
+            tmp_path / "run-lease-lost.db",
+            event_handler=events.append,
+        )
+
+        async def lose_run_lease(run_id: str, *, run_guard=None):
+            from agent_engineering.worker import WorkerLeaseLost
+
+            raise WorkerLeaseLost(f"worker lease lost for run: {run_id}")
+
+        dispatcher.worker.resume = lose_run_lease
+        await dispatcher.submit("Retry after lease loss", run_id="run-lease-lost")
+
+        outcome = await dispatcher.run_once()
+
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.PENDING
+        assert "WorkerLeaseLost" in (outcome.error or "")
+        assert [event.event_type for event in events][-2:] == [
+            DispatchEventType.RUN_LEASE_LOST,
+            DispatchEventType.RETRY_SCHEDULED,
+        ]
+        assert provider.calls == 0
+
+    asyncio.run(scenario())
