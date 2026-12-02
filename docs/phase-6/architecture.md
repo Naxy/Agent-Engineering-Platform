@@ -1,6 +1,6 @@
 # Phase 6 · Durable Execution Observability
 
-**Status:** Accepted — Phase 6.1–6.4 are merged; Phase 6.5 fault-injection acceptance is in review.
+**Status:** Implementation slices 6.1–6.5 are complete and merged; final Phase 6 milestone acceptance is subject to owner review.
 
 ## Goal
 
