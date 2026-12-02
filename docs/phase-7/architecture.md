@@ -226,10 +226,10 @@ Phase 5's graceful-shutdown confirmation and controlled abrupt-process-loss/recl
 
 ### 7.3 Scoped patch application
 
-- Patch preview and stale-content detection.
-- Atomic file replacement where supported.
-- Approved-path enforcement and change budgets.
-- Regression tests for traversal, symlinks, denied files, and partial writes.
+- Exact-content replacement guarded by plan ID, version, fingerprint, task ID, and approved path scope.
+- Atomic UTF-8 file replacement and stale-content detection.
+- Approved-path enforcement, symlink/denied-path rejection, and per-applier change budgets.
+- Regression tests for traversal, symlinks, denied files, and atomic replacement failures.
 
 ### 7.4 Validation profiles and result capture
 
