@@ -171,6 +171,8 @@ def test_profile_policy_rejects_duplicate_names_and_invalid_limits():
         ValidationPolicy((profile, profile))
     with pytest.raises(ValueError, match="timeout"):
         ValidationProfile("bad", sys.executable, timeout_seconds=0)
+    with pytest.raises(ValueError, match="absolute"):
+        ValidationProfile("bad", "python")
     with pytest.raises(ValueError, match="max_output_bytes"):
         ValidationProfile("bad", sys.executable, max_output_bytes=0)
 
