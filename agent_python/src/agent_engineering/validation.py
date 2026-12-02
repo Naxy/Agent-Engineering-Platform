@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import os
 import signal
 import subprocess
 import threading
 import time
 from dataclasses import dataclass, field, field
-from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
 
@@ -49,8 +49,13 @@ class ValidationProfile:
             raise ValueError("environment entries must be valid string key/value pairs")
         if len({key for key, _ in self.environment}) != len(self.environment):
             raise ValueError("environment keys must be unique")
-        if self.timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be positive")
+        if (
+            not isinstance(self.timeout_seconds, (int, float))
+            or isinstance(self.timeout_seconds, bool)
+            or not math.isfinite(self.timeout_seconds)
+            or self.timeout_seconds <= 0
+        ):
+            raise ValueError("timeout_seconds must be a finite positive number")
         if not isinstance(self.max_output_bytes, int) or isinstance(
             self.max_output_bytes, bool
         ) or self.max_output_bytes < 1:
@@ -72,8 +77,13 @@ class ValidationPolicy:
         names = [profile.name for profile in self.profiles]
         if len(names) != len(set(names)):
             raise ValueError("validation profile names must be unique")
-        if self.max_timeout_seconds <= 0:
-            raise ValueError("max_timeout_seconds must be positive")
+        if (
+            not isinstance(self.max_timeout_seconds, (int, float))
+            or isinstance(self.max_timeout_seconds, bool)
+            or not math.isfinite(self.max_timeout_seconds)
+            or self.max_timeout_seconds <= 0
+        ):
+            raise ValueError("max_timeout_seconds must be a finite positive number")
         if not isinstance(self.max_output_bytes, int) or isinstance(
             self.max_output_bytes, bool
         ) or self.max_output_bytes < 1:
