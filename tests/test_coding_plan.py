@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -159,7 +159,7 @@ def test_planner_rejects_invalid_top_level_shape():
 def test_approval_is_explicit_and_can_only_narrow_paths_and_profiles():
     _, proposal = make_proposal()
     store = InMemoryPlanApprovalStore()
-    timestamp = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    timestamp = datetime(2026, 12, 2, tzinfo=UTC)
     service = PlanApprovalService(store, clock=lambda: timestamp)
     approval = service.approve(
         proposal, approved_by="project-owner",
