@@ -271,18 +271,25 @@ class ValidationRunner:
     @staticmethod
     def _terminate(process: subprocess.Popen[bytes]) -> None:
         """Terminate the process group where supported, then force-kill if needed."""
-        try:
-            if os.name == "nt":
-                process.terminate()
-            else:
-                os.killpg(process.pid, signal.SIGTERM)
-            process.wait(timeout=2)
-        except (OSError, subprocess.TimeoutExpired):
+        if process.poll() is None:
             try:
-                if os.name != "nt":
-                    os.killpg(process.pid, signal.SIGKILL)
+                if os.name == "nt":
+                    process.terminate()
                 else:
-                    process.kill()
+                    os.killpg(process.pid, signal.SIGTERM)
             except OSError:
+                if process.poll() is not None:
+                    return
                 process.kill()
-            process.wait()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                try:
+                    if os.name != "nt":
+                        os.killpg(process.pid, signal.SIGKILL)
+                    else:
+                        process.kill()
+                except OSError:
+                    if process.poll() is None:
+                        process.kill()
+                process.wait()
