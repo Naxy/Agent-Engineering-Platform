@@ -112,7 +112,7 @@ def test_unregistered_profile_is_rejected(tmp_path):
 
 
 def test_profile_must_be_permitted_by_proposal_and_approved(tmp_path):
-    root, proposal, approval, runner = make_runner(tmp_path, args=("-c", "pass"))
+    _, proposal, approval, runner = make_runner(tmp_path, args=("-c", "pass"))
     ruff_profile = ValidationProfile("ruff", sys.executable, args=("-c", "pass"))
     policy = ValidationPolicy(
         (*runner.policy.profiles, ruff_profile),
