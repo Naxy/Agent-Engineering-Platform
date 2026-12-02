@@ -7,19 +7,20 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent_engineering.dispatch_events import DispatchEvent, DispatchEventType
+from agent_engineering.runtime import AgentEvent, AgentEventType
+
 try:
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from agent_engineering.integrations.opentelemetry import (
+        OpenTelemetryAgentTraceRecorder,
+        OpenTelemetryDispatchTraceRecorder,
+    )
 except ImportError:
     pytest.skip("OpenTelemetry SDK extra is not installed", allow_module_level=True)
-
-from agent_engineering.dispatch_events import DispatchEvent, DispatchEventType
-from agent_engineering.integrations.opentelemetry import (
-    OpenTelemetryAgentTraceRecorder,
-    OpenTelemetryDispatchTraceRecorder,
-)
-from agent_engineering.runtime import AgentEvent, AgentEventType
 
 
 class _FakeDispatcher:
