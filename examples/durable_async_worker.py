@@ -131,12 +131,12 @@ def _format_age(value: float | None) -> str:
 def show_queue_summary(args: argparse.Namespace) -> None:
     summary = ae.SQLiteRunQueue(args.db).summarize()
     print(
-        f"queue_total={summary.total}\\n"
-        f"pending={summary.pending}\\n"
-        f"claimed={summary.claimed}\\n"
-        f"completed={summary.completed}\\n"
-        f"dead={summary.dead}\\n"
-        f"oldest_pending_age_seconds={_format_age(summary.oldest_pending_age_seconds)}\\n"
+        f"queue_total={summary.total}\n"
+        f"pending={summary.pending}\n"
+        f"claimed={summary.claimed}\n"
+        f"completed={summary.completed}\n"
+        f"dead={summary.dead}\n"
+        f"oldest_pending_age_seconds={_format_age(summary.oldest_pending_age_seconds)}\n"
         f"oldest_claimed_age_seconds={_format_age(summary.oldest_claimed_age_seconds)}"
     )
 
