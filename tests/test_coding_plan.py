@@ -103,7 +103,7 @@ def test_planner_rejects_duplicate_paths_and_unknown_fields():
         make_proposal(payload=payload)
 
 
-def test_planner_enforces_task_count_depth_and_context_limits():
+def test_planner_enforces_task_count_depth_goal_and_context_limits():
     with pytest.raises(TaskPlanningError, match="max_tasks"):
         make_proposal(policy=CodingPlanPolicy(
             max_tasks=1, allowed_write_paths=("src", "tests")
@@ -118,6 +118,23 @@ def test_planner_enforces_task_count_depth_and_context_limits():
     )
     with pytest.raises(CodingPlanError, match="context"):
         planner.create_proposal(CodingTaskRequest("repo", "goal", "too long"))
+    goal_limited = CodingPlanPlanner(
+        FakeProvider(valid_payload()),
+        CodingPlanPolicy(max_goal_chars=3, allowed_write_paths=("src", "tests")),
+    )
+    with pytest.raises(CodingPlanError, match="goal"):
+        goal_limited.create_proposal(CodingTaskRequest("repo", "goal is too long"))
+
+
+def test_planner_requires_bounded_acceptance_criteria():
+    payload = valid_payload()
+    payload["tasks"][0]["acceptance_criteria"] = []
+    with pytest.raises(TaskPlanningError, match="acceptance criteria"):
+        make_proposal(payload=payload)
+    payload = valid_payload()
+    payload["tasks"][0]["acceptance_criteria"] = ["criterion"] * 9
+    with pytest.raises(TaskPlanningError, match="max_acceptance_criteria"):
+        make_proposal(payload=payload)
 
 
 def test_planner_rejects_invalid_dependency_graph():
