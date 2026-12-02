@@ -1,6 +1,6 @@
 # Phase 6 · Durable Execution Observability
 
-**Status:** Accepted — Phase 6.1–6.5 are merged. Local acceptance: 374 tests passed; Ruff passed; Phase 6.5 focused tests: 14 passed. GitHub Actions was unavailable under the current usage restriction; these are local verification results.
+**Status:** Implementation slices 6.1–6.5 are complete and merged; final Phase 6 milestone acceptance is subject to owner review.
 
 ## Goal
 
