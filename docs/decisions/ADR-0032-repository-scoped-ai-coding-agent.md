@@ -1,6 +1,6 @@
 # ADR-0032: Repository-scoped AI Coding Agent
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-02
 - **Decision owners:** Project owner
 
@@ -10,7 +10,7 @@ The platform now has reusable Agent Runtime, durable async execution, Task Plann
 
 Reimplementing runtime, planning, persistence, and telemetry would create duplicate abstractions. Giving the model arbitrary shell and filesystem access would bypass the project's existing allowlist, approval, fencing, and operational safety principles.
 
-## Proposed decision
+## Accepted decision
 
 Build a local-workspace-first, Python-first, repository-scoped AI Coding Agent by composing existing platform capabilities.
 
@@ -52,6 +52,6 @@ The MVP will:
 - Initial sequential execution limits throughput but simplifies correctness and recovery.
 - The SQLite-backed execution foundation remains single-host.
 
-## Review gate
+## Decision record
 
-This ADR is a proposal, not an accepted decision. Phase 7 implementation must not begin until the project owner reviews and accepts the architecture and its approval/security boundaries.
+The project owner accepted this architecture by merging PR #69 on 2026-12-02 (merge commit 17b1037f5376c241e0d3a510e8dd85bc7a5054e3). Implementation proceeds in small slices, with explicit human approval required before any repository edits.
