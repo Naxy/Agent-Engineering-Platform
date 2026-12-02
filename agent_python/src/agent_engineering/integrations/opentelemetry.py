@@ -302,7 +302,6 @@ class OpenTelemetryMetricsRecorder(MetricsRecorder):
             return instrument
 
 
-
 class OpenTelemetryDispatchTraceRecorder:
     """Correlate one durable dispatcher attempt with nested Agent spans.
 
