@@ -1,0 +1,268 @@
+"""Host-allowlisted, bounded subprocess validation for coding tasks."""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
+from typing import Mapping
+
+from agent_engineering.coding_plan import CodingPlanProposal, PlanApproval
+from agent_engineering.repository_workspace import LocalRepositoryWorkspace
+
+
+class ValidationError(RuntimeError):
+    """Raised when validation cannot be safely configured or authorized."""
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationProfile:
+    """A host-authored command definition; callers can select only its name."""
+
+    name: str
+    executable: str
+    args: tuple[str, ...] = ()
+    timeout_seconds: float = 120.0
+    max_output_bytes: int = 64 * 1024
+    environment: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("profile name must be non-empty")
+        if not isinstance(self.executable, str) or not self.executable.strip():
+            raise ValueError("profile executable must be non-empty")
+        if not isinstance(self.args, tuple) or any(not isinstance(x, str) for x in self.args):
+            raise ValueError("profile args must be an immutable tuple of strings")
+        if not isinstance(self.environment, tuple):
+            raise ValueError("profile environment must be an immutable tuple")
+        if any(
+            not isinstance(item, tuple) or len(item) != 2
+            or not all(isinstance(value, str) for value in item)
+            or not item[0] or "=" in item[0] or "\x00" in item[0] or "\x00" in item[1]
+            for item in self.environment
+        ):
+            raise ValueError("environment entries must be valid string key/value pairs")
+        if len({key for key, _ in self.environment}) != len(self.environment):
+            raise ValueError("environment keys must be unique")
+        if self.timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        if not isinstance(self.max_output_bytes, int) or isinstance(
+            self.max_output_bytes, bool
+        ) or self.max_output_bytes < 1:
+            raise ValueError("max_output_bytes must be a positive integer")
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationPolicy:
+    """Host-owned execution limits and immutable named profile registry."""
+
+    profiles: tuple[ValidationProfile, ...]
+    max_timeout_seconds: float = 300.0
+    max_output_bytes: int = 256 * 1024
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.profiles, tuple):
+            raise ValueError("profiles must be an immutable tuple")
+        names = [profile.name for profile in self.profiles]
+        if len(names) != len(set(names)):
+            raise ValueError("validation profile names must be unique")
+        if self.max_timeout_seconds <= 0:
+            raise ValueError("max_timeout_seconds must be positive")
+        if not isinstance(self.max_output_bytes, int) or isinstance(
+            self.max_output_bytes, bool
+        ) or self.max_output_bytes < 1:
+            raise ValueError("max_output_bytes must be a positive integer")
+        object.__setattr__(
+            self, "_profile_map", MappingProxyType({profile.name: profile for profile in self.profiles})
+        )
+
+    @property
+    def profile_map(self) -> Mapping[str, ValidationProfile]:
+        return self._profile_map
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationResult:
+    """Observed outcome of one registered validation command."""
+
+    profile_name: str
+    status: str
+    exit_code: int | None
+    duration_seconds: float
+    stdout: str
+    stderr: str
+    stdout_truncated: bool
+    stderr_truncated: bool
+    command: tuple[str, ...]
+
+
+class _BoundedCapture:
+    """Drain a pipe continuously while retaining no more than the configured bytes."""
+
+    def __init__(self, stream, limit: int) -> None:
+        self.stream = stream
+        self.limit = limit
+        self.data = bytearray()
+        self.truncated = False
+        self.thread = threading.Thread(target=self._read, daemon=True)
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def _read(self) -> None:
+        while True:
+            chunk = self.stream.read(8192)
+            if not chunk:
+                return
+            remaining = self.limit - len(self.data)
+            if remaining > 0:
+                self.data.extend(chunk[:remaining])
+            if len(chunk) > remaining:
+                self.truncated = True
+
+    def join(self) -> None:
+        self.thread.join()
+
+
+class ValidationRunner:
+    """Run only approved host profiles, without shell parsing or model-supplied commands."""
+
+    def __init__(
+        self,
+        workspace: LocalRepositoryWorkspace,
+        policy: ValidationPolicy,
+    ) -> None:
+        self.workspace = workspace
+        self.policy = policy
+
+    def run(
+        self,
+        profile_name: str,
+        *,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval,
+    ) -> ValidationResult:
+        """Execute one registered profile after revalidating plan and profile approval."""
+        self._validate_authorization(profile_name, proposal, approval)
+        profile = self.policy.profile_map[profile_name]
+        timeout = min(profile.timeout_seconds, self.policy.max_timeout_seconds)
+        output_limit = min(profile.max_output_bytes, self.policy.max_output_bytes)
+        command = (profile.executable, *profile.args)
+        environment = self._build_environment(dict(profile.environment))
+        started = time.monotonic()
+        process: subprocess.Popen[bytes] | None = None
+        stdout_capture: _BoundedCapture | None = None
+        stderr_capture: _BoundedCapture | None = None
+        status = "failed"
+        exit_code: int | None = None
+        try:
+            kwargs: dict[str, object] = {}
+            if os.name == "nt":
+                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+            else:
+                kwargs["start_new_session"] = True
+            process = subprocess.Popen(
+                command,
+                cwd=self.workspace.root,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                shell=False,
+                close_fds=True,
+                **kwargs,
+            )
+            assert process.stdout is not None and process.stderr is not None
+            stdout_capture = _BoundedCapture(process.stdout, output_limit)
+            stderr_capture = _BoundedCapture(process.stderr, output_limit)
+            stdout_capture.start()
+            stderr_capture.start()
+            try:
+                exit_code = process.wait(timeout=timeout)
+                status = "passed" if exit_code == 0 else "failed"
+            except subprocess.TimeoutExpired:
+                status = "timed_out"
+                self._terminate(process)
+                exit_code = process.poll()
+            stdout_capture.join()
+            stderr_capture.join()
+        except OSError as exc:
+            status = "failed"
+            error_text = f"validation process could not start: {exc}".encode("utf-8", errors="replace")
+            return ValidationResult(
+                profile_name, status, None, time.monotonic() - started,
+                error_text[:output_limit].decode("utf-8", errors="replace"), "",
+                len(error_text) > output_limit, False, command,
+            )
+        finally:
+            if process is not None:
+                for stream in (process.stdout, process.stderr):
+                    if stream is not None:
+                        stream.close()
+
+        assert stdout_capture is not None and stderr_capture is not None
+        return ValidationResult(
+            profile_name=profile_name,
+            status=status,
+            exit_code=exit_code,
+            duration_seconds=time.monotonic() - started,
+            stdout=bytes(stdout_capture.data).decode("utf-8", errors="replace"),
+            stderr=bytes(stderr_capture.data).decode("utf-8", errors="replace"),
+            stdout_truncated=stdout_capture.truncated,
+            stderr_truncated=stderr_capture.truncated,
+            command=command,
+        )
+
+    def _validate_authorization(
+        self,
+        profile_name: str,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval,
+    ) -> None:
+        if profile_name not in self.policy.profile_map:
+            raise ValidationError("validation profile is not registered by the host")
+        if approval.plan_id != proposal.plan.plan_id:
+            raise ValidationError("approval belongs to a different plan")
+        if approval.plan_version != proposal.plan.version:
+            raise ValidationError("approval belongs to a different plan version")
+        if approval.plan_fingerprint != proposal.fingerprint:
+            raise ValidationError("approval fingerprint does not match the proposal")
+        if profile_name not in proposal.permitted_validation_profiles:
+            raise ValidationError("validation profile is not permitted by host planning policy")
+        if profile_name not in approval.approved_validation_profiles:
+            raise ValidationError("validation profile has not been approved")
+
+    @staticmethod
+    def _build_environment(configured: dict[str, str]) -> dict[str, str]:
+        """Use only host-authored variables plus the minimum OS process variables."""
+        environment: dict[str, str] = {}
+        for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"):
+            value = os.environ.get(key)
+            if value is not None:
+                environment[key] = value
+        environment.update(configured)
+        return environment
+
+    @staticmethod
+    def _terminate(process: subprocess.Popen[bytes]) -> None:
+        """Terminate the process group where supported, then force-kill if needed."""
+        try:
+            if os.name == "nt":
+                process.terminate()
+            else:
+                os.killpg(process.pid, signal.SIGTERM)
+            process.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            try:
+                if os.name != "nt":
+                    os.killpg(process.pid, signal.SIGKILL)
+                else:
+                    process.kill()
+            except OSError:
+                process.kill()
+            process.wait()
