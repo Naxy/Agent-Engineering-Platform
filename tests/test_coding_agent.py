@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import sys
 from dataclasses import replace
-from datetime import UTC, datetime
 
 import pytest
 
@@ -21,7 +20,6 @@ from agent_engineering.patch_application import (
     FilePatch,
     PatchApplicationPolicy,
     ScopedPatchApplier,
-    StaleFileContent,
 )
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
 from agent_engineering.task_planning import Task, TaskPlan
@@ -227,11 +225,10 @@ def test_stale_patch_fails_before_any_file_is_modified(tmp_path):
 
 
 def test_partial_application_is_reported_when_later_task_fails(tmp_path):
-    root, proposal, approval, _, _, agent = make_harness(
+    root, proposal, _, _, _, agent = make_harness(
         tmp_path,
         generator=FakePatchGenerator(error=("implement", "simulated provider failure")),
     )
-    # Add a first task with its own approved path and a deterministic patch.
     (root / "src" / "first.py").write_text("ready = False\n", encoding="utf-8")
     proposal = replace(
         proposal,
