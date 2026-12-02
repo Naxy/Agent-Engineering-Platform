@@ -573,3 +573,34 @@ def test_async_dispatcher_telemetry_failures_do_not_bypass_queue_fencing(
         assert [message.role for message in state.messages] == ["system", "user"]
 
     asyncio.run(scenario())
+
+
+
+def test_async_dispatcher_retries_after_run_lease_loss(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        events = []
+        dispatcher, _, _, provider = build_dispatcher(
+            tmp_path / "run-lease-lost.db",
+            event_handler=events.append,
+        )
+
+        async def lose_run_lease(run_id: str, *, run_guard=None):
+            from agent_engineering.worker import WorkerLeaseLost
+
+            raise WorkerLeaseLost(f"worker lease lost for run: {run_id}")
+
+        dispatcher.worker.resume = lose_run_lease
+        await dispatcher.submit("Retry after lease loss", run_id="run-lease-lost")
+
+        outcome = await dispatcher.run_once()
+
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.PENDING
+        assert "WorkerLeaseLost" in (outcome.error or "")
+        assert [event.event_type for event in events][-2:] == [
+            DispatchEventType.RUN_LEASE_LOST,
+            DispatchEventType.RETRY_SCHEDULED,
+        ]
+        assert provider.calls == 0
+
+    asyncio.run(scenario())
