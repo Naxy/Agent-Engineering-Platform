@@ -24,6 +24,13 @@ from agent_engineering.checkpoint import (
     SQLiteCheckpointStore,
     SQLiteFencedCheckpointStore,
 )
+from agent_engineering.coding_agent import (
+    CodingAgentError,
+    CodingAgentOrchestrator,
+    CodingPatchGenerator,
+    CodingRunReport,
+    CodingTaskOutcome,
+)
 from agent_engineering.coding_plan import (
     ApprovalConflict,
     CodingPlanError,
@@ -328,6 +335,11 @@ __all__ = [
     "WorkerLeaseStore",
     "WorkerLeaseUnavailable",
     "ApprovalConflict",
+    "CodingAgentError",
+    "CodingAgentOrchestrator",
+    "CodingPatchGenerator",
+    "CodingRunReport",
+    "CodingTaskOutcome",
     "CodingPlanError",
     "CodingPlanPlanner",
     "CodingPlanPolicy",
