@@ -112,9 +112,23 @@ def test_unregistered_profile_is_rejected(tmp_path):
 
 
 def test_profile_must_be_permitted_by_proposal_and_approved(tmp_path):
-    _, proposal, approval, runner = make_runner(tmp_path, args=("-c", "pass"))
+    root, proposal, approval, runner = make_runner(tmp_path, args=("-c", "pass"))
+    ruff_profile = ValidationProfile("ruff", sys.executable, args=("-c", "pass"))
+    policy = ValidationPolicy(
+        (*runner.policy.profiles, ruff_profile),
+        max_timeout_seconds=runner.policy.max_timeout_seconds,
+        max_output_bytes=runner.policy.max_output_bytes,
+    )
+    runner = ValidationRunner(runner.workspace, policy)
+    restricted_proposal = replace(proposal, permitted_validation_profiles=("pytest",))
+    ruff_approval = replace(
+        approval,
+        plan_fingerprint=restricted_proposal.fingerprint,
+        approved_validation_profiles=("ruff",),
+    )
     with pytest.raises(ValidationError, match="not permitted"):
-        runner.run("ruff", proposal=proposal, approval=approval)
+        runner.run("ruff", proposal=restricted_proposal, approval=ruff_approval)
+
     altered_approval = replace(approval, approved_validation_profiles=())
     with pytest.raises(ValidationError, match="not been approved"):
         runner.run("pytest", proposal=proposal, approval=altered_approval)
