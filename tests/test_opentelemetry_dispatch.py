@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("opentelemetry.sdk")
-
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+try:
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+except ImportError:
+    pytest.skip("OpenTelemetry SDK extra is not installed", allow_module_level=True)
 
 from agent_engineering.dispatch_events import DispatchEvent, DispatchEventType
 from agent_engineering.integrations.opentelemetry import (
@@ -71,8 +73,7 @@ class _FakeDispatcher:
         )
 
 
-@pytest.mark.asyncio
-async def test_dispatch_span_correlates_agent_run_and_dispatch_events():
+def test_dispatch_span_correlates_agent_run_and_dispatch_events():
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -82,7 +83,7 @@ async def test_dispatch_span_correlates_agent_run_and_dispatch_events():
 
     tracer = provider.get_tracer("test.request")
     with tracer.start_as_current_span("http.request") as request_span:
-        await dispatch_recorder.run_once(dispatcher)
+        asyncio.run(dispatch_recorder.run_once(dispatcher))
 
     spans = exporter.get_finished_spans()
     by_name = {span.name: span for span in spans}
@@ -107,8 +108,7 @@ async def test_dispatch_span_correlates_agent_run_and_dispatch_events():
     provider.shutdown()
 
 
-@pytest.mark.asyncio
-async def test_dispatch_trace_records_exception_type_without_exception_message():
+def test_dispatch_trace_records_exception_type_without_exception_message():
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -119,7 +119,7 @@ async def test_dispatch_trace_records_exception_type_without_exception_message()
             raise RuntimeError("sensitive task payload must not be exported")
 
     with pytest.raises(RuntimeError):
-        await recorder.run_once(BrokenDispatcher())
+        asyncio.run(recorder.run_once(BrokenDispatcher()))
 
     span = exporter.get_finished_spans()[0]
     assert span.name == "dispatcher.run_once"
