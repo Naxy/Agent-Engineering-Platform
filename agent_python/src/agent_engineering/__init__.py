@@ -90,6 +90,14 @@ from agent_engineering.metrics import (
 )
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.provider import AsyncLLMProvider
+from agent_engineering.patch_application import (
+    FilePatch,
+    PatchApplicationError,
+    PatchApplicationPolicy,
+    PatchApplicationResult,
+    ScopedPatchApplier,
+    StaleFileContent,
+)
 from agent_engineering.queue import (
     InMemoryRunQueue,
     QueueLeaseLost,
@@ -331,4 +339,10 @@ __all__ = [
     "WorkspacePathError",
     "WorkspacePolicy",
     "register_repository_read_tools",
+    "FilePatch",
+    "PatchApplicationError",
+    "PatchApplicationPolicy",
+    "PatchApplicationResult",
+    "ScopedPatchApplier",
+    "StaleFileContent",
 ]
