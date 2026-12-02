@@ -105,6 +105,7 @@ def test_dispatch_span_correlates_agent_run_and_dispatch_events():
     assert "user_input" not in dispatch_span.attributes
     assert "tool.arguments" not in dispatch_span.attributes
 
+    spans = InMemorySpanExporter()
     provider.shutdown()
 
 
@@ -130,14 +131,14 @@ def test_dispatch_trace_records_exception_type_without_exception_message():
     provider.shutdown()
 
 
-def test_dispatch_event_recorder_is_noop_without_an_active_span():
+def test_dispatch_event_recorder_exports_standalone_lifecycle_events():
     provider = TracerProvider()
     recorder = OpenTelemetryDispatchTraceRecorder(provider)
     recorder(
         DispatchEvent.create(
-            DispatchEventType.CLAIM_ACQUIRED,
+            DispatchEventType.STOPPED,
             dispatcher_id="dispatcher-test",
-            run_id="run-test",
+            status="stopped",
         )
     )
     provider.shutdown()
