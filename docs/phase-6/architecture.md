@@ -1,6 +1,6 @@
 # Phase 6 · Durable Execution Observability
 
-**Status:** Accepted — Phase 6.1 is merged; Phase 6.2 queue metrics and bounded inspection are implemented in the current review slice.
+**Status:** Accepted — Phase 6.1 and 6.2 are merged; Phase 6.3 OpenTelemetry dispatch correlation is implemented in the current review slice.
 
 ## Goal
 
@@ -20,7 +20,7 @@ The current `main` branch already provides:
 - `AsyncAgentWorker` metadata-only trace, log and metric recording.
 - AsyncAgent lifecycle events through its existing event handler.
 
-The main gap is `AsyncRunDispatcher` and the durable queue lifecycle. Dispatcher currently coordinates queue claim/renew/retry/complete and worker resume, but does not expose a unified lifecycle event contract or queue-level metrics/traces. Queue operations also lack an operational snapshot API for pending/claimed/completed/dead counts.
+The remaining gap is end-to-end trace correlation for `AsyncRunDispatcher`. Phase 6.1 and 6.2 now expose metadata-only lifecycle events and queue metrics; Phase 6.3 adds a native OpenTelemetry dispatch span and carries its active context into the existing Agent run spans.
 
 ## Proposed workstreams
 
@@ -58,11 +58,16 @@ Metric labels must remain low-cardinality and reuse the existing allowlist or a 
 
 ### 6.3 End-to-end trace correlation
 
-Use existing trace conventions and OpenTelemetry integration rather than inventing another trace model.
+Implemented in the current review slice using the existing optional OpenTelemetry SDK adapter.
 
-The intended diagnostic path is queue/dispatch attempt → worker resume → Agent run → model/tool spans. Preserve explicit ownership metadata and do not fabricate parent-child relationships between unrelated traces. Where a real active OTel context exists, propagate it across the async dispatch call; otherwise use explicit correlation attributes/links only when both contexts are available.
+- `OpenTelemetryDispatchTraceRecorder` wraps one public `AsyncRunDispatcher.run_once()` attempt in a native `dispatcher.run_once` span.
+- The recorder can be supplied as the dispatcher's existing event handler; bounded lifecycle events are attached to the active dispatch span.
+- OpenTelemetry Context propagation across the async call makes the existing `OpenTelemetryAgentTraceRecorder` create `agent.run` as a real child span. Model/tool spans remain children of the Agent run.
+- Existing request/job context, when present, becomes the parent of the dispatch span. Without an ambient context, dispatch starts a root trace.
+- IDs and fencing tokens remain trace attributes only, never metric dimensions. No internal TraceStore IDs are coerced into OTel IDs.
+- The adapter is optional, best-effort, and does not own provider lifecycle. Host code must use the wrapper for each polling attempt and retain existing drain/shutdown ordering.
 
-Internal TraceStore and OTel exports remain optional and best-effort. Crashed attempts may lack a terminal span; do not pretend telemetry is a durable audit log.
+No parent-child relationship is synthesized between independent Task and Agent traces. OTel links remain deferred until a concrete workflow has both real SpanContexts. Crashed attempts may lack terminal telemetry; traces are not a durable audit log.
 
 ### 6.4 Operational inspection
 
