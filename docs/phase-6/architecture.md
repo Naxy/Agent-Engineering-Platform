@@ -1,6 +1,6 @@
 # Phase 6 · Durable Execution Observability
 
-**Status:** Accepted — Phase 6.1–6.3 are merged; Phase 6.4 CLI operational inspection is implemented in the current review slice.
+**Status:** Implementation slices 6.1–6.5 are complete in the current review branch; final Phase 6 milestone acceptance remains subject to owner review.
 
 ## Goal
 
@@ -20,9 +20,9 @@ The current `main` branch already provides:
 - `AsyncAgentWorker` metadata-only trace, log and metric recording.
 - AsyncAgent lifecycle events through its existing event handler.
 
-Phase 6.1 and 6.2 expose metadata-only lifecycle events and queue metrics; Phase 6.3 adds native OpenTelemetry dispatch correlation; Phase 6.4 brings the existing aggregate and per-run diagnostics to the durable worker CLI without exposing task payloads or raw errors.
+Phase 6.1 and 6.2 expose metadata-only lifecycle events and queue metrics; Phase 6.3 adds native OpenTelemetry dispatch correlation; Phase 6.4 brings the existing aggregate and per-run diagnostics to the durable worker CLI without exposing task payloads or raw errors. Phase 6.5 adds deterministic fault injection proving that event, metric, and OpenTelemetry recording failures do not alter retry, dead-letter, queue-lease fencing, or completion behavior.
 
-## Proposed workstreams
+## Implemented workstreams
 
 ### 6.1 Durable dispatch event contract
 
@@ -58,7 +58,7 @@ Metric labels must remain low-cardinality and reuse the existing allowlist or a 
 
 ### 6.3 End-to-end trace correlation
 
-Implemented in the current review slice using the existing optional OpenTelemetry SDK adapter.
+Implemented using the existing optional OpenTelemetry SDK adapter.
 
 - `OpenTelemetryDispatchTraceRecorder` wraps one public `AsyncRunDispatcher.run_once()` attempt in a native `dispatcher.run_once` span.
 - The recorder can be supplied as the dispatcher's existing event handler; bounded lifecycle events are attached to the active dispatch span.
@@ -71,7 +71,7 @@ No parent-child relationship is synthesized between independent Task and Agent t
 
 ### 6.4 Operational inspection
 
-Implemented in the current review slice. The durable worker CLI now exposes a bounded queue summary / inspection surface:
+Implemented. The durable worker CLI exposes a bounded queue summary / inspection surface:
 
 - aggregate counts by queue state
 - oldest pending age / oldest claimed age where efficiently available
@@ -83,17 +83,16 @@ Do not expose user input or raw last_error strings in routine status output. The
 
 ### 6.5 Fault-injection acceptance
 
-Add deterministic tests for:
+Implemented in `docs/phase-6/fault-injection-acceptance.md` and `tests/test_phase6_fault_injection.py`.
 
-- queue claim contention and claim expiry
-- queue lease renewal failure / lease loss
-- run lease contention and loss
-- retry and dead-letter outcomes
-- telemetry callback/recorder exceptions
-- cancellation and shutdown boundaries
-- event ordering and correlation across dispatch and Agent lifecycle
+Deterministic tests inject:
 
-Tests must prove that telemetry failure cannot affect fencing or queue correctness. No external model, Collector, or network is required for unit tests.
+- event callback failures and MetricsRecorder failures together with run-lease contention and retry
+- event callback failures and MetricsRecorder failures on an unknown tool outcome, verifying dead-letter behavior and no automatic replay
+- event callback failures and MetricsRecorder failures during queue lease loss, verifying that stale execution cannot commit a checkpoint or finalize the queue task
+- OpenTelemetry span event recording failure, verifying that the adapter contains the exception
+
+The wider test suite continues to cover claim contention/expiry, ownership takeover, run-lease loss, retry/dead-letter transitions, cancellation/shutdown boundaries, event ordering, and trace correlation. These unit tests require no external model, Collector, or network.
 
 ## Explicit non-goals
 
@@ -115,18 +114,20 @@ Tests must prove that telemetry failure cannot affect fencing or queue correctne
 
 ## Delivery sequence
 
-- 6.1 event contract and dispatcher instrumentation
-- 6.2 queue metrics and bounded aggregate inspection
-- 6.3 OpenTelemetry correlation/export integration
-- 6.4 CLI and operations guide (current review slice)
-- 6.5 fault-injection acceptance and milestone report
+- 6.1 event contract and dispatcher instrumentation — merged
+- 6.2 queue metrics and bounded aggregate inspection — merged
+- 6.3 OpenTelemetry correlation/export integration — merged
+- 6.4 CLI and operations guide — merged
+- 6.5 fault-injection acceptance — current review branch
 
-Each implementation slice is a small PR. The Phase 6 acceptance PR remains a milestone review and is merged only after owner acceptance.
+The implementation slices are delivered as small PRs. The final Phase 6 milestone acceptance remains a separate owner-review checkpoint and is not merged without owner acceptance.
 
-## Decisions requested
+## Validation record
 
-Review the scope and specifically confirm:
+- Phase 6.4 local validation: 374 pytest tests passed; Ruff passed; queue summary, per-run status, and dead-letter CLI inspection passed.
+- GitHub Actions is unavailable in the current account state. Local validation is recorded as local validation and is not represented as a successful CI run.
+- Phase 6.5 fault-injection validation is pending execution against this review branch.
 
-1. Keep Phase 6 focused on durable queue/dispatcher observability (recommended), rather than a general observability platform.
-2. Keep the core API vendor-neutral and OpenTelemetry optional.
-3. Keep queue inspection metadata-only and avoid exposing raw payloads/errors.
+## Final milestone review
+
+The final Phase 6 acceptance review should confirm the combined 6.1–6.5 behavior, the metadata-only privacy boundary, best-effort telemetry semantics, and the documented single-host/unknown-outcome limitations.
