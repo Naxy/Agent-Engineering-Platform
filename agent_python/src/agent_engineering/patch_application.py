@@ -107,10 +107,6 @@ class ScopedPatchApplier:
         self._validate_approval(patch.path, proposal, approval, task_id)
         target = self._resolve_target(patch.path)
         replacement = patch.replacement_content.encode("utf-8")
-        expected = (
-            None if patch.expected_content is None
-            else patch.expected_content.encode("utf-8")
-        )
         max_bytes = min(self.policy.max_file_bytes, self.workspace.policy.max_file_bytes)
         if len(replacement) > max_bytes:
             raise PatchApplicationError("replacement exceeds max_file_bytes")
@@ -121,16 +117,28 @@ class ScopedPatchApplier:
                 raise PatchApplicationError("symbolic links cannot be modified")
             if exists and not target.is_file():
                 raise PatchApplicationError("patch target is not a regular file")
-            if expected is None and exists:
+            if patch.expected_content is None and exists:
                 raise StaleFileContent("new-file target already exists")
-            if expected is not None and not exists:
+            if patch.expected_content is not None and not exists:
                 raise StaleFileContent("expected file no longer exists")
 
-            previous = target.read_bytes() if exists else None
-            if previous != expected:
-                raise StaleFileContent("file content differs from expected_content")
+            try:
+                previous = target.read_bytes() if exists else None
+                previous_mode = stat.S_IMODE(target.stat().st_mode) if exists else None
+            except OSError as exc:
+                raise PatchApplicationError("patch target cannot be read") from exc
             if previous is not None and len(previous) > max_bytes:
                 raise PatchApplicationError("existing file exceeds max_file_bytes")
+            if previous is None:
+                normalized_previous = None
+            else:
+                try:
+                    decoded = previous.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise PatchApplicationError("patch target is not UTF-8 text") from exc
+                normalized_previous = decoded.replace("\r\n", "\n").replace("\r", "\n")
+            if normalized_previous != patch.expected_content:
+                raise StaleFileContent("file content differs from expected_content")
 
             is_new_path = patch.path not in self._changed_paths
             next_file_count = len(self._changed_paths) + int(is_new_path)
@@ -140,11 +148,9 @@ class ScopedPatchApplier:
             if next_total_bytes > self.policy.max_total_written_bytes:
                 raise PatchApplicationError("patch exceeds max_total_written_bytes")
 
-            previous_mode = stat.S_IMODE(target.stat().st_mode) if exists else None
             self._atomic_replace(target, replacement, previous_mode)
             self._changed_paths.add(patch.path)
             self._total_written_bytes = next_total_bytes
-
             return PatchApplicationResult(
                 path=patch.path,
                 action="updated" if exists else "created",
@@ -173,9 +179,7 @@ class ScopedPatchApplier:
         if task_id not in {task.task_id for task in proposal.plan.tasks}:
             raise PatchApplicationError("task_id is not present in the approved plan")
 
-        proposed = {
-            scope.task_id: set(scope.paths) for scope in proposal.write_scopes
-        }
+        proposed = {scope.task_id: set(scope.paths) for scope in proposal.write_scopes}
         approved: dict[str, set[str]] = {}
         for scope in approval.approved_write_scopes:
             if scope.task_id in approved:
@@ -204,8 +208,10 @@ class ScopedPatchApplier:
         )
         for part in relative.parts:
             folded = part.casefold()
-            if folded in denied_names or any(
-                fnmatch.fnmatchcase(folded, pattern) for pattern in denied_patterns
+            if (
+                folded.startswith(".agent-patch-")
+                or folded in denied_names
+                or any(fnmatch.fnmatchcase(folded, pattern) for pattern in denied_patterns)
             ):
                 raise PatchApplicationError("path is denied by workspace policy")
 
