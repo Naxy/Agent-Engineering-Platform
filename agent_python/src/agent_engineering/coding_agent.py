@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol
 
@@ -151,14 +150,15 @@ class CodingAgentOrchestrator:
                 )
                 # Preview the complete task patch set before applying any of it.
                 previews.extend(task_previews)
-                task_applied = tuple(
-                    self.patch_applier.apply(
+                task_applied: list[PatchApplicationResult] = []
+                for patch in patches:
+                    result = self.patch_applier.apply(
                         patch, proposal=proposal, approval=approval, task_id=task.task_id
                     )
-                    for patch in patches
-                )
-                applied.extend(task_applied)
-                for result in task_applied:
+                    # Record each successful write immediately. A later failure
+                    # must not hide already-applied changes from the run report.
+                    task_applied.append(result)
+                    applied.append(result)
                     if result.path not in changed_paths:
                         changed_paths.append(result.path)
                 task_outcomes.append(CodingTaskOutcome(
@@ -229,10 +229,7 @@ class CodingAgentOrchestrator:
                 continue
             # Existing symlinks, denied paths, binary files, and unreadable files
             # are rejected by the workspace's canonical resolver.
-            try:
-                snapshots[path] = self.workspace.read_file(path)
-            except WorkspacePathError:
-                raise
+            snapshots[path] = self.workspace.read_file(path)
         return snapshots
 
     @staticmethod
@@ -260,6 +257,10 @@ class CodingAgentOrchestrator:
     def _validate_approval(
         proposal: CodingPlanProposal, approval: PlanApproval
     ) -> None:
+        if not isinstance(proposal, CodingPlanProposal):
+            raise CodingAgentError("proposal must be a CodingPlanProposal")
+        if not isinstance(approval, PlanApproval):
+            raise CodingAgentError("an explicit PlanApproval is required")
         if approval.plan_id != proposal.plan.plan_id:
             raise CodingAgentError("approval belongs to a different plan")
         if approval.plan_version != proposal.plan.version:
@@ -287,7 +288,6 @@ class CodingAgentOrchestrator:
 
     @staticmethod
     def _topological_tasks(proposal: CodingPlanProposal) -> tuple[Task, ...]:
-        by_id = {task.task_id: task for task in proposal.plan.tasks}
         ordered: list[Task] = []
         remaining = list(proposal.plan.tasks)
         completed: set[str] = set()
