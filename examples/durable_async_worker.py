@@ -89,6 +89,8 @@ def parse_args() -> argparse.Namespace:
     status = commands.add_parser("status", help="Inspect a queued run")
     status.add_argument("run_id")
 
+    commands.add_parser("queue-summary", help="Show bounded aggregate queue status")
+
     dead = commands.add_parser("dead-letters", help="List dead-lettered runs")
     dead.add_argument("--limit", type=int, default=20)
     return parser.parse_args()
@@ -104,6 +106,38 @@ async def submit(args: argparse.Namespace) -> None:
     print(
         f"run_id={task.run_id} status={task.status.value} "
         f"attempts={task.attempts}/{task.max_attempts} database={args.db}"
+    )
+
+
+def _error_type(last_error: str | None) -> str:
+    """Return only a safe exception-type token, never the stored error message."""
+    if not last_error:
+        return "-"
+    candidate = last_error.split(":", 1)[0].strip()
+    if (
+        candidate
+        and candidate[0].isupper()
+        and candidate.replace("_", "").isalnum()
+        and len(candidate) <= 80
+    ):
+        return candidate
+    return "RecordedError"
+
+
+def _format_age(value: float | None) -> str:
+    return f"{value:.1f}" if value is not None else "-"
+
+
+def show_queue_summary(args: argparse.Namespace) -> None:
+    summary = ae.SQLiteRunQueue(args.db).summarize()
+    print(
+        f"queue_total={summary.total}\n"
+        f"pending={summary.pending}\n"
+        f"claimed={summary.claimed}\n"
+        f"completed={summary.completed}\n"
+        f"dead={summary.dead}\n"
+        f"oldest_pending_age_seconds={_format_age(summary.oldest_pending_age_seconds)}\n"
+        f"oldest_claimed_age_seconds={_format_age(summary.oldest_claimed_age_seconds)}"
     )
 
 
@@ -124,7 +158,7 @@ def show_status(args: argparse.Namespace) -> None:
         f"queue_owner={task.lease_owner or '-'}\n"
         f"queue_lease_token={task.lease_token}\n"
         f"queue_lease_expires_at={task.lease_expires_at or '-'}\n"
-        f"last_error={task.last_error or '-'}\n"
+        f"last_error_type={_error_type(task.last_error)}\n"
         f"run_lease_owner={run_lease.owner_id if run_lease else '-'}\n"
         f"run_fencing_token={run_lease.fencing_token if run_lease else '-'}\n"
         f"run_lease_expires_at={run_lease.expires_at if run_lease else '-'}"
@@ -142,10 +176,12 @@ def show_status(args: argparse.Namespace) -> None:
 
 def show_dead_letters(args: argparse.Namespace) -> None:
     queue = ae.SQLiteRunQueue(args.db)
-    for task in queue.list_dead_letters(limit=args.limit):
+    if args.limit < 1:
+        raise ValueError("limit must be positive")
+    for task in queue.list_dead_letters(limit=min(args.limit, 100)):
         print(
             f"run_id={task.run_id} attempts={task.attempts}/{task.max_attempts} "
-            f"last_error={task.last_error or '-'}"
+            f"last_error_type={_error_type(task.last_error)}"
         )
 
 
@@ -244,6 +280,8 @@ async def main() -> None:
         await run_worker(args)
     elif args.command == "status":
         show_status(args)
+    elif args.command == "queue-summary":
+        show_queue_summary(args)
     elif args.command == "dead-letters":
         show_dead_letters(args)
 

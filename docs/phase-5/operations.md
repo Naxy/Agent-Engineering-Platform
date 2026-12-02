@@ -75,11 +75,12 @@ The SQLite stores coordinate multiple processes on the same host. They do not pr
 ## Inspect state and dead letters
 
 ~~~powershell
+python examples/durable_async_worker.py queue-summary
 python examples/durable_async_worker.py status demo-001
-python examples/durable_async_worker.py dead-letters
+python examples/durable_async_worker.py dead-letters --limit 20
 ~~~
 
-The status command reports queue ownership, queue claim token, run-lease owner/fencing token, checkpoint status/version, turn count, and tool-call count. It deliberately does not print prompt or conversation content.
+The `queue-summary` command reports aggregate pending / claimed / completed / dead counts and oldest pending / claimed ages without loading or printing task payloads. `status` reports queue ownership, queue claim token, run-lease owner/fencing token, checkpoint status/version, turn count, tool-call count, attempts, and a sanitized last-error type. `dead-letters` is capped at 100 rows and reports run IDs, attempts, and sanitized error types only. Routine CLI inspection never prints prompt, conversation content, raw exception messages, or tool arguments/results.
 
 A task can be:
 
