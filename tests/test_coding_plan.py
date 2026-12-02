@@ -92,6 +92,13 @@ def test_planner_rejects_empty_write_allowlist_for_any_proposed_write():
         make_proposal(policy=CodingPlanPolicy())
 
 
+def test_planner_rejects_invalid_task_ids():
+    payload = valid_payload()
+    payload["tasks"][0]["id"] = "inspect;run-shell"
+    with pytest.raises(TaskPlanningError, match="task IDs"):
+        make_proposal(payload=payload)
+
+
 def test_planner_rejects_duplicate_paths_and_unknown_fields():
     payload = valid_payload()
     payload["tasks"][1]["write_paths"] = ["src/api.py", "src/api.py"]
