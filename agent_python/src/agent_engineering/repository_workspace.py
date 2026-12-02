@@ -16,7 +16,8 @@ _DEFAULT_DENIED_NAMES = frozenset(
     {
         ".git", ".hg", ".svn", ".ssh", ".aws", ".azure", ".gnupg", ".env",
         "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache",
-        ".ruff_cache", ".mypy_cache", "dist", "build", "coverage", ".npmrc", ".pypirc", ".netrc", ".kube",
+        ".ruff_cache", ".mypy_cache", "dist", "build", "coverage",
+        ".npmrc", ".pypirc", ".netrc", ".kube",
         ".docker", "authorized_keys", "known_hosts", "secrets", "credentials",
     }
 )
@@ -142,7 +143,9 @@ class LocalRepositoryWorkspace:
         if b"\x00" in content:
             raise WorkspaceError("binary files are not readable as repository text")
         try:
-            return content.decode("utf-8")
+            text = content.decode("utf-8")
+            # Match text-mode universal newline handling on every host OS.
+            return text.replace("\r\n", "\n").replace("\r", "\n")
         except UnicodeDecodeError as exc:
             raise WorkspaceError("file is not valid UTF-8 text") from exc
 
@@ -230,7 +233,10 @@ def register_repository_read_tools(
     registry.register(
         FunctionTool(
             name="list_repository_files",
-            description="List bounded repository-relative files; denied paths and symlinks are excluded.",
+            description=(
+                "List bounded repository-relative files; denied paths and symlinks "
+                "are excluded."
+            ),
             parameters={
                 "type": "object",
                 "properties": {"path": {"type": "string"}},
