@@ -117,6 +117,10 @@ class CodingPlanProposal:
     permitted_validation_profiles: tuple[str, ...]
 
     def __post_init__(self) -> None:
+        if not isinstance(self.write_scopes, tuple) or not isinstance(
+            self.permitted_validation_profiles, tuple
+        ):
+            raise ValueError("proposal scopes and profiles must be immutable tuples")
         task_ids = {task.task_id for task in self.plan.tasks}
         scope_ids = [scope.task_id for scope in self.write_scopes]
         if len(scope_ids) != len(set(scope_ids)):
@@ -237,7 +241,9 @@ class CodingPlanPlanner:
                 ):
                     raise ValueError("task text exceeds max_task_text_chars")
                 if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", item["id"]):
-                    raise ValueError("task IDs must use 1-64 letters, digits, underscores, or hyphens")
+                    raise ValueError(
+                        "task IDs must use 1-64 letters, digits, underscores, or hyphens"
+                    )
                 tasks.append(Task(
                     task_id=item["id"], title=item["title"], description=item["description"],
                     dependencies=tuple(dependencies), acceptance_criteria=tuple(criteria),
@@ -304,7 +310,11 @@ class PlanApproval:
     def __post_init__(self) -> None:
         if not isinstance(self.approved_by, str) or not self.approved_by.strip():
             raise ValueError("approved_by must be a non-empty string")
-        if self.approved_at.tzinfo is None:
+        if not isinstance(self.approved_write_scopes, tuple) or not isinstance(
+            self.approved_validation_profiles, tuple
+        ):
+            raise ValueError("approval scopes and profiles must be immutable tuples")
+        if self.approved_at.tzinfo is None or self.approved_at.utcoffset() is None:
             raise ValueError("approved_at must be timezone-aware")
 
 
