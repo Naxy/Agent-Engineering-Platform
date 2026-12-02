@@ -174,7 +174,8 @@ class CodingAgentOrchestrator:
                     category=type(exc).__name__, message=str(exc),
                 )
 
-        for profile_name in approval.approved_validation_profiles:
+        for index, profile_name in enumerate(approval.approved_validation_profiles):
+            skipped_after_failure = approval.approved_validation_profiles[index + 1 :]
             try:
                 result = self.validation_runner.run(
                     profile_name, proposal=proposal, approval=approval
@@ -189,17 +190,28 @@ class CodingAgentOrchestrator:
                         patch_previews=tuple(previews),
                         applied_patches=tuple(applied),
                         validation_results=tuple(validations),
-                        skipped_validation_profiles=(),
+                        skipped_validation_profiles=skipped_after_failure,
                         changed_paths=tuple(changed_paths),
                         failure_stage="validation",
                         failure_category=result.status,
                         failure_message=f"Validation profile {profile_name!r} did not pass.",
                     )
             except Exception as exc:
-                return self._failure_report(
-                    proposal, task_outcomes, previews, applied, validations,
-                    (), changed_paths, stage="validation",
-                    category=type(exc).__name__, message=str(exc),
+                return CodingRunReport(
+                    plan_id=proposal.plan.plan_id,
+                    plan_fingerprint=proposal.fingerprint,
+                    status="failed",
+                    task_outcomes=tuple(task_outcomes),
+                    patch_previews=tuple(previews),
+                    applied_patches=tuple(applied),
+                    validation_results=tuple(validations),
+                    skipped_validation_profiles=(
+                        approval.approved_validation_profiles[index:]
+                    ),
+                    changed_paths=tuple(changed_paths),
+                    failure_stage="validation",
+                    failure_category=type(exc).__name__,
+                    failure_message=str(exc)[:1000],
                 )
 
         return CodingRunReport(
