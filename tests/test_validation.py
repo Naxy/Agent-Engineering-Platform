@@ -10,7 +10,6 @@ from agent_engineering.coding_plan import (
     CodingTaskRequest,
     InMemoryPlanApprovalStore,
     PlanApprovalService,
-    TaskWriteScope,
 )
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
 from agent_engineering.task_planning import Task, TaskPlan
@@ -31,8 +30,12 @@ def make_runner(tmp_path, *, args, timeout=2, output_limit=1024, profile_name="p
         plan=TaskPlan(
             plan_id="plan-1",
             goal="Run validation",
-            tasks=(Task("validate", "Validate", "Run configured checks",
-                        acceptance_criteria=("Validation result is captured",)),),
+            tasks=(
+                Task(
+                    "validate", "Validate", "Run configured checks",
+                    acceptance_criteria=("Validation result is captured",),
+                ),
+            ),
         ),
         write_scopes=(),
         permitted_validation_profiles=("pytest", "ruff"),
@@ -55,7 +58,11 @@ def make_runner(tmp_path, *, args, timeout=2, output_limit=1024, profile_name="p
 
 def test_runs_registered_profile_and_captures_success(tmp_path):
     _, proposal, approval, runner = make_runner(
-        tmp_path, args=("-c", "print('tests passed'); print('warning', file=__import__('sys').stderr)")
+        tmp_path,
+        args=(
+            "-c",
+            "print('tests passed'); print('warning', file=__import__('sys').stderr)",
+        )
     )
     result = runner.run("pytest", proposal=proposal, approval=approval)
     assert result.status == "passed"
@@ -85,7 +92,10 @@ def test_timeout_terminates_process_and_returns_timed_out(tmp_path):
 def test_stdout_and_stderr_are_bounded_and_truncation_is_reported(tmp_path):
     _, proposal, approval, runner = make_runner(
         tmp_path,
-        args=("-c", "import sys; print('x' * 10000); print('y' * 10000, file=sys.stderr)"),
+        args=(
+            "-c",
+            "import sys; print('x' * 10000); print('y' * 10000, file=sys.stderr)",
+        ),
         output_limit=64,
     )
     result = runner.run("pytest", proposal=proposal, approval=approval)
@@ -134,11 +144,18 @@ def test_profile_environment_is_host_configured_and_inherited_secrets_are_absent
 ):
     monkeypatch.setenv("UNRELATED_SECRET", "must-not-leak")
     root, proposal, approval, _ = make_runner(
-        tmp_path, args=("-c", "import os; print(os.getenv('HOST_FLAG')); print(os.getenv('UNRELATED_SECRET'))")
+        tmp_path,
+        args=(
+            "-c",
+            "import os; print(os.getenv('HOST_FLAG')); print(os.getenv('UNRELATED_SECRET'))",
+        )
     )
     profile = ValidationProfile(
         "pytest", sys.executable,
-        ("-c", "import os; print(os.getenv('HOST_FLAG')); print(os.getenv('UNRELATED_SECRET'))"),
+        (
+            "-c",
+            "import os; print(os.getenv('HOST_FLAG')); print(os.getenv('UNRELATED_SECRET'))",
+        ),
         environment=(("HOST_FLAG", "configured"),),
     )
     runner = ValidationRunner(
