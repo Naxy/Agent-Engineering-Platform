@@ -8,9 +8,9 @@ import signal
 import subprocess
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Mapping
 
 from agent_engineering.coding_plan import CodingPlanProposal, PlanApproval
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
