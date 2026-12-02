@@ -59,14 +59,20 @@ class CodingPlanPolicy:
     max_plan_depth: int = 8
     max_write_paths: int = 40
     max_context_chars: int = 20_000
+    max_goal_chars: int = 8_000
+    max_task_text_chars: int = 2_000
+    max_acceptance_criteria: int = 8
     denied_names: frozenset[str] = _DEFAULT_DENIED_NAMES
     denied_patterns: tuple[str, ...] = _DEFAULT_DENIED_PATTERNS
 
     def __post_init__(self) -> None:
-        for name in ("max_tasks", "max_plan_depth", "max_write_paths", "max_context_chars"):
+        for name in ("max_tasks", "max_plan_depth", "max_write_paths", "max_context_chars",
+            "max_goal_chars", "max_task_text_chars", "max_acceptance_criteria"):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
+        if not isinstance(self.allowed_write_paths, tuple) or not isinstance(self.validation_profiles, tuple):
+            raise ValueError("path roots and validation profiles must be immutable tuples")
         for path in self.allowed_write_paths:
             _validate_repository_path(path)
         if len(set(self.allowed_write_paths)) != len(self.allowed_write_paths):
@@ -158,6 +164,8 @@ class CodingPlanPlanner:
         self.policy = policy
 
     def create_proposal(self, request: CodingTaskRequest) -> CodingPlanProposal:
+        if len(request.goal) > self.policy.max_goal_chars:
+            raise CodingPlanError("coding goal exceeds max_goal_chars")
         if len(request.repository_context) > self.policy.max_context_chars:
             raise CodingPlanError("repository context exceeds max_context_chars")
         payload = {
@@ -205,6 +213,13 @@ class CodingPlanPlanner:
                     raise ValueError("dependencies, acceptance_criteria, and write_paths must be arrays")
                 if not all(isinstance(value, str) for value in dependencies + criteria + paths):
                     raise ValueError("task arrays must contain strings")
+                if not criteria:
+                    raise ValueError("each task must include acceptance criteria")
+                if len(criteria) > self.policy.max_acceptance_criteria:
+                    raise ValueError("task exceeds max_acceptance_criteria")
+                text_values = (item["id"], item["title"], item["description"], *criteria)
+                if any(not isinstance(value, str) or len(value) > self.policy.max_task_text_chars for value in text_values):
+                    raise ValueError("task text exceeds max_task_text_chars")
                 tasks.append(Task(
                     task_id=item["id"], title=item["title"], description=item["description"],
                     dependencies=tuple(dependencies), acceptance_criteria=tuple(criteria),
