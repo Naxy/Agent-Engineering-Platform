@@ -8,6 +8,7 @@ def test_queue_summary_cli_reports_bounded_aggregate_state(tmp_path, capsys):
     database = tmp_path / "queue.db"
     queue = SQLiteRunQueue(database)
     queue.submit("pending-run", "private pending input", now=100.0)
+    queue.submit("claimed-run", "private claimed input", now=100.0)
     claimed = queue.claim("worker-a", 30.0, now=101.0)
     assert claimed is not None
 
