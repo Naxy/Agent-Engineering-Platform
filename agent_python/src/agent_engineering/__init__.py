@@ -88,6 +88,16 @@ from agent_engineering.queue import (
     SQLiteRunQueue,
 )
 from agent_engineering.queue_metrics import record_queue_summary
+from agent_engineering.repository_workspace import (
+    LocalRepositoryWorkspace,
+    SearchMatch,
+    SearchResult,
+    WorkspaceError,
+    WorkspaceLimitError,
+    WorkspacePathError,
+    WorkspacePolicy,
+    register_repository_read_tools,
+)
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
 from agent_engineering.runtime_control import (
     CancellationToken,
@@ -289,4 +299,12 @@ __all__ = [
     "WorkerLeaseStore",
     "WorkerLeaseUnavailable",
     "evaluate_summary",
+    "LocalRepositoryWorkspace",
+    "SearchMatch",
+    "SearchResult",
+    "WorkspaceError",
+    "WorkspaceLimitError",
+    "WorkspacePathError",
+    "WorkspacePolicy",
+    "register_repository_read_tools",
 ]
