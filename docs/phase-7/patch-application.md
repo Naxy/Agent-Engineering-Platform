@@ -4,9 +4,9 @@
 
 ## Scope
 
-This slice adds a host-controlled file replacement primitive. It is deliberately
-not a general filesystem write tool and does not parse or execute arbitrary
-commands.
+This slice adds a host-controlled patch preview and file replacement primitive.
+It is deliberately not a general filesystem write tool and does not parse or
+execute arbitrary commands.
 
 A patch is represented as a target path, the exact expected prior UTF-8 text
 (or `None` for a new file), and the complete replacement text. Requiring the
@@ -26,8 +26,9 @@ concurrent changes.
 - The target parent directory must already exist within the workspace.
 - Only UTF-8 text replacements are accepted; NUL bytes and oversized files are
   rejected.
-- Existing content must match exactly. New-file creation requires the target
-  not to exist.
+- A bounded unified-diff preview is available without mutation. Existing content
+  must match exactly before preview or apply. New-file creation requires the
+  target not to exist.
 - Writes use a temporary file in the target directory followed by
   `os.replace`, avoiding partially written target files.
 - File count and cumulative written-byte budgets are enforced per applier
