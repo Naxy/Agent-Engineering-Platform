@@ -16,12 +16,13 @@ _DEFAULT_DENIED_NAMES = frozenset(
     {
         ".git", ".hg", ".svn", ".ssh", ".aws", ".azure", ".gnupg", ".env",
         "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache",
-        ".ruff_cache", ".mypy_cache", "dist", "build", "coverage",
+        ".ruff_cache", ".mypy_cache", "dist", "build", "coverage", ".npmrc", ".pypirc", ".netrc", ".kube",
+        ".docker", "authorized_keys", "known_hosts", "secrets", "credentials",
     }
 )
 _DEFAULT_DENIED_PATTERNS = (
     ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa", "id_ed25519",
-    "credentials.json", "secrets.json",
+    "credentials.json", "secrets.json", "*.secret", "*.token", "*credential*", "*secret*",
 )
 
 
