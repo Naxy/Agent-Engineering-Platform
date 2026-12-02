@@ -88,6 +88,7 @@ agent-engineering-platform/
 ├── agent_python/src/agent_engineering/
 │   ├── agent.py
 │   ├── checkpoint.py
+│   ├── coding_plan.py
 │   ├── context.py
 │   ├── dispatcher.py
 │   ├── execution.py
