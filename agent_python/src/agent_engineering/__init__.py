@@ -67,6 +67,13 @@ from agent_engineering.durable_coding import (
     CodingRunStatus,
     DurableCodingError,
 )
+from agent_engineering.coding_run_store import (
+    CodingRunLeaseRejected,
+    CodingRunStore,
+    CodingRunStoreConflict,
+    CodingRunStoreError,
+    SQLiteCodingRunStore,
+)
 from agent_engineering.evaluation import (
     CaseEvaluation,
     EvaluationCase,
@@ -355,6 +362,11 @@ __all__ = [
     "CodingOperationStatus",
     "CodingRunRecord",
     "CodingRunStatus",
+    "CodingRunLeaseRejected",
+    "CodingRunStore",
+    "CodingRunStoreConflict",
+    "CodingRunStoreError",
+    "SQLiteCodingRunStore",
     "DurableCodingError",
     "CodingPatchGenerationError",
     "CodingPatchGenerationPolicy",
