@@ -130,22 +130,30 @@ class SQLiteCodingRunStore:
                 raise CodingRunLeaseRejected(
                     f"cannot create an unfenced coding run while a lease is active: {record.run_id}"
                 )
-            try:
-                connection.execute(
-                    """
-                    INSERT INTO coding_runs(
-                        run_id, repository_id, version, record_json, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        record.run_id, record.repository_id, record.version, record.to_json(),
-                        record.created_at.isoformat(), record.updated_at.isoformat(),
-                    ),
-                )
-            except sqlite3.IntegrityError as exc:
+            existing = connection.execute(
+                "SELECT record_json FROM coding_runs WHERE run_id = ?", (record.run_id,)
+            ).fetchone()
+            if existing is not None:
+                persisted = CodingRunRecord.from_json(existing["record_json"])
+                if (
+                    persisted.repository_id == record.repository_id
+                    and persisted.request == record.request
+                ):
+                    return persisted
                 raise CodingRunStoreConflict(
-                    f"coding run already exists: {record.run_id}"
-                ) from exc
+                    f"run_id is already bound to a different request: {record.run_id}"
+                )
+            connection.execute(
+                """
+                INSERT INTO coding_runs(
+                    run_id, repository_id, version, record_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.run_id, record.repository_id, record.version, record.to_json(),
+                    record.created_at.isoformat(), record.updated_at.isoformat(),
+                ),
+            )
         return record
 
     def load_run(self, run_id: str) -> CodingRunRecord | None:
