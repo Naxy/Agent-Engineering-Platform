@@ -7,12 +7,12 @@ from agent_engineering.coding_plan import (
     CodingTaskRequest,
     TaskWriteScope,
 )
-from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.coding_run_store import (
     CodingRunLeaseRejected,
     CodingRunStoreConflict,
     SQLiteCodingRunStore,
 )
+from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.durable_coding import (
     CodingOperationKind,
     CodingOperationRecord,
