@@ -2,7 +2,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from agent_engineering.coding_plan import CodingTaskRequest
+from agent_engineering.coding_plan import (
+    CodingPlanProposal,
+    CodingTaskRequest,
+    TaskWriteScope,
+)
+from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.coding_run_store import (
     CodingRunLeaseRejected,
     CodingRunStoreConflict,
@@ -123,11 +128,28 @@ def test_store_rejects_run_state_transition_bypassing_contract(tmp_path):
     initial = make_run()
     store.create_run(initial)
     lease = acquire(leases)
+    proposal = CodingPlanProposal(
+        request=initial.request,
+        plan=TaskPlan(
+            plan_id="plan-1",
+            goal=initial.request.goal,
+            tasks=(
+                Task(
+                    "task-1",
+                    "Implement",
+                    "Implement the requested feature",
+                    acceptance_criteria=("Feature is implemented",),
+                ),
+            ),
+        ),
+        write_scopes=(TaskWriteScope("task-1", ("src/app.py",)),),
+        permitted_validation_profiles=("pytest",),
+    )
     forged = CodingRunRecord(
         run_id=initial.run_id,
         repository_id=initial.repository_id,
         request=initial.request,
-        proposal=None,
+        proposal=proposal,
         approval=None,
         status=CodingRunStatus.AWAITING_APPROVAL,
         phase="awaiting_approval",
