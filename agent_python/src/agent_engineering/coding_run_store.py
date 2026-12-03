@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Protocol
+from typing import Protocol
 
 from agent_engineering.durable_coding import CodingOperationRecord, CodingRunRecord
 from agent_engineering.worker import WorkerLease
@@ -121,7 +122,11 @@ class SQLiteCodingRunStore:
         """Insert an initial version-zero record exactly once, before worker ownership."""
         if record.version != 0:
             raise CodingRunStoreConflict("new coding run must start at version 0")
-        if record.status.value != "queued" or record.proposal is not None or record.approval is not None:
+        if (
+            record.status.value != "queued"
+            or record.proposal is not None
+            or record.approval is not None
+        ):
             raise CodingRunStoreConflict(
                 "new coding run must be queued without proposal or approval snapshots"
             )
@@ -192,7 +197,8 @@ class SQLiteCodingRunStore:
             actual = int(row["version"])
             if actual != expected_version:
                 raise CodingRunStoreConflict(
-                    f"stale coding run {record.run_id}: expected {expected_version}, actual {actual}"
+                    f"stale coding run {record.run_id}: "
+                    f"expected {expected_version}, actual {actual}"
                 )
             previous_row = connection.execute(
                 "SELECT record_json FROM coding_runs WHERE run_id = ?", (record.run_id,)
@@ -260,7 +266,9 @@ class SQLiteCodingRunStore:
                     """,
                     (
                         record.operation_id, record.run_id, record.sequence, record.version,
-                        record.to_json(), record.created_at.isoformat(), record.updated_at.isoformat(),
+                        record.to_json(),
+                        record.created_at.isoformat(),
+                        record.updated_at.isoformat(),
                     ),
                 )
             except sqlite3.IntegrityError as exc:
