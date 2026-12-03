@@ -189,6 +189,8 @@ class CodingRunRecord:
         self,
         status: CodingRunStatus,
         *,
+        proposal: CodingPlanProposal | None = None,
+        approval: PlanApproval | None = None,
         phase: str | None = None,
         now: datetime | None = None,
     ) -> CodingRunRecord:
@@ -205,8 +207,13 @@ class CodingRunRecord:
             raise DurableCodingError("transition timestamp cannot move backwards")
         next_phase = phase if phase is not None else status.value
         return replace(
-            self, status=status, phase=next_phase,
-            version=self.version + 1, updated_at=timestamp,
+            self,
+            proposal=proposal if proposal is not None else self.proposal,
+            approval=approval if approval is not None else self.approval,
+            status=status,
+            phase=next_phase,
+            version=self.version + 1,
+            updated_at=timestamp,
         )
 
     def to_json(self) -> str:

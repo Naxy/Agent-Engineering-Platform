@@ -128,18 +128,17 @@ def test_run_state_machine_requires_persisted_approval_and_increments_version():
     record = make_run()
     with pytest.raises(DurableCodingError, match="invalid coding run transition"):
         record.transition(CodingRunStatus.EXECUTING, now=NOW)
+    proposal = make_proposal()
     preparing = record.transition(CodingRunStatus.PREPARING, now=NOW)
-    awaiting = preparing.transition(CodingRunStatus.AWAITING_APPROVAL, now=NOW)
+    awaiting = preparing.transition(
+        CodingRunStatus.AWAITING_APPROVAL, proposal=proposal, now=NOW,
+    )
     with pytest.raises(DurableCodingError, match="requires a persisted approval"):
         awaiting.transition(CodingRunStatus.APPROVED, now=NOW)
-    proposal = make_proposal()
-    approved_record = CodingRunRecord(
-        run_id="run-1", repository_id="repo-1", request=proposal.request,
-        proposal=proposal, approval=make_approval(proposal),
-        status=CodingRunStatus.APPROVED, phase="approved", version=2,
-        created_at=NOW, updated_at=NOW,
+    approved = awaiting.transition(
+        CodingRunStatus.APPROVED, approval=make_approval(proposal), now=NOW,
     )
-    executing = approved_record.transition(CodingRunStatus.EXECUTING, now=NOW)
+    executing = approved.transition(CodingRunStatus.EXECUTING, now=NOW)
     assert executing.version == 3
     assert executing.status == CodingRunStatus.EXECUTING
 
