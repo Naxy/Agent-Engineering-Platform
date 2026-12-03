@@ -95,7 +95,12 @@ from agent_engineering.metrics import (
     MetricsRecorder,
     record_metric,
 )
-from agent_engineering.llm_patch_generator import (\n    CodingPatchGenerationError,\n    CodingPatchGenerationPolicy,\n    LLMCodingPatchGenerator,\n)\nfrom agent_engineering.models import Message, ToolCall
+from agent_engineering.llm_patch_generator import (
+    CodingPatchGenerationError,
+    CodingPatchGenerationPolicy,
+    LLMCodingPatchGenerator,
+)
+from agent_engineering.models import Message, ToolCall
 from agent_engineering.patch_application import (
     FilePatch,
     PatchApplicationError,
@@ -335,7 +340,10 @@ __all__ = [
     "WorkerLeaseStore",
     "WorkerLeaseUnavailable",
     "ApprovalConflict",
-    "CodingPatchGenerationError",\n    "CodingPatchGenerationPolicy",\n    "LLMCodingPatchGenerator",\n    "CodingAgentError",
+    "CodingPatchGenerationError",
+    "CodingPatchGenerationPolicy",
+    "LLMCodingPatchGenerator",
+    "CodingAgentError",
     "CodingAgentOrchestrator",
     "CodingPatchGenerator",
     "CodingRunReport",
