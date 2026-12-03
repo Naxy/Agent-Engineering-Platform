@@ -31,7 +31,7 @@ from agent_engineering.coding_agent import (
     CodingRunReport,
     CodingTaskOutcome,
 )
-from agent_engineering.coding_plan import (
+from agent_engineering.llm_patch_generator import (\n    CodingPatchGenerationError,\n    CodingPatchGenerationPolicy,\n    LLMCodingPatchGenerator,\n)\nfrom agent_engineering.coding_plan import (
     ApprovalConflict,
     CodingPlanError,
     CodingPlanPlanner,
@@ -335,7 +335,7 @@ __all__ = [
     "WorkerLeaseStore",
     "WorkerLeaseUnavailable",
     "ApprovalConflict",
-    "CodingAgentError",
+    "CodingPatchGenerationError",\n    "CodingPatchGenerationPolicy",\n    "LLMCodingPatchGenerator",\n    "CodingAgentError",
     "CodingAgentOrchestrator",
     "CodingPatchGenerator",
     "CodingRunReport",
