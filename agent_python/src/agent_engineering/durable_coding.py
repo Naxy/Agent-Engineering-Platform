@@ -162,7 +162,9 @@ class CodingRunRecord:
             or isinstance(self.schema_version, bool)
             or self.schema_version != SCHEMA_VERSION
         ):
-            raise DurableCodingError(f"unsupported coding run schema_version: {self.schema_version}")
+            raise DurableCodingError(
+                f"unsupported coding run schema_version: {self.schema_version}"
+            )
         _validate_timestamp(self.created_at, "created_at")
         _validate_timestamp(self.updated_at, "updated_at")
         if self.updated_at < self.created_at:
@@ -236,8 +238,14 @@ class CodingRunRecord:
                 run_id=data["run_id"],
                 repository_id=data["repository_id"],
                 request=_request_from_dict(data["request"]),
-                proposal=_proposal_from_dict(data["proposal"]) if data["proposal"] is not None else None,
-                approval=_approval_from_dict(data["approval"]) if data["approval"] is not None else None,
+                proposal=(
+                    _proposal_from_dict(data["proposal"])
+                    if data["proposal"] is not None else None
+                ),
+                approval=(
+                    _approval_from_dict(data["approval"])
+                    if data["approval"] is not None else None
+                ),
                 status=CodingRunStatus(data["status"]),
                 phase=data["phase"],
                 version=data["version"],
