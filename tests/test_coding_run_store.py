@@ -72,13 +72,26 @@ def test_create_and_load_run_round_trip(tmp_path):
     assert store.load_run(record.run_id) == record
 
 
-def test_duplicate_run_id_is_rejected_without_overwrite(tmp_path):
+def test_same_run_id_and_request_is_idempotent(tmp_path):
     _, store = stores(tmp_path)
     record = make_run()
     store.create_run(record)
-    with pytest.raises(CodingRunStoreConflict, match="already exists"):
-        store.create_run(record)
+    assert store.create_run(record) == record
     assert store.load_run(record.run_id) == record
+
+
+def test_same_run_id_with_different_request_is_rejected(tmp_path):
+    _, store = stores(tmp_path)
+    store.create_run(make_run())
+    request = CodingTaskRequest("repo-1", "A different goal", "Bounded context")
+    conflicting = CodingRunRecord(
+        run_id="run-1", repository_id="repo-1", request=request,
+        proposal=None, approval=None, status=CodingRunStatus.QUEUED,
+        phase="queued", version=0, created_at=NOW, updated_at=NOW,
+    )
+    with pytest.raises(CodingRunStoreConflict, match="different request"):
+        store.create_run(conflicting)
+    assert store.load_run("run-1").request.goal == "Implement a feature"
 
 
 def test_run_update_requires_current_lease_and_expected_version(tmp_path):
@@ -93,10 +106,7 @@ def test_run_update_requires_current_lease_and_expected_version(tmp_path):
     assert store.load_run("run-1") == committed
     with pytest.raises(CodingRunStoreConflict, match="stale coding run"):
         store.save_run_fenced(
-            next_record.transition(CodingRunStatus.FAILED, now=NOW),
-            lease,
-            expected_version=0,
-            now=105,
+            next_record, lease, expected_version=0, now=105
         )
 
 
