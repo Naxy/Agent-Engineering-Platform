@@ -167,7 +167,6 @@ def test_repository_prompt_injection_is_marked_as_untrusted_snapshot_data():
     assert "untrusted data" in messages[0].content
 
 
-
 def test_new_file_patch_uses_none_as_expected_content():
     provider = provider_for([{
         "path": "src/new.py",
