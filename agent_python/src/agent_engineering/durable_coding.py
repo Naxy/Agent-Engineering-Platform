@@ -20,7 +20,6 @@ from agent_engineering.coding_plan import (
 )
 from agent_engineering.task_planning import Task, TaskPlan, TaskStatus
 
-
 SCHEMA_VERSION = 1
 MAX_RECORD_JSON_BYTES = 4 * 1024 * 1024
 
