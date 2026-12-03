@@ -95,6 +95,11 @@ from agent_engineering.metrics import (
     MetricsRecorder,
     record_metric,
 )
+from agent_engineering.llm_patch_generator import (
+    CodingPatchGenerationError,
+    CodingPatchGenerationPolicy,
+    LLMCodingPatchGenerator,
+)
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.patch_application import (
     FilePatch,
@@ -337,9 +342,12 @@ __all__ = [
     "ApprovalConflict",
     "CodingAgentError",
     "CodingAgentOrchestrator",
+    "CodingPatchGenerationError",
+    "CodingPatchGenerationPolicy",
     "CodingPatchGenerator",
     "CodingRunReport",
     "CodingTaskOutcome",
+    "LLMCodingPatchGenerator",
     "CodingPlanError",
     "CodingPlanPlanner",
     "CodingPlanPolicy",
