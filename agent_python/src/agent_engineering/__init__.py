@@ -58,6 +58,14 @@ from agent_engineering.correlation import (
     submit_with_correlation_context,
 )
 from agent_engineering.dispatch_events import DispatchEvent, DispatchEventType
+from agent_engineering.durable_coding import (
+    CodingOperationKind,
+    CodingOperationRecord,
+    CodingOperationStatus,
+    CodingRunRecord,
+    CodingRunStatus,
+    DurableCodingError,
+)
 from agent_engineering.dispatcher import DispatchResult, RunDispatcher
 from agent_engineering.evaluation import (
     CaseEvaluation,
