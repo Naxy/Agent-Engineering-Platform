@@ -118,6 +118,35 @@ def test_run_update_requires_current_lease_and_expected_version(tmp_path):
         )
 
 
+def test_store_rejects_run_state_transition_bypassing_contract(tmp_path):
+    leases, store = stores(tmp_path)
+    initial = make_run()
+    store.create_run(initial)
+    lease = acquire(leases)
+    forged = CodingRunRecord(
+        run_id=initial.run_id,
+        repository_id=initial.repository_id,
+        request=initial.request,
+        proposal=None,
+        approval=None,
+        status=CodingRunStatus.FAILED,
+        phase="failed",
+        version=1,
+        created_at=initial.created_at,
+        updated_at=NOW,
+    )
+    with pytest.raises(CodingRunStoreConflict, match="invalid persisted run transition"):
+        store.save_run_fenced(forged, lease, expected_version=0, now=105)
+    assert store.load_run(initial.run_id) == initial
+
+
+def test_initial_run_cannot_be_created_under_an_active_lease(tmp_path):
+    leases, store = stores(tmp_path)
+    acquire(leases)
+    with pytest.raises(CodingRunLeaseRejected, match="active"):
+        store.create_run(make_run())
+
+
 def test_stale_fencing_token_cannot_write_after_takeover(tmp_path):
     leases, store = stores(tmp_path)
     store.create_run(make_run())
