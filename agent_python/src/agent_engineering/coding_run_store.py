@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -120,6 +121,10 @@ class SQLiteCodingRunStore:
         """Insert an initial version-zero record exactly once, before worker ownership."""
         if record.version != 0:
             raise CodingRunStoreConflict("new coding run must start at version 0")
+        if record.status.value != "queued" or record.proposal is not None or record.approval is not None:
+            raise CodingRunStoreConflict(
+                "new coding run must be queued without proposal or approval snapshots"
+            )
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
@@ -189,6 +194,11 @@ class SQLiteCodingRunStore:
                 raise CodingRunStoreConflict(
                     f"stale coding run {record.run_id}: expected {expected_version}, actual {actual}"
                 )
+            previous_row = connection.execute(
+                "SELECT record_json FROM coding_runs WHERE run_id = ?", (record.run_id,)
+            ).fetchone()
+            previous = CodingRunRecord.from_json(previous_row["record_json"])
+            _assert_run_transition(previous, record)
             cursor = connection.execute(
                 """
                 UPDATE coding_runs
@@ -272,6 +282,12 @@ class SQLiteCodingRunStore:
                     f"stale coding operation {record.operation_id}: "
                     f"expected {expected_version}, actual {actual}"
                 )
+            previous_row = connection.execute(
+                "SELECT record_json FROM coding_operations WHERE operation_id = ?",
+                (record.operation_id,),
+            ).fetchone()
+            previous = CodingOperationRecord.from_json(previous_row["record_json"])
+            _assert_operation_transition(previous, record)
             cursor = connection.execute(
                 """
                 UPDATE coding_operations
@@ -304,6 +320,55 @@ class SQLiteCodingRunStore:
                 (run_id,),
             ).fetchall()
         return tuple(CodingOperationRecord.from_json(row["record_json"]) for row in rows)
+
+
+def _assert_run_transition(
+    previous: CodingRunRecord, candidate: CodingRunRecord
+) -> None:
+    proposal = (
+        candidate.proposal
+        if previous.proposal is None and candidate.proposal is not None
+        else None
+    )
+    approval = (
+        candidate.approval
+        if previous.approval is None and candidate.approval is not None
+        else None
+    )
+    try:
+        expected = previous.transition(
+            candidate.status,
+            proposal=proposal,
+            approval=approval,
+            phase=candidate.phase,
+            now=candidate.updated_at,
+        )
+    except ValueError as exc:
+        raise CodingRunStoreConflict(f"invalid persisted run transition: {exc}") from exc
+    if expected != candidate:
+        raise CodingRunStoreConflict(
+            "coding run update changes immutable fields or violates transition invariants"
+        )
+
+
+def _assert_operation_transition(
+    previous: CodingOperationRecord, candidate: CodingOperationRecord
+) -> None:
+    result = None
+    if candidate.result_json is not None and candidate.result_json != previous.result_json:
+        result = json.loads(candidate.result_json)
+    try:
+        expected = previous.transition(
+            candidate.status, result=result, now=candidate.updated_at
+        )
+    except ValueError as exc:
+        raise CodingRunStoreConflict(
+            f"invalid persisted operation transition: {exc}"
+        ) from exc
+    if expected != candidate:
+        raise CodingRunStoreConflict(
+            "coding operation update changes immutable fields or violates transition invariants"
+        )
 
 
 def _assert_current_lease(
