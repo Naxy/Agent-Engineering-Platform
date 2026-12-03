@@ -165,3 +165,26 @@ def test_repository_prompt_injection_is_marked_as_untrusted_snapshot_data():
     payload = json.loads(messages[1].content)
     assert payload["file_snapshots_untrusted_data"][0]["content"] == hostile
     assert "untrusted data" in messages[0].content
+
+
+
+def test_new_file_patch_uses_none_as_expected_content():
+    provider = provider_for([{
+        "path": "src/new.py",
+        "replacement_content": "created = True\n",
+    }])
+    patches = generate(
+        provider,
+        paths=("src/new.py",),
+        snapshots={"src/new.py": None},
+    )
+    assert patches[0].expected_content is None
+
+
+def test_rejects_nul_character_in_replacement_content():
+    provider = provider_for([{
+        "path": "src/api.py",
+        "replacement_content": "invalid\\x00content",
+    }])
+    with pytest.raises(CodingPatchGenerationError, match="NUL"):
+        generate(provider)
