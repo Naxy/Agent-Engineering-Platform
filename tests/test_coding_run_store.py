@@ -142,7 +142,7 @@ def test_store_rejects_run_state_transition_bypassing_contract(tmp_path):
 
 def test_initial_run_cannot_be_created_under_an_active_lease(tmp_path):
     leases, store = stores(tmp_path)
-    acquire(leases)
+    acquire(leases, now=9_999_999_999)
     with pytest.raises(CodingRunLeaseRejected, match="active"):
         store.create_run(make_run())
 
