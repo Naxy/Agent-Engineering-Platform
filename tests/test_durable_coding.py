@@ -139,7 +139,7 @@ def test_run_state_machine_requires_persisted_approval_and_increments_version():
         CodingRunStatus.APPROVED, approval=make_approval(proposal), now=NOW,
     )
     executing = approved.transition(CodingRunStatus.EXECUTING, now=NOW)
-    assert executing.version == 3
+    assert executing.version == 4
     assert executing.status == CodingRunStatus.EXECUTING
 
 
