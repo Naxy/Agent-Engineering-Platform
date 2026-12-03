@@ -96,17 +96,17 @@ from agent_engineering.execution import (
     ToolExecutionStatus,
     ToolOutcomeUnknown,
 )
+from agent_engineering.llm_patch_generator import (
+    CodingPatchGenerationError,
+    CodingPatchGenerationPolicy,
+    LLMCodingPatchGenerator,
+)
 from agent_engineering.metrics import (
     InMemoryMetricsRecorder,
     MetricKind,
     MetricPoint,
     MetricsRecorder,
     record_metric,
-)
-from agent_engineering.llm_patch_generator import (
-    CodingPatchGenerationError,
-    CodingPatchGenerationPolicy,
-    LLMCodingPatchGenerator,
 )
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.patch_application import (
@@ -350,6 +350,12 @@ __all__ = [
     "ApprovalConflict",
     "CodingAgentError",
     "CodingAgentOrchestrator",
+    "CodingOperationKind",
+    "CodingOperationRecord",
+    "CodingOperationStatus",
+    "CodingRunRecord",
+    "CodingRunStatus",
+    "DurableCodingError",
     "CodingPatchGenerationError",
     "CodingPatchGenerationPolicy",
     "CodingPatchGenerator",
