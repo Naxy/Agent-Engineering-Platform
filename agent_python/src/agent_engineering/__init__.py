@@ -31,7 +31,7 @@ from agent_engineering.coding_agent import (
     CodingRunReport,
     CodingTaskOutcome,
 )
-from agent_engineering.llm_patch_generator import (\n    CodingPatchGenerationError,\n    CodingPatchGenerationPolicy,\n    LLMCodingPatchGenerator,\n)\nfrom agent_engineering.coding_plan import (
+from agent_engineering.coding_plan import (
     ApprovalConflict,
     CodingPlanError,
     CodingPlanPlanner,
@@ -95,7 +95,7 @@ from agent_engineering.metrics import (
     MetricsRecorder,
     record_metric,
 )
-from agent_engineering.models import Message, ToolCall
+from agent_engineering.llm_patch_generator import (\n    CodingPatchGenerationError,\n    CodingPatchGenerationPolicy,\n    LLMCodingPatchGenerator,\n)\nfrom agent_engineering.models import Message, ToolCall
 from agent_engineering.patch_application import (
     FilePatch,
     PatchApplicationError,
