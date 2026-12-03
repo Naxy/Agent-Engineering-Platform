@@ -6,11 +6,18 @@ from datetime import UTC, datetime
 import pytest
 
 from agent_engineering.coding_plan import (
-    CodingPlanProposal, CodingTaskRequest, PlanApproval, TaskWriteScope,
+    CodingPlanProposal,
+    CodingTaskRequest,
+    PlanApproval,
+    TaskWriteScope,
 )
 from agent_engineering.durable_coding import (
-    CodingOperationKind, CodingOperationRecord, CodingOperationStatus,
-    CodingRunRecord, CodingRunStatus, DurableCodingError,
+    CodingOperationKind,
+    CodingOperationRecord,
+    CodingOperationStatus,
+    CodingRunRecord,
+    CodingRunStatus,
+    DurableCodingError,
 )
 from agent_engineering.task_planning import Task, TaskPlan
 
