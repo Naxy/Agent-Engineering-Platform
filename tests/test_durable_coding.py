@@ -124,6 +124,51 @@ def test_run_rejects_duplicate_json_keys_and_naive_timestamps():
         CodingRunRecord.from_json(json.dumps(payload))
 
 
+def test_run_transition_cannot_replace_persisted_proposal_or_approval():
+    proposal = make_proposal()
+    approval = make_approval(proposal)
+    record = make_run()
+    preparing = record.transition(CodingRunStatus.PREPARING, now=NOW)
+    awaiting = preparing.transition(
+        CodingRunStatus.AWAITING_APPROVAL, proposal=proposal, now=NOW,
+    )
+    approved = awaiting.transition(
+        CodingRunStatus.APPROVED, approval=approval, now=NOW,
+    )
+
+    replacement = CodingPlanProposal(
+        request=proposal.request,
+        plan=TaskPlan(
+            plan_id=proposal.plan.plan_id,
+            goal="A different approved goal",
+            tasks=proposal.plan.tasks,
+        ),
+        write_scopes=proposal.write_scopes,
+        permitted_validation_profiles=proposal.permitted_validation_profiles,
+    )
+    replacement_approval = make_approval(replacement)
+    with pytest.raises(DurableCodingError, match="proposal snapshot cannot be replaced"):
+        approved.transition(
+            CodingRunStatus.EXECUTING,
+            proposal=replacement,
+            approval=replacement_approval,
+            now=NOW,
+        )
+
+
+def test_run_transition_cannot_attach_approval_before_approved_state():
+    proposal = make_proposal()
+    record = make_run()
+    preparing = record.transition(CodingRunStatus.PREPARING, now=NOW)
+    with pytest.raises(DurableCodingError, match="only be introduced"):
+        preparing.transition(
+            CodingRunStatus.AWAITING_APPROVAL,
+            proposal=proposal,
+            approval=make_approval(proposal),
+            now=NOW,
+        )
+
+
 def test_run_state_machine_requires_persisted_approval_and_increments_version():
     record = make_run()
     with pytest.raises(DurableCodingError, match="invalid coding run transition"):
@@ -172,6 +217,17 @@ def test_operation_journal_rejects_illegal_transition_and_success_without_eviden
     failed = entry.transition(CodingOperationStatus.FAILED, now=NOW)
     with pytest.raises(DurableCodingError, match="invalid operation transition"):
         failed.transition(CodingOperationStatus.STARTED, now=NOW)
+
+
+def test_operation_journal_rejects_non_standard_json_numeric_constants():
+    with pytest.raises(DurableCodingError, match="non-standard JSON numeric constant"):
+        CodingOperationRecord(
+            operation_id="op-nan", run_id="run-1", task_id=None,
+            kind=CodingOperationKind.PLAN_GENERATION, sequence=0,
+            status=CodingOperationStatus.INTENT, input_fingerprint="sha256:input",
+            result_json='{"value": NaN}', version=0,
+            created_at=NOW, updated_at=NOW,
+        )
 
 
 def test_operation_journal_rejects_unknown_fields_and_non_object_result():
