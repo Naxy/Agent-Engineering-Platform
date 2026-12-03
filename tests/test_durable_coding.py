@@ -155,6 +155,22 @@ def test_run_transition_cannot_replace_persisted_proposal_or_approval():
             now=NOW,
         )
 
+    changed_approval = PlanApproval(
+        plan_id=approval.plan_id,
+        plan_version=approval.plan_version,
+        plan_fingerprint=approval.plan_fingerprint,
+        approved_by="another-reviewer",
+        approved_at=approval.approved_at,
+        approved_write_scopes=approval.approved_write_scopes,
+        approved_validation_profiles=approval.approved_validation_profiles,
+    )
+    with pytest.raises(DurableCodingError, match="approval snapshot cannot be replaced"):
+        approved.transition(
+            CodingRunStatus.EXECUTING,
+            approval=changed_approval,
+            now=NOW,
+        )
+
 
 def test_run_transition_cannot_attach_approval_before_approved_state():
     proposal = make_proposal()
