@@ -61,6 +61,16 @@ class SQLiteCodingRunStore:
         with self._connection() as connection:
             connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS worker_leases (
+                    run_id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    expires_at REAL NOT NULL,
+                    fencing_token INTEGER NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
                 CREATE TABLE IF NOT EXISTS coding_runs (
                     run_id TEXT PRIMARY KEY,
                     repository_id TEXT NOT NULL,
