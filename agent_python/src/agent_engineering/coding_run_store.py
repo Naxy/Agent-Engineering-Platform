@@ -234,6 +234,23 @@ class SQLiteCodingRunStore:
             ).fetchone()
             if parent is None:
                 raise CodingRunStoreConflict(f"coding run does not exist: {record.run_id}")
+            existing = connection.execute(
+                "SELECT record_json FROM coding_operations WHERE operation_id = ?",
+                (record.operation_id,),
+            ).fetchone()
+            if existing is not None:
+                persisted = CodingOperationRecord.from_json(existing["record_json"])
+                if (
+                    persisted.run_id == record.run_id
+                    and persisted.task_id == record.task_id
+                    and persisted.kind == record.kind
+                    and persisted.sequence == record.sequence
+                    and persisted.input_fingerprint == record.input_fingerprint
+                ):
+                    return persisted
+                raise CodingRunStoreConflict(
+                    f"operation_id is already bound to a different operation: {record.operation_id}"
+                )
             try:
                 connection.execute(
                     """
