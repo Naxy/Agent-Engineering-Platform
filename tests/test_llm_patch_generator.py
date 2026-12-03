@@ -183,7 +183,7 @@ def test_new_file_patch_uses_none_as_expected_content():
 def test_rejects_nul_character_in_replacement_content():
     provider = provider_for([{
         "path": "src/api.py",
-        "replacement_content": "invalid\\x00content",
+        "replacement_content": "invalid\x00content",
     }])
     with pytest.raises(CodingPatchGenerationError, match="NUL"):
         generate(provider)
