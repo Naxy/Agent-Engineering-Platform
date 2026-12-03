@@ -80,6 +80,14 @@ def test_same_run_id_and_request_is_idempotent(tmp_path):
     assert store.load_run(record.run_id) == record
 
 
+def test_idempotent_create_remains_safe_while_run_is_leased(tmp_path):
+    leases, store = stores(tmp_path)
+    record = make_run()
+    store.create_run(record)
+    acquire(leases)
+    assert store.create_run(record) == record
+
+
 def test_same_run_id_with_different_request_is_rejected(tmp_path):
     _, store = stores(tmp_path)
     store.create_run(make_run())
