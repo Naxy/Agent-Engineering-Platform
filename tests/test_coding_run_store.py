@@ -12,7 +12,6 @@ from agent_engineering.coding_run_store import (
     CodingRunStoreConflict,
     SQLiteCodingRunStore,
 )
-from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.durable_coding import (
     CodingOperationKind,
     CodingOperationRecord,
@@ -20,6 +19,7 @@ from agent_engineering.durable_coding import (
     CodingRunRecord,
     CodingRunStatus,
 )
+from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.worker import SQLiteWorkerLeaseStore
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
