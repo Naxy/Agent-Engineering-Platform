@@ -183,6 +183,19 @@ class CodingRunRecord:
         }
         if self.status in approval_required and self.approval is None:
             raise DurableCodingError(f"{self.status.value} run requires a persisted approval")
+        proposal_forbidden = {CodingRunStatus.QUEUED, CodingRunStatus.PREPARING}
+        if self.status in proposal_forbidden and self.proposal is not None:
+            raise DurableCodingError(
+                f"{self.status.value} run cannot contain a proposal before awaiting_approval"
+            )
+        approval_forbidden = {
+            CodingRunStatus.QUEUED, CodingRunStatus.PREPARING,
+            CodingRunStatus.AWAITING_APPROVAL, CodingRunStatus.REJECTED,
+        }
+        if self.status in approval_forbidden and self.approval is not None:
+            raise DurableCodingError(
+                f"{self.status.value} run cannot contain an approval"
+            )
 
     def transition(
         self,
