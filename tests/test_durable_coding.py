@@ -54,9 +54,14 @@ def make_approval(proposal):
 
 
 def make_run(*, status=CodingRunStatus.QUEUED, approval=None):
-    proposal = make_proposal()
+    request = CodingTaskRequest("repo-1", "Implement a feature", "Bounded repository context")
+    proposal = (
+        make_proposal()
+        if status not in {CodingRunStatus.QUEUED, CodingRunStatus.PREPARING}
+        else None
+    )
     return CodingRunRecord(
-        run_id="run-1", repository_id="repo-1", request=proposal.request,
+        run_id="run-1", repository_id="repo-1", request=request,
         proposal=proposal, approval=approval, status=status, phase=status.value,
         version=0, created_at=NOW, updated_at=NOW,
     )
@@ -81,6 +86,29 @@ def test_queued_run_round_trip_without_generated_proposal():
         version=0, created_at=NOW, updated_at=NOW,
     )
     assert CodingRunRecord.from_json(record.to_json()) == record
+
+
+def test_run_constructor_rejects_proposal_before_awaiting_approval():
+    proposal = make_proposal()
+    with pytest.raises(DurableCodingError, match="cannot contain a proposal"):
+        CodingRunRecord(
+            run_id="run-early-proposal", repository_id="repo-1",
+            request=proposal.request, proposal=proposal, approval=None,
+            status=CodingRunStatus.QUEUED, phase="queued", version=0,
+            created_at=NOW, updated_at=NOW,
+        )
+
+
+def test_run_constructor_rejects_approval_before_approved_state():
+    proposal = make_proposal()
+    approval = make_approval(proposal)
+    with pytest.raises(DurableCodingError, match="cannot contain an approval"):
+        CodingRunRecord(
+            run_id="run-early-approval", repository_id="repo-1",
+            request=proposal.request, proposal=proposal, approval=approval,
+            status=CodingRunStatus.AWAITING_APPROVAL, phase="awaiting_approval",
+            version=0, created_at=NOW, updated_at=NOW,
+        )
 
 
 def test_run_rejects_approval_not_bound_to_exact_proposal_fingerprint():
