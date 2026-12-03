@@ -165,7 +165,7 @@ class LLMCodingPatchGenerator:
                 raise CodingPatchGenerationError("provider returned a duplicate patch path")
             if not isinstance(replacement, str):
                 raise CodingPatchGenerationError("replacement_content must be a string")
-            if "\\x00" in replacement:
+            if "\x00" in replacement:
                 raise CodingPatchGenerationError("replacement_content cannot contain NUL bytes")
             replacement_bytes = replacement.encode("utf-8")
             if len(replacement_bytes) > self.policy.max_file_bytes:
