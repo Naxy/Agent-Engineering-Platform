@@ -201,6 +201,20 @@ class CodingRunRecord:
             raise DurableCodingError(
                 f"invalid coding run transition: {self.status.value} -> {status.value}"
             )
+        if proposal is not None:
+            if self.proposal is not None and proposal != self.proposal:
+                raise DurableCodingError("persisted proposal snapshot cannot be replaced")
+            if self.proposal is None and status != CodingRunStatus.AWAITING_APPROVAL:
+                raise DurableCodingError(
+                    "a proposal can only be introduced when entering awaiting_approval"
+                )
+        if approval is not None:
+            if self.approval is not None and approval != self.approval:
+                raise DurableCodingError("persisted approval snapshot cannot be replaced")
+            if self.approval is None and status != CodingRunStatus.APPROVED:
+                raise DurableCodingError(
+                    "an approval can only be introduced when entering approved"
+                )
         timestamp = now or datetime.now(UTC)
         _validate_timestamp(timestamp, "now")
         if timestamp < self.updated_at:
@@ -577,11 +591,19 @@ def _load_object(raw: str) -> dict[str, Any]:
     if len(raw.encode("utf-8")) > MAX_RECORD_JSON_BYTES:
         raise DurableCodingError("serialized record exceeds maximum size")
     try:
-        data = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
+        data = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_non_finite_constant,
+        )
     except (json.JSONDecodeError, ValueError) as exc:
         raise DurableCodingError(f"invalid serialized JSON: {exc}") from exc
     _require_mapping(data, "serialized record")
     return data
+
+
+def _reject_non_finite_constant(value: str) -> None:
+    raise DurableCodingError(f"non-standard JSON numeric constant: {value}")
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
