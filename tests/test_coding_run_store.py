@@ -184,6 +184,17 @@ def test_operation_journal_is_fenced_and_ordered(tmp_path):
     ]
 
 
+def test_same_operation_id_and_fingerprint_is_idempotent(tmp_path):
+    leases, store = stores(tmp_path)
+    store.create_run(make_run())
+    lease = acquire(leases)
+    operation = make_operation()
+    store.create_operation_fenced(operation, lease, now=105)
+    started = operation.transition(CodingOperationStatus.STARTED, now=NOW)
+    store.save_operation_fenced(started, lease, expected_version=0, now=105)
+    assert store.create_operation_fenced(operation, lease, now=105) == started
+
+
 def test_duplicate_operation_sequence_is_rejected(tmp_path):
     leases, store = stores(tmp_path)
     store.create_run(make_run())
