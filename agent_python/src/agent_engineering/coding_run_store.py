@@ -122,14 +122,6 @@ class SQLiteCodingRunStore:
             raise CodingRunStoreConflict("new coding run must start at version 0")
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            lease = connection.execute(
-                "SELECT expires_at FROM worker_leases WHERE run_id = ?",
-                (record.run_id,),
-            ).fetchone()
-            if lease is not None and float(lease["expires_at"]) > _now_timestamp():
-                raise CodingRunLeaseRejected(
-                    f"cannot create an unfenced coding run while a lease is active: {record.run_id}"
-                )
             existing = connection.execute(
                 "SELECT record_json FROM coding_runs WHERE run_id = ?", (record.run_id,)
             ).fetchone()
@@ -142,6 +134,14 @@ class SQLiteCodingRunStore:
                     return persisted
                 raise CodingRunStoreConflict(
                     f"run_id is already bound to a different request: {record.run_id}"
+                )
+            lease = connection.execute(
+                "SELECT expires_at FROM worker_leases WHERE run_id = ?",
+                (record.run_id,),
+            ).fetchone()
+            if lease is not None and float(lease["expires_at"]) > _now_timestamp():
+                raise CodingRunLeaseRejected(
+                    f"cannot create an unfenced coding run while a lease is active: {record.run_id}"
                 )
             connection.execute(
                 """
