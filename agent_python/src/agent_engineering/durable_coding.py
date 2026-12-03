@@ -157,16 +157,30 @@ class CodingRunRecord:
             raise DurableCodingError("phase must be a non-empty string")
         if not isinstance(self.version, int) or isinstance(self.version, bool) or self.version < 0:
             raise DurableCodingError("version must be a non-negative integer")
-        if self.schema_version != SCHEMA_VERSION:
+        if (
+            not isinstance(self.schema_version, int)
+            or isinstance(self.schema_version, bool)
+            or self.schema_version != SCHEMA_VERSION
+        ):
             raise DurableCodingError(f"unsupported coding run schema_version: {self.schema_version}")
         _validate_timestamp(self.created_at, "created_at")
         _validate_timestamp(self.updated_at, "updated_at")
         if self.updated_at < self.created_at:
             raise DurableCodingError("updated_at cannot be earlier than created_at")
-        if self.status in {
+        proposal_required = {
+            CodingRunStatus.AWAITING_APPROVAL, CodingRunStatus.APPROVED,
+            CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
+            CodingRunStatus.SUCCEEDED, CodingRunStatus.REJECTED,
+            CodingRunStatus.NEEDS_REVIEW,
+        }
+        if self.status in proposal_required and self.proposal is None:
+            raise DurableCodingError(f"{self.status.value} run requires a persisted proposal")
+        approval_required = {
             CodingRunStatus.APPROVED, CodingRunStatus.EXECUTING,
             CodingRunStatus.VALIDATING, CodingRunStatus.SUCCEEDED,
-        } and self.approval is None:
+            CodingRunStatus.NEEDS_REVIEW,
+        }
+        if self.status in approval_required and self.approval is None:
             raise DurableCodingError(f"{self.status.value} run requires a persisted approval")
 
     def transition(
@@ -270,7 +284,11 @@ class CodingOperationRecord:
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise DurableCodingError(f"{name} must be a non-negative integer")
-        if self.schema_version != SCHEMA_VERSION:
+        if (
+            not isinstance(self.schema_version, int)
+            or isinstance(self.schema_version, bool)
+            or self.schema_version != SCHEMA_VERSION
+        ):
             raise DurableCodingError(f"unsupported operation schema_version: {self.schema_version}")
         if self.result_json is not None:
             _load_object(self.result_json)
