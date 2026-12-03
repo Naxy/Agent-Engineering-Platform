@@ -277,3 +277,18 @@ Phase 7 is complete only when:
 3. Use host-configured validation profiles only; no free-form shell commands (recommended).
 4. Keep commit/push/merge/release outside the coding agent (recommended).
 5. Start with sequential task execution and defer parallel edits (recommended).
+
+## 11. Phase 7.5.1 implementation baseline
+
+The project owner approved the Phase 7.5 design decisions on 2026-12-03. The first vertical slice intentionally implements a synchronous, in-process orchestrator before durable execution or a real LLM patch generator.
+
+- `prepare` delegates to the existing planner and has no mutation or subprocess side effects.
+- `execute` requires an explicit matching `PlanApproval`, orders tasks by dependency, and processes them sequentially.
+- Patch generation is a narrow protocol receiving only one task, its approved path set, and immutable bounded file snapshots. It has no tool or process capability.
+- All generated paths are checked against the task's approved scope; all patches are previewed before application for that task.
+- Every mutation goes through `ScopedPatchApplier`; every validation command goes through `ValidationRunner`.
+- Failures stop execution. Previously applied patches are not rolled back and must remain visible in the report.
+- Validation not selected in approval is reported as skipped. A validation failure is not reported as success.
+- No durable run recovery, exactly-once claim, parallelism, Git mutation, commit, push, merge, release, or deployment is included.
+
+See [coding-agent-orchestrator.md](coding-agent-orchestrator.md) for the 7.5.1 API and report semantics.
