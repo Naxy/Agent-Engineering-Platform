@@ -337,14 +337,16 @@ class CodingOperationRecord:
     ) -> CodingOperationRecord:
         if not isinstance(status, CodingOperationStatus):
             raise DurableCodingError("status must be a CodingOperationStatus")
-        if status not in _OPERATION_TRANSITIONS[self.status]:
-            raise DurableCodingError(
-                f"invalid operation transition: {self.status.value} -> {status.value}"
-            )
+        # Validate required success evidence before transition legality so callers
+        # receive the actionable missing-evidence error for unsupported success.
         if status == CodingOperationStatus.SUCCEEDED and result is None:
             raise DurableCodingError("succeeded operation requires a result object")
         if result is not None and not isinstance(result, dict):
             raise DurableCodingError("operation result must be a JSON object")
+        if status not in _OPERATION_TRANSITIONS[self.status]:
+            raise DurableCodingError(
+                f"invalid operation transition: {self.status.value} -> {status.value}"
+            )
         timestamp = now or datetime.now(UTC)
         _validate_timestamp(timestamp, "now")
         if timestamp < self.updated_at:
