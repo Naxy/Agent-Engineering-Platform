@@ -230,6 +230,10 @@ class SQLiteCodingRunStore:
         timestamp = _now_timestamp() if now is None else _validate_now(now)
         if record.version != 0:
             raise CodingRunStoreConflict("new coding operation must start at version 0")
+        if record.status.value != "intent" or record.result_json is not None:
+            raise CodingRunStoreConflict(
+                "new coding operation must be an intent without result evidence"
+            )
         if lease.run_id != record.run_id:
             raise CodingRunLeaseRejected("lease run_id does not match coding operation")
         with self._connection() as connection:
