@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -215,6 +216,22 @@ def test_same_operation_id_and_fingerprint_is_idempotent(tmp_path):
     started = operation.transition(CodingOperationStatus.STARTED, now=NOW)
     store.save_operation_fenced(started, lease, expected_version=0, now=105)
     assert store.create_operation_fenced(operation, lease, now=105) == started
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    (
+        replace(make_operation(), status=CodingOperationStatus.STARTED),
+        replace(make_operation(), result_json='{"premature": true}'),
+    ),
+)
+def test_new_operation_must_persist_intent_without_result(tmp_path, invalid):
+    leases, store = stores(tmp_path)
+    store.create_run(make_run())
+    lease = acquire(leases)
+    with pytest.raises(CodingRunStoreConflict, match="must be an intent"):
+        store.create_operation_fenced(invalid, lease, now=105)
+    assert store.load_operation(invalid.operation_id) is None
 
 
 def test_duplicate_operation_sequence_is_rejected(tmp_path):
