@@ -1,0 +1,237 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+
+from agent_engineering.coding_run_dispatcher import DurableCodingRunDispatcher
+from agent_engineering.coding_run_store import (
+    CodingRunStoreConflict,
+    SQLiteCodingRunStore,
+)
+from agent_engineering.coding_run_worker import (
+    AsyncCodingRunWorker,
+    CodingRunExecutionContext,
+)
+from agent_engineering.coding_plan import CodingTaskRequest
+from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
+from agent_engineering.queue import InMemoryRunQueue, QueueTaskStatus
+from agent_engineering.worker import (
+    SQLiteWorkerLeaseStore,
+    WorkerLeaseUnavailable,
+)
+
+NOW = datetime.now(UTC)
+
+
+def make_run(run_id: str = "coding-run") -> CodingRunRecord:
+    request = CodingTaskRequest("repo-1", "Implement a feature", "Bounded context")
+    return CodingRunRecord(
+        run_id=run_id,
+        repository_id="repo-1",
+        request=request,
+        proposal=None,
+        approval=None,
+        status=CodingRunStatus.QUEUED,
+        phase="queued",
+        version=0,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+
+
+def build_worker(tmp_path, handler, *, lease_seconds=1.0, heartbeat_interval=0.1):
+    database = tmp_path / "coding-worker.sqlite"
+    store = SQLiteCodingRunStore(database)
+    leases = SQLiteWorkerLeaseStore(database)
+    worker = AsyncCodingRunWorker(
+        store=store,
+        lease_store=leases,
+        handler=handler,
+        owner_id="coding-worker-a",
+        lease_seconds=lease_seconds,
+        heartbeat_interval=heartbeat_interval,
+    )
+    return database, store, leases, worker
+
+
+def test_worker_persists_run_updates_with_current_fenced_lease(tmp_path):
+    class Handler:
+        async def execute(self, context: CodingRunExecutionContext):
+            current = context.load_run()
+            assert current is not None
+            updated = current.transition(
+                CodingRunStatus.PREPARING, now=datetime.now(UTC)
+            )
+            return context.save_run(updated, expected_version=current.version)
+
+    async def scenario():
+        _, store, _, worker = build_worker(tmp_path, Handler())
+        initial = make_run()
+        store.create_run(initial)
+
+        result = await worker.run(initial.run_id)
+
+        assert result.status == CodingRunStatus.PREPARING
+        assert result.version == 1
+        assert store.load_run(initial.run_id) == result
+
+    asyncio.run(scenario())
+
+
+def test_worker_heartbeats_during_long_handler_and_uses_renewed_lease(tmp_path):
+    class Handler:
+        async def execute(self, context: CodingRunExecutionContext):
+            await asyncio.sleep(0.28)
+            current = context.load_run()
+            assert current is not None
+            updated = current.transition(
+                CodingRunStatus.PREPARING, now=datetime.now(UTC)
+            )
+            return context.save_run(updated, expected_version=current.version)
+
+    async def scenario():
+        _, store, leases, worker = build_worker(
+            tmp_path, Handler(), lease_seconds=0.12, heartbeat_interval=0.025
+        )
+        initial = make_run()
+        store.create_run(initial)
+
+        result = await worker.run(initial.run_id)
+
+        assert result.version == 1
+        next_lease = await asyncio.to_thread(
+            leases.acquire, initial.run_id, "next-worker", 1
+        )
+        assert next_lease is not None
+        assert next_lease.fencing_token == 2
+
+    asyncio.run(scenario())
+
+
+def test_worker_rejects_competing_owner_without_invoking_handler(tmp_path):
+    class Handler:
+        async def execute(self, context):
+            pytest.fail("handler must not run while another owner holds the lease")
+
+    async def scenario():
+        _, store, leases, worker = build_worker(tmp_path, Handler())
+        initial = make_run()
+        store.create_run(initial)
+        held = leases.acquire(initial.run_id, "other-worker", 10)
+        assert held is not None
+
+        with pytest.raises(WorkerLeaseUnavailable, match="already leased"):
+            await worker.run(initial.run_id)
+
+    asyncio.run(scenario())
+
+
+def test_dispatcher_persists_run_before_queueing_and_completes_it(tmp_path):
+    class Handler:
+        async def execute(self, context):
+            current = context.load_run()
+            assert current is not None
+            updated = current.transition(
+                CodingRunStatus.PREPARING, now=datetime.now(UTC)
+            )
+            context.save_run(updated, expected_version=current.version)
+            return "prepared"
+
+    async def scenario():
+        database, store, _, worker = build_worker(tmp_path, Handler())
+        queue = InMemoryRunQueue()
+        dispatcher = DurableCodingRunDispatcher(
+            queue=queue,
+            store=store,
+            worker=worker,
+            owner_id="coding-dispatcher",
+            queue_lease_seconds=1,
+            retry_delay_seconds=0,
+        )
+        record = make_run()
+
+        submitted = await dispatcher.submit(record)
+        assert submitted.status == QueueTaskStatus.PENDING
+        assert store.load_run(record.run_id) == record
+
+        outcome = await dispatcher.run_once()
+
+        assert outcome is not None
+        assert outcome.task.status == QueueTaskStatus.COMPLETED
+        assert outcome.result == "prepared"
+        assert store.load_run(record.run_id).status == CodingRunStatus.PREPARING
+
+    asyncio.run(scenario())
+
+
+def test_dispatcher_retries_handler_failure_with_bounded_queue_attempts(tmp_path):
+    class Handler:
+        async def execute(self, context):
+            raise RuntimeError("recoverable worker interruption")
+
+    async def scenario():
+        _, store, _, worker = build_worker(tmp_path, Handler())
+        queue = InMemoryRunQueue()
+        dispatcher = DurableCodingRunDispatcher(
+            queue=queue,
+            store=store,
+            worker=worker,
+            owner_id="coding-dispatcher",
+            queue_lease_seconds=1,
+            retry_delay_seconds=0,
+        )
+        record = make_run()
+        await dispatcher.submit(record, max_attempts=2)
+
+        first = await dispatcher.run_once()
+        assert first is not None
+        assert first.task.status == QueueTaskStatus.PENDING
+        assert "RuntimeError" in (first.error or "")
+
+        second = await dispatcher.run_once()
+        assert second is not None
+        assert second.task.status == QueueTaskStatus.DEAD
+        assert "RuntimeError" in (second.error or "")
+        assert store.load_run(record.run_id) == record
+
+    asyncio.run(scenario())
+
+
+def test_dispatcher_does_not_recreate_conflicting_run_payload(tmp_path):
+    class Handler:
+        async def execute(self, context):
+            return None
+
+    async def scenario():
+        _, store, _, worker = build_worker(tmp_path, Handler())
+        queue = InMemoryRunQueue()
+        dispatcher = DurableCodingRunDispatcher(
+            queue=queue,
+            store=store,
+            worker=worker,
+            owner_id="coding-dispatcher",
+        )
+        original = make_run()
+        await dispatcher.submit(original)
+        conflicting = make_run()
+        conflicting = CodingRunRecord(
+            run_id=conflicting.run_id,
+            repository_id=conflicting.repository_id,
+            request=CodingTaskRequest("repo-1", "Different goal", "Bounded context"),
+            proposal=None,
+            approval=None,
+            status=CodingRunStatus.QUEUED,
+            phase="queued",
+            version=0,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
+        with pytest.raises(CodingRunStoreConflict):
+            await dispatcher.submit(conflicting)
+
+        assert queue.load(original.run_id).status == QueueTaskStatus.PENDING
+
+    asyncio.run(scenario())
