@@ -24,9 +24,11 @@
 
 ## 当前阶段
 
-**Phase 8：Multi-Agent 协作基础支持角色分配、并行 DAG 执行、SQLite 恢复与结果汇总。Phase 7 提供 Coding Agent 的审批、持久化恢复和离线验收。**
+**当前基线：Phase 10 · Coding Agent 运维检查、SQLite 在线备份与恢复。**
 
-Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 已将 AsyncAgent 接入持久化 RunQueue、Worker Lease、Fenced Checkpoint 和执行账本。5.5 运维 CLI 的本机安装、提交、状态查询、死信查询及真实 Worker 完成路径已验证；优雅关闭后的状态确认与进程崩溃恢复演练仍列为待完成验收项。
+Phase 7 已形成审批、持久化补丁/验证、崩溃恢复和 Review Handoff 的主要闭环；Phase 8 已实现持久化 Multi-Agent DAG 协作、按执行 ID 恢复、只读状态检查及竞争 Worker 接管验收；Phase 9 已提供 Coding Agent Python Host、版本化 JSON/JSON Lines 接口，以及 Java 17+ 进程管道接入；Phase 10 已提供只读运行检查和 SQLite 在线备份/恢复演练。
+
+当前仍以单机 SQLite 和宿主进程隔离为边界，不应视为已经具备多主机生产级调度、网络认证或强制代码执行沙箱。
 
 ## 已实现能力
 
@@ -117,8 +119,9 @@ agent-engineering-platform/
 
 ## 文档
 
-- [Phase 10 · Coding Agent 运维检查](docs/phase-10/coding-operations.md)
+- [Phase 10 · Coding Agent 运维检查与数据库备份恢复](docs/phase-10/coding-operations.md)
 - [Phase 9 · Coding Agent 宿主接入](docs/phase-9/coding-host.md)
+- [Phase 8.4 · Multi-Agent JSON 宿主接口](docs/phase-8/multi-agent-host-json.md)
 - [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)
 - [Phase 7 · 离线验收与可运行示例](docs/phase-7/offline-acceptance.md)
 - [Phase 7 · Coding Plan Generation and Approval](docs/phase-7/coding-plan.md)
