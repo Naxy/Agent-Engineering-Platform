@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Literal, Protocol
+from uuid import uuid4
 
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
@@ -141,6 +142,7 @@ class _RoleExecutor:
     agents: Mapping[str, DelegatedAgent]
     roles: Mapping[str, str]
     trace_store: TraceStore | None = None
+    parent_span_id: str | None = None
 
     def _record_attempt(
         self,
@@ -170,6 +172,7 @@ class _RoleExecutor:
                     trace_id=execution_id,
                     name="multi_agent.task.execute",
                     kind=SpanKind.TASK,
+                    parent_span_id=self.parent_span_id,
                     status=status,
                     started_at=started_at,
                     ended_at=datetime.now(UTC).isoformat(),
@@ -330,27 +333,72 @@ class MultiAgentCoordinator:
         if snapshot.status != "in_progress":
             return snapshot
         self._require_roles(roles)
+        parent_span_id = uuid4().hex
+        started_at = datetime.now(UTC).isoformat()
+        started_clock = time.perf_counter()
+
+        def record_execution(status: SpanStatus, error_type: str | None = None) -> None:
+            if self.trace_store is None:
+                return
+            attributes: dict[str, str | int | float | bool | None] = {
+                "execution_id": execution_id,
+                "execution_status": status.value,
+                "max_parallel_tasks": self.max_parallel_tasks,
+                "duration_ms": max(0.0, (time.perf_counter() - started_clock) * 1000),
+            }
+            if error_type is not None:
+                attributes["error_type"] = error_type[:100]
+            try:
+                self.trace_store.append(
+                    TraceSpan(
+                        trace_id=execution_id,
+                        span_id=parent_span_id,
+                        name="multi_agent.execution.resume",
+                        kind=SpanKind.AGENT,
+                        status=status,
+                        started_at=started_at,
+                        ended_at=datetime.now(UTC).isoformat(),
+                        attributes=tuple(attributes.items()),
+                    )
+                )
+            except Exception:
+                # Diagnostic persistence must never alter durable execution semantics.
+                return
+
         engine = TaskExecutionEngine(
             self.store, self.store,
-            _RoleExecutor(self.store, self.agents, roles, self.trace_store),
+            _RoleExecutor(
+                self.store, self.agents, roles, self.trace_store, parent_span_id
+            ),
             lease_seconds=self.lease_seconds,
         )
         active: set[Future[TaskExecutionResult]] = set()
-        with ThreadPoolExecutor(max_workers=self.max_parallel_tasks) as pool:
-            while True:
-                while len(active) < self.max_parallel_tasks:
-                    claim = engine.claim_next(execution_id, self.owner_id)
-                    if claim is None:
+        try:
+            with ThreadPoolExecutor(max_workers=self.max_parallel_tasks) as pool:
+                while True:
+                    while len(active) < self.max_parallel_tasks:
+                        claim = engine.claim_next(execution_id, self.owner_id)
+                        if claim is None:
+                            break
+                        active.add(pool.submit(engine.execute_claim, claim))
+                    if not active:
                         break
-                    active.add(pool.submit(engine.execute_claim, claim))
-                if not active:
-                    break
-                finished, active = wait(active, return_when=FIRST_COMPLETED)
-                for future in finished:
-                    future.result()
+                    finished, active = wait(active, return_when=FIRST_COMPLETED)
+                    for future in finished:
+                        future.result()
+        except Exception as exc:
+            record_execution(SpanStatus.ERROR, type(exc).__name__)
+            raise
         report = self.load_report(execution_id)
         if report is None:
+            record_execution(SpanStatus.ERROR, "TaskPlanConflict")
             raise TaskPlanConflict("multi-agent registration disappeared during execution")
+        final_status = {
+            "succeeded": SpanStatus.OK,
+            "failed": SpanStatus.ERROR,
+            "in_progress": SpanStatus.UNSET,
+        }[report.status]
+        record_execution(final_status)
         return report
 
     def _require_roles(self, roles: Mapping[str, str]) -> None:
