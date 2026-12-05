@@ -49,6 +49,10 @@ P0.3 严格预算（`6afb720`）专项 81、全量 684 通过，3 环境跳过�
 Phase 10.5 的三个 P0 和沙箱生命周期已完成本地验收，等待 Jon 和小G共同验收。
 最终安全专项 56 通过，Python 全量 691 通过、3 环境跳过、0 失败，Ruff 通过，
 Spring Boot Maven 5 通过，真实 Docker 和 Windows 故障注入通过。PR #95–109 保持冻结。
+最终受测实现 `9ecb0793047e420554f35f7394a9cbba6e32bda3` 已推送。远程复核显示
+15 个 PR 全部开放、未合并，Head/Base 及差异均与既有计划一致。当前审查入口为
+[`codex/phase-10-5-security-hardening`](https://github.com/Naxy/Agent-Engineering-Platform/tree/codex/phase-10-5-security-hardening)。
+下一步由 Jon 和小G共同验收并批准合并计划。
 
 ## 测试基线
 
