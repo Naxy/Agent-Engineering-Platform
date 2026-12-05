@@ -33,7 +33,20 @@
 
 `serve_json_lines(source, destination, principal)` 可接入宿主创建的二进制管道，
 每行一条请求和一条响应。请求上限为 64 KiB，超限会返回错误并结束该会话。
-宿主可将该接口作为今后 Java 进程的协议边界。
+Java 17+ 示例使用本地进程管道连接这个接口。Java 负责消息分帧、单次请求超时和子进程
+收尾，Python 宿主负责权限和任务生命周期。运行示例需要已安装本项目的 Python：
+
+```powershell
+java examples/java/CodingHostPipe.java python examples/durable_coding_end_to_end.py --json-lines
+```
+
+标准输入和输出保留给 JSON Lines，诊断信息走标准错误。可以依次发送 `submit`、
+`proposal`、`approve` 和 `report`。审批时沿用提交返回的指纹，关闭标准输入后
+等待子进程退出。示例使用临时仓库、假模型和预配置的演示身份。实际接入时，宿主
+负责提供认证身份和可信的 Python 启动命令。
+
+跨进程验收覆盖直接连接 Python 和经 Java 中继两条路径。测试默认从 PATH 查找
+Java，也可通过 `AEP_JAVA` 指定 JDK 的 Java 可执行文件。
 
 提交在方案保存前中断时，可使用同一运行 ID 和请求重试。审批已保存而发布失败时，
 状态会显示已批准且没有队列项。以同一审批人、指纹、范围和验证配置重试
