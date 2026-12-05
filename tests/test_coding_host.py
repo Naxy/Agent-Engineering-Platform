@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from test_coding_agent import make_harness
+
+from agent_engineering import CodingHostService, CodingRunStatus, QueueTaskStatus, TaskWriteScope
+
+
+def test_host_binds_approval_to_persisted_plan_and_recovers_publish_failure(tmp_path, monkeypatch):
+    root, proposal, _, planner, generator, agent = make_harness(tmp_path)
+    database = tmp_path / "host.sqlite"
+    host = CodingHostService(database, agent, repository_id="repo-1", owner_id="host")
+
+    async def exercise():
+        planned = await host.submit("run", proposal.request)
+        assert (await host.load_status("run")).status is CodingRunStatus.AWAITING_APPROVAL
+        assert await host.dispatcher.run_once() is None
+        assert await host.load_report("run") is None
+        reader = CodingHostService(database, agent, repository_id="repo-1", owner_id="reader")
+        assert await reader.load_proposal("run") == planned
+        assert await reader.submit("run", proposal.request) == planned
+        assert len(planner.calls) == 1
+        with pytest.raises(ValueError, match="fingerprint"):
+            await reader.approve("run", expected_fingerprint="stale", approved_by="operator")
+        with pytest.raises(ValueError, match="subset"):
+            await reader.approve(
+                "run", expected_fingerprint=planned.fingerprint, approved_by="operator",
+                write_scopes=(TaskWriteScope("implement", ("src/forbidden.py",)),),
+            )
+        assert not generator.calls
+
+        decision = dict(
+            expected_fingerprint=planned.fingerprint, approved_by="operator",
+            write_scopes=planned.write_scopes, validation_profiles=("pytest",),
+        )
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("injected queue publish failure")
+
+        with monkeypatch.context() as injected:
+            injected.setattr(reader.dispatcher.queue, "submit", fail)
+            with pytest.raises(RuntimeError, match="publish failure"):
+                await reader.approve("run", **decision)
+        status = await reader.load_status("run")
+        assert status.status is CodingRunStatus.APPROVED
+        assert status.queue_status is None
+
+        restarted = CodingHostService(database, agent, repository_id="repo-1", owner_id="restart")
+        assert (await restarted.approve("run", **decision)).queue_status is QueueTaskStatus.PENDING
+        result = await restarted.dispatcher.run_once()
+        assert result.task.status is QueueTaskStatus.COMPLETED
+        assert (await restarted.load_report("run"))["status"] == "succeeded"
+        repeated = await restarted.approve("run", **decision)
+        assert repeated.queue_status is QueueTaskStatus.COMPLETED
+        assert (root / "src" / "app.py").read_text() == "value = 2\n"
+        assert len(generator.calls) == 1
+
+        other = CodingHostService(database, agent, repository_id="other", owner_id="other")
+        with pytest.raises(KeyError):
+            await other.load_status("run")
+        with pytest.raises(KeyError):
+            await other.load_report("run")
+
+    asyncio.run(exercise())
