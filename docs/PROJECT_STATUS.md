@@ -24,10 +24,11 @@
 | 8.6.5 | 预算预警、超限阻断、低额度降级和审计，`resource_budget.py`、`async_agent.py`、`test_budget_governance.py` | `be03a48`，[#103](https://github.com/Naxy/Agent-Engineering-Platform/pull/103)，开放（草稿），基于 #102 |
 | 8.7 | 持久化暂停、审批、幂等恢复与操作记录，`queue.py`、`async_dispatcher.py`、`durable_async_worker.py` 及对应测试 | `fa39978`，[#104](https://github.com/Naxy/Agent-Engineering-Platform/pull/104)，开放（草稿），基于 #103 |
 | 9 | Spring Boot 宿主、身份隔离、异步提交、结果和取消，`integrations/spring-host/`、`run_host_json.py` 及对应测试 | `34fb5ab`，[#105](https://github.com/Naxy/Agent-Engineering-Platform/pull/105)，开放（草稿），基于 #104 |
+| 10.1 | Coding Agent 验证隔离、超时清理与操作审计，`container_validation.py`、`validation.py` 及对应测试 | `b968af7`，[#106](https://github.com/Naxy/Agent-Engineering-Platform/pull/106)，开放（草稿），基于 #105 |
 
 ## 当前任务
 
-Phase 10.1 已完成 Coding Agent 验证命令的 Docker 隔离、只读快照、资源限制、超时清理和持久化审计。实际 Docker 引擎集成已验收，PR 待创建。
+Phase 10.1 已验收并提交审查。Coding Agent 验证支持 Docker 隔离、只读快照、资源限制、超时清理和持久化审计。当前 HEAD 在验收提交 `b968af7` 上追加本次状态更新，工作区无待提交的实现改动。
 
 ## 测试基线
 
