@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from io import BufferedIOBase
 from typing import Any, BinaryIO
 
-from agent_engineering.multi_agent import MultiAgentCoordinator
+from agent_engineering.multi_agent import MultiAgentCoordinator, TaskAssignment
 from agent_engineering.task_planning import Task, TaskPlan, TaskStatus
 
 _METHODS = frozenset({"submit", "resume", "status", "report"})
@@ -173,6 +173,8 @@ class MultiAgentHostJsonAdapter:
             return _response(request_id, result=result)
         except KeyError:
             return _response(request_id, error="not_found")
+        except PermissionError:
+            return _response(request_id, error="forbidden")
         except ValueError:
             return _response(request_id, error="invalid_params")
         except Exception:
@@ -192,8 +194,6 @@ class MultiAgentHostJsonAdapter:
                 if role not in principal.allowed_roles:
                     raise PermissionError("role is not permitted for this principal")
                 assignments.append({"task_id": task_id, "role": role})
-            from agent_engineering.multi_agent import TaskAssignment
-
             execution_id = await asyncio.to_thread(
                 self.coordinator.submit,
                 plan,
