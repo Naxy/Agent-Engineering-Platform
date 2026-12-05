@@ -502,13 +502,18 @@ def test_async_agent_reserves_and_settles_model_request_budget() -> None:
 
 def test_async_agent_budget_rejects_before_second_provider_request() -> None:
     budget = ResourceBudget(ResourceBudgetPolicy(max_model_requests=1))
+    async def add(left: int, right: int) -> int:
+        return left + right
+
+    tools = AsyncToolRegistry()
+    add_tool(tools, add)
     provider = SequenceProvider(
-        Message(role="assistant", content=None, tool_calls=(ToolCall("call-1", "missing", {}),)),
+        tool_response(),
         Message(role="assistant", content="should not be requested"),
     )
     agent = AsyncAgent(
         provider=provider,
-        tools=AsyncToolRegistry(),
+        tools=tools,
         max_turns=2,
         resource_budget=budget,
     )
