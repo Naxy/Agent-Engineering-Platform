@@ -163,6 +163,14 @@ class TaskPlan:
     def is_failed(self) -> bool:
         return any(task.status == TaskStatus.FAILED for task in self.tasks)
 
+    def has_same_definition(self, other: TaskPlan) -> bool:
+        """Compare immutable task definitions independently of execution progress."""
+        if self.plan_id != other.plan_id or self.goal != other.goal:
+            return False
+        return tuple(_task_definition(task) for task in self.tasks) == tuple(
+            _task_definition(task) for task in other.tasks
+        )
+
     def start_task(self, task_id: str) -> TaskPlan:
         task = self._get_task(task_id)
         if task.status != TaskStatus.PENDING:
@@ -253,6 +261,10 @@ class TaskPlan:
                 for item in data["tasks"]
             ),
         )
+
+
+def _task_definition(task: Task) -> Task:
+    return replace(task, status=TaskStatus.PENDING, result=None, error=None)
 
 
 class TaskPlanner(Protocol):

@@ -47,10 +47,20 @@ def main() -> int:
     }
     with TemporaryDirectory(prefix="multi-agent-demo-") as directory:
         database = Path(directory) / "collaboration.sqlite"
-        coordinator = ae.MultiAgentCoordinator(
+        submitter = ae.MultiAgentCoordinator(
+            ae.SQLiteTaskExecutionStore(database), agents, owner_id="offline-submitter",
+        )
+        execution_id = submitter.submit(plan, assignments)
+        worker = ae.MultiAgentCoordinator(
             ae.SQLiteTaskExecutionStore(database), agents, owner_id="offline-demo",
         )
-        report = coordinator.run(plan, assignments)
+        worker.resume(execution_id)
+        observer = ae.MultiAgentCoordinator(
+            ae.SQLiteTaskExecutionStore(database), {}, owner_id="offline-observer",
+        )
+        report = observer.load_report(execution_id)
+        if report is None:
+            return 1
         print(json.dumps(asdict(report), ensure_ascii=False))
         return 0 if report.status == "succeeded" else 1
 

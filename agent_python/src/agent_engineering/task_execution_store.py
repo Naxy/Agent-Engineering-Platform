@@ -39,6 +39,14 @@ class SQLiteTaskExecutionStore:
             )
             connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS task_plan_registrations (
+                    plan_id TEXT PRIMARY KEY REFERENCES task_plans(plan_id),
+                    input_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
                 CREATE TABLE IF NOT EXISTS task_leases (
                     plan_id TEXT NOT NULL,
                     task_id TEXT NOT NULL,
@@ -116,6 +124,54 @@ class SQLiteTaskExecutionStore:
         if row is None:
             return None
         return TaskPlan.from_dict(json.loads(row["plan_json"]))
+
+    def register_plan(self, template: TaskPlan, input_json: str) -> None:
+        """Atomically bind immutable admission data to a plan and preserve its progress."""
+        if template.version != 0 or any(
+            task.status is not TaskStatus.PENDING for task in template.tasks
+        ):
+            raise ValueError("plan registration requires an unexecuted version-zero template")
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT plan_json FROM task_plans WHERE plan_id=?", (template.plan_id,)
+            ).fetchone()
+            registration = connection.execute(
+                "SELECT input_json FROM task_plan_registrations WHERE plan_id=?",
+                (template.plan_id,),
+            ).fetchone()
+            if row is None:
+                if registration is not None:
+                    raise TaskPlanConflict("registered task plan is unavailable")
+                self._save_in_transaction(connection, replace(template, version=1))
+            elif not template.has_same_definition(TaskPlan.from_dict(json.loads(row["plan_json"]))):
+                raise TaskPlanConflict("registered plan differs from the persisted task definition")
+
+            if registration is None:
+                connection.execute(
+                    "INSERT INTO task_plan_registrations(plan_id, input_json) VALUES (?, ?)",
+                    (template.plan_id, input_json),
+                )
+            elif registration["input_json"] != input_json:
+                raise TaskPlanConflict("plan ID is already bound to different registration inputs")
+
+    def load_registered_plan(self, plan_id: str) -> tuple[TaskPlan, str] | None:
+        """Read the current execution state and its admission data in one snapshot."""
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT task_plans.plan_json, task_plan_registrations.input_json
+                FROM task_plan_registrations
+                LEFT JOIN task_plans USING (plan_id)
+                WHERE task_plan_registrations.plan_id=?
+                """,
+                (plan_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        if row["plan_json"] is None:
+            raise TaskPlanConflict("registered task plan is unavailable")
+        return TaskPlan.from_dict(json.loads(row["plan_json"])), row["input_json"]
 
     @staticmethod
     def _save_in_transaction(
