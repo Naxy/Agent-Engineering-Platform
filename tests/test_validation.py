@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from dataclasses import replace
 
 import pytest
@@ -87,6 +88,19 @@ def test_timeout_terminates_process_and_returns_timed_out(tmp_path):
     result = runner.run("pytest", proposal=proposal, approval=approval)
     assert result.status == "timed_out"
     assert result.duration_seconds < 5
+
+
+def test_inherited_output_pipe_cannot_block_runner_indefinitely(tmp_path):
+    code = (
+        "import subprocess, sys;"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'],"
+        " stdout=sys.stdout, stderr=sys.stderr)"
+    )
+    _, proposal, approval, runner = make_runner(tmp_path, args=("-c", code))
+    started = time.monotonic()
+    with pytest.raises(ValidationError, match="output pipe is still held"):
+        runner.run("pytest", proposal=proposal, approval=approval)
+    assert time.monotonic() - started < 5
 
 
 def test_stdout_and_stderr_are_bounded_and_truncation_is_reported(tmp_path):

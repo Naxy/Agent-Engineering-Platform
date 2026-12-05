@@ -50,7 +50,7 @@ def test_async_agent_worker_heartbeats_and_fenced_resume(tmp_path: Path) -> None
 
     class SlowProvider:
         async def complete(self, messages, tools=()):
-            await asyncio.sleep(0.09)
+            await asyncio.sleep(0.75)
             return Message(role="assistant", content="completed")
 
     leases = SQLiteWorkerLeaseStore(database)
@@ -58,8 +58,8 @@ def test_async_agent_worker_heartbeats_and_fenced_resume(tmp_path: Path) -> None
         make_agent(database, SlowProvider()),
         leases,
         owner_id="async-worker-a",
-        lease_seconds=0.06,
-        heartbeat_interval=0.01,
+        lease_seconds=0.5,
+        heartbeat_interval=0.05,
     )
 
     result = asyncio.run(worker.resume("async-worker-run"))

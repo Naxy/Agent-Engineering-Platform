@@ -30,8 +30,11 @@ class ValidationProfile:
     timeout_seconds: float = 120.0
     max_output_bytes: int = 64 * 1024
     environment: tuple[tuple[str, str], ...] = ()
+    retry_safe: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.retry_safe, bool):
+            raise ValueError("retry_safe must be a bool")
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("profile name must be non-empty")
         if (
@@ -129,24 +132,34 @@ class _BoundedCapture:
         self.limit = limit
         self.data = bytearray()
         self.truncated = False
+        self.error: OSError | None = None
         self.thread = threading.Thread(target=self._read, daemon=True)
 
     def start(self) -> None:
         self.thread.start()
 
     def _read(self) -> None:
-        while True:
-            chunk = self.stream.read1(8192)
-            if not chunk:
-                return
-            remaining = self.limit - len(self.data)
-            if remaining > 0:
-                self.data.extend(chunk[:remaining])
-            if len(chunk) > remaining:
-                self.truncated = True
+        try:
+            with self.stream:
+                while chunk := self.stream.read1(8192):
+                    remaining = self.limit - len(self.data)
+                    if remaining > 0:
+                        self.data.extend(chunk[:remaining])
+                    if len(chunk) > remaining:
+                        self.truncated = True
+        except OSError as exc:
+            self.error = exc
 
-    def join(self) -> None:
-        self.thread.join()
+    def join(self, deadline: float) -> None:
+        self.thread.join(timeout=max(0, deadline - time.monotonic()))
+        if self.thread.is_alive():
+            raise ValidationError("validation output pipe is still held by a subprocess")
+        if self.error is not None:
+            raise ValidationError("could not read validation output") from self.error
+
+    def close_if_unstarted(self) -> None:
+        if self.thread.ident is None:
+            self.stream.close()
 
 
 class ValidationRunner:
@@ -160,6 +173,15 @@ class ValidationRunner:
         self.workspace = workspace
         self.policy = policy
 
+    def approved_profile(
+        self, profile_name: str, *, proposal: CodingPlanProposal, approval: PlanApproval
+    ) -> ValidationProfile:
+        """Resolve the registered profile after checking plan approval."""
+        if not isinstance(profile_name, str) or not profile_name:
+            raise ValidationError("profile name must be a non-empty string")
+        self._validate_authorization(profile_name, proposal, approval)
+        return self.policy.profile_map[profile_name]
+
     def run(
         self,
         profile_name: str,
@@ -168,26 +190,18 @@ class ValidationRunner:
         approval: PlanApproval,
     ) -> ValidationResult:
         """Execute one registered profile after revalidating plan and profile approval."""
-        if not isinstance(profile_name, str) or not profile_name:
-            raise ValidationError("profile name must be a non-empty string")
-        self._validate_authorization(profile_name, proposal, approval)
-        profile = self.policy.profile_map[profile_name]
+        profile = self.approved_profile(profile_name, proposal=proposal, approval=approval)
         timeout = min(profile.timeout_seconds, self.policy.max_timeout_seconds)
         output_limit = min(profile.max_output_bytes, self.policy.max_output_bytes)
         command = (profile.executable, *profile.args)
         environment = self._build_environment(dict(profile.environment))
         started = time.monotonic()
-        process: subprocess.Popen[bytes] | None = None
-        stdout_capture: _BoundedCapture | None = None
-        stderr_capture: _BoundedCapture | None = None
-        status = "failed"
-        exit_code: int | None = None
+        kwargs: dict[str, object] = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
         try:
-            kwargs: dict[str, object] = {}
-            if os.name == "nt":
-                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-            else:
-                kwargs["start_new_session"] = True
             process = subprocess.Popen(
                 command,
                 cwd=self.workspace.root,
@@ -199,9 +213,20 @@ class ValidationRunner:
                 close_fds=True,
                 **kwargs,
             )
-            assert process.stdout is not None and process.stderr is not None
-            stdout_capture = _BoundedCapture(process.stdout, output_limit)
-            stderr_capture = _BoundedCapture(process.stderr, output_limit)
+        except OSError as exc:
+            error_text = f"validation process could not start: {exc}".encode(
+                "utf-8", errors="replace"
+            )
+            return ValidationResult(
+                profile_name, "failed", None, time.monotonic() - started,
+                error_text[:output_limit].decode("utf-8", errors="replace"), "",
+                len(error_text) > output_limit, False, command,
+            )
+
+        assert process.stdout is not None and process.stderr is not None
+        stdout_capture = _BoundedCapture(process.stdout, output_limit)
+        stderr_capture = _BoundedCapture(process.stderr, output_limit)
+        try:
             stdout_capture.start()
             stderr_capture.start()
             try:
@@ -211,25 +236,14 @@ class ValidationRunner:
                 status = "timed_out"
                 self._terminate(process)
                 exit_code = process.poll()
-            stdout_capture.join()
-            stderr_capture.join()
-        except OSError as exc:
-            status = "failed"
-            error_text = f"validation process could not start: {exc}".encode(
-                "utf-8", errors="replace"
-            )
-            return ValidationResult(
-                profile_name, status, None, time.monotonic() - started,
-                error_text[:output_limit].decode("utf-8", errors="replace"), "",
-                len(error_text) > output_limit, False, command,
-            )
+            deadline = time.monotonic() + 2
+            stdout_capture.join(deadline)
+            stderr_capture.join(deadline)
         finally:
-            if process is not None:
-                for stream in (process.stdout, process.stderr):
-                    if stream is not None:
-                        stream.close()
+            self._terminate(process)
+            stdout_capture.close_if_unstarted()
+            stderr_capture.close_if_unstarted()
 
-        assert stdout_capture is not None and stderr_capture is not None
         return ValidationResult(
             profile_name=profile_name,
             status=status,
