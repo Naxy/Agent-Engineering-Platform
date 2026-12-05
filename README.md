@@ -24,7 +24,7 @@
 
 ## 当前阶段
 
-**Phase 7：Coding Agent 支持显式审批、持久化恢复与审阅交付，并提供离线验收示例。Phase 6.1–6.5 持久化执行可观测性已合并。**
+**Phase 8：Multi-Agent 协作基础支持角色分配、并行 DAG 执行、SQLite 恢复与结果汇总。Phase 7 提供 Coding Agent 的审批、持久化恢复和离线验收。**
 
 Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 已将 AsyncAgent 接入持久化 RunQueue、Worker Lease、Fenced Checkpoint 和执行账本。5.5 运维 CLI 的本机安装、提交、状态查询、死信查询及真实 Worker 完成路径已验证；优雅关闭后的状态确认与进程崩溃恢复演练仍列为待完成验收项。
 
@@ -117,6 +117,7 @@ agent-engineering-platform/
 
 ## 文档
 
+- [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)
 - [Phase 7 · 离线验收与可运行示例](docs/phase-7/offline-acceptance.md)
 - [Phase 7 · Coding Plan Generation and Approval](docs/phase-7/coding-plan.md)
 - [Phase 7 · Repository Workspace](docs/phase-7/workspace.md)

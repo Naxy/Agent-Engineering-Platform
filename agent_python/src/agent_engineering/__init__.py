@@ -147,6 +147,14 @@ from agent_engineering.metrics import (
     record_metric,
 )
 from agent_engineering.models import Message, ToolCall
+from agent_engineering.multi_agent import (
+    DelegatedAgent,
+    ModelRoleAgent,
+    MultiAgentCoordinator,
+    MultiAgentReport,
+    MultiAgentTaskOutcome,
+    TaskAssignment,
+)
 from agent_engineering.patch_application import (
     FilePatch,
     PatchApplicationError,
@@ -254,6 +262,12 @@ from agent_engineering.worker import (
 from agent_engineering.workspace_mutation import WorkspaceMutationBusy
 
 __all__ = [
+    "DelegatedAgent",
+    "ModelRoleAgent",
+    "MultiAgentCoordinator",
+    "MultiAgentReport",
+    "MultiAgentTaskOutcome",
+    "TaskAssignment",
     "Agent",
     "AdmissionClosed",
     "AdmissionError",
