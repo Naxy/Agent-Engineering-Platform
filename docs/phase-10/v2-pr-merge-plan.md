@@ -1,0 +1,58 @@
+# V2.0 · PR #95–109 合并计划
+
+2026-12-06 核对 GitHub REST PR 元数据、Git 对象与 15 个 HEAD 的本地专项测试。
+远程 main 为 `afb237289813ddf57ec9bd6e4ec04f54868b8926`，当前交付基线为
+`800f33d1cec9738aab62626dabe801d46ddbf99e`。GitHub 报告 15 个 PR 全部开放、
+未合并且对当前目标分支无文本冲突。每个子 PR 的 base SHA 都等于前置 PR 的 head SHA，
+且是其 Git 祖先。#95 的分支前置已满足，#96–109 的前置代码存在于各自 Base，
+仍待按顺序进入 main。
+
+## 逐项核对
+
+表中 Base 是当前目标。最终目标均为 main，只有对应前置进入 main 后才拟改目标。
+专项测试在各 PR 原始 HEAD 的隔离目录运行，实际变更文件数均与 GitHub 一致。
+15 个 HEAD 的 Ruff 均通过，专项数量因选集和环境不同可与描述中的历史数量不同。
+
+| PR | 当前 Base | Head / SHA | 状态 | 专项通过 | 描述核对与合入风险 |
+| --- | --- | --- | --- | ---: | --- |
+| [95](https://github.com/Naxy/Agent-Engineering-Platform/pull/95) | `main` | `feat/phase-8-4-multi-agent-json-host` / `1434f44` | 开放，unstable | 13 | JSON Host 与描述一致。共享存储的执行归属和角色边界需评审。历史检查失败仍挂在此 HEAD。 |
+| [96](https://github.com/Naxy/Agent-Engineering-Platform/pull/96) | `feat/phase-8-4-multi-agent-json-host` | `feat/phase-8-5-multi-agent-tracing` / `7028464` | 开放，clean | 13 | 尝试级 Trace 与描述一致。崩溃期间无法保证留下完成跨度。 |
+| [97](https://github.com/Naxy/Agent-Engineering-Platform/pull/97) | `feat/phase-8-5-multi-agent-tracing` | `feat/phase-8-5-1-multi-agent-parent-trace` / `014b2dd` | 开放，clean | 15 | 父子跨度与描述一致。关联限于一次 resume 周期。 |
+| [98](https://github.com/Naxy/Agent-Engineering-Platform/pull/98) | `feat/phase-8-5-1-multi-agent-parent-trace` | `feat/phase-8-5-2-multi-agent-scheduler-tracing` / `02abe16` | 开放，clean | 16 | 调度和等待跨度与描述一致。并发上限按本次 resume 计算。 |
+| [99](https://github.com/Naxy/Agent-Engineering-Platform/pull/99) | `feat/phase-8-5-2-multi-agent-scheduler-tracing` | `feat/phase-8-6-resource-budgets` / `ff271a9` | 草稿，clean | 15 | 进程内预算行为与描述一致。原描述列出待验收命令，有重复导入排序历史。 |
+| [100](https://github.com/Naxy/Agent-Engineering-Platform/pull/100) | `feat/phase-8-6-resource-budgets` | `feat/phase-8-6-2-async-agent-budget` / `a976125` | 草稿，clean | 31 | 请求数预算与描述一致。原描述“尚未在 Windows 验收”已过时。 |
+| [101](https://github.com/Naxy/Agent-Engineering-Platform/pull/101) | `feat/phase-8-6-2-async-agent-budget` | `codex/phase-8-6-3-provider-usage` / `a9fbf6b` | 草稿，clean | 30 | 用量归一化与描述一致。缺省零估算缺少事前额度保护。 |
+| [102](https://github.com/Naxy/Agent-Engineering-Platform/pull/102) | `codex/phase-8-6-3-provider-usage` | `codex/phase-8-6-4-model-pricing` / `23d2cbf` | 草稿，clean | 27 | Decimal 账本与描述一致。预算仍用浮点 USD，按运行和 Agent 汇总限于当前进程。 |
+| [103](https://github.com/Naxy/Agent-Engineering-Platform/pull/103) | `codex/phase-8-6-4-model-pricing` | `codex/phase-8-6-5-budget-governance` / `17c4e36` | 草稿，clean | 31 | 预警、审计和降级与描述一致。硬限额和降级效果依赖估算与上游能力。 |
+| [104](https://github.com/Naxy/Agent-Engineering-Platform/pull/104) | `codex/phase-8-6-5-budget-governance` | `codex/phase-8-7-run-intervention` / `39b8fa7` | 草稿，clean | 42 | 人工干预与描述一致。需明确工具账本的租约约束和死信重投权限。 |
+| [105](https://github.com/Naxy/Agent-Engineering-Platform/pull/105) | `codex/phase-8-7-run-intervention` | `codex/phase-9-spring-host` / `8a1764b` | 草稿，clean | 6 | HTTP、角色与 Python 管道与描述一致。生产认证配置与超时语义需按文档检查。 |
+| [106](https://github.com/Naxy/Agent-Engineering-Platform/pull/106) | `codex/phase-9-spring-host` | `codex/phase-10-validation-isolation` / `851c57b` | 草稿，clean | 26 | 真实 Docker 复验通过。要求可信镜像和宿主 Docker 引擎。 |
+| [107](https://github.com/Naxy/Agent-Engineering-Platform/pull/107) | `codex/phase-10-validation-isolation` | `codex/phase-10-2-isolated-tools` / `ba18ba2` | 草稿，clean | 5 | 固定命令和只读 JSON 与描述一致。工具输出及其持久化属于敏感数据边界。 |
+| [108](https://github.com/Naxy/Agent-Engineering-Platform/pull/108) | `codex/phase-10-2-isolated-tools` | `codex/phase-10-3-tenant-governance` / `d783403` | 草稿，clean | 28 | 租户角色和事务配额与描述一致。配额仅覆盖 HTTP 新任务准入。 |
+| [109](https://github.com/Naxy/Agent-Engineering-Platform/pull/109) | `codex/phase-10-3-tenant-governance` | `codex/phase-10-4-sandbox-recovery` / `800f33d` | 草稿，clean | 2 | 真实崩溃回收通过。独立服务、临时文件与中断审计的运维闭环仍需补齐。 |
+
+Git `patch-id --stable` 检查了 main 到 #109 的 59 个非合并提交。
+一组重复补丁位于 #99 的导入排序提交 `a575626`、`77fd327`，未发现其他完全相同的
+补丁 ID。逐项文件审查发现少量 JSON 校验辅助逻辑跨宿主重复，可另行合并公共实现。
+重复的样式提交不要求重写既有分支。历史描述中的全量验收次数保留为历史记录，
+最新实现重新跑全量和 Maven。另在 #95 与 #100 原始 HEAD 分别重跑全量，
+结果为 569 通过、3 跳过，以及 595 通过、3 跳过。两者有相同的 3 项符号链接权限跳过，
+Java 路径均已运行。#95 原历史记录 571/1，本次为 569/3，两次收集总数均为 572。
+
+## Jon 批准后的合入步骤
+
+1. 顺序执行 #95 → #96 → #97 → #98 → #99 → #100 → #101 → #102 → #103 →
+   #104 → #105 → #106 → #107 → #108 → #109。每次只处理当前一个 PR。
+2. 先处理 #95 的共享存储授权部署条件，核对历史失败检查及分支保护。
+   该检查已失败，失败原因未从 Job 元数据确认。本地 13 项通过是独立证据。
+   当前工作流匹配推送 main 和以 main 为 Base 的 PR。须先由 Jon 确认合入和 Actions
+   处置，尤其是 #95 合入与后续 PR 改 Base 前。
+   [历史检查](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/47509301982/job/145640645983)
+3. 每轮确认前置 Head 已是实时 main 的祖先，再拟将当前 PR 改为 main。保留前置提交
+   SHA 的合入方式最适合当前堆叠链。若保护规则要求 squash 或 rebase，应停止并提交
+   后继迁移方案，避免后继 PR 重新包含前置补丁。保留前置分支到依赖它的后继完成改目标。
+4. 改目标前后核对差异只包含该 PR 自身范围、冲突状态、审查和本地验收。草稿 #99–109
+   在相应风险关闭或经批准限定部署边界后逐个转为可审阅状态。
+5. 逐个核验合入 SHA 和状态文件。如果 main 漂移、合入差异扩大或检查策略拦截，暂停队列。
+
+架构问题、严重程度与建议见 [Phase 8–10 架构审查](v2-architecture-review.md)。
