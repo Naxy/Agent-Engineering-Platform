@@ -22,10 +22,9 @@ observed SHA-256 with the persisted evidence:
 | Observed hash equals expected hash (including missing/missing for a create) | NOT_APPLIED | A new operation attempt may be created under the current lease |
 | Any other hash or existence state | CONFLICT | Transition the run to NEEDS_REVIEW; never overwrite automatically |
 
-The reconciliation helper only classifies evidence. A later integration must
-perform target resolution and hashing under a host-controlled mutation gate.
-The current ScopedPatchApplier process-local lock is not a cross-process fence
-and must not be treated as one.
+The reconciliation helper classifies evidence. The workspace-bound executor
+performs target resolution, hashing, and persistence under the same mutation
+lock used for patch application. See [Durable patch execution](durable-patch-execution.md).
 
 ## Validation process recovery
 
@@ -41,7 +40,8 @@ Automatic retry is permitted only when both conditions hold:
 A lease takeover alone is not proof that the old subprocess stopped. If either
 condition is absent, transition the operation to UNKNOWN and the run to
 NEEDS_REVIEW. A permitted retry creates a new operation ID/sequence; it never
-resets the interrupted journal entry.
+resets the interrupted journal entry. See [Validation Runner](validation-runner.md)
+for the durable execution and recovery entry points.
 
 ## Guarantees and non-guarantees
 
@@ -49,5 +49,3 @@ resets the interrupted journal entry.
 - The helpers are pure decision functions and perform no I/O.
 - Durable state changes must use lease-fenced writes.
 - No exactly-once side-effect guarantee is made.
-- Crash-safe file mutation still requires a cross-process mutation gate and
-  process-level crash/takeover tests, which remain part of Phase 7.5.3.5.
