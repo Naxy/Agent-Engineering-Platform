@@ -20,7 +20,11 @@ from agent_engineering.durable_coding import (
     CodingOperationStatus,
     CodingRunStatus,
 )
-from agent_engineering.patch_application import FilePatch, PatchApplicationResult, ScopedPatchApplier
+from agent_engineering.patch_application import (
+    FilePatch,
+    PatchApplicationResult,
+    ScopedPatchApplier,
+)
 
 
 @dataclass(frozen=True, slots=True)
