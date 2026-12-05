@@ -24,3 +24,19 @@ Ruff 通过，Spring Boot Maven verify 5 项通过。测试包含真实 SQLite �
 81 通过。全量 `python -m pytest -q` 684 通过、3 环境符号链接跳过、0 失败，
 耗时 109.51 秒。Ruff 全量通过。覆盖零估算、未知估算、缺失价格、保守结算、部分用量、
 并发争抢、实际超额及结构化拒绝记录。
+实现提交 `6afb720`。
+
+## 沙箱生命周期与整体复验
+
+2026-12-06，Windows 本机，Docker 本地 Alpine 3.20 镜像、JetBrains Runtime Java 和
+Maven 3.9.9。专项为 `python -m pytest -q` 运行沙箱回收、验证、工具隔离、持久化验证、
+严格预算、账本围栏及 Multi-Agent Host 测试文件，56 通过、0 跳过、0 失败。
+全量 `python -m pytest -q` 691 通过、3 跳过、0 失败，119.83 秒。
+跳过项为补丁及工作区测试所需的宿主符号链接权限。Windows junction 防护测试成功运行。
+`python -m ruff check .` 通过。`mvn -o -B -f integrations/spring-host/pom.xml verify`
+5 通过、0 跳过、0 失败。Python 全量包含 Java 管道和真实 Docker。
+
+真实子进程与 Docker 覆盖创建前、创建后、运行中、删除后未记账的异常退出，
+以及回收服务退出重启、两个实例竞争和活跃与过期容器并存。真实 Windows 文件系统覆盖
+目录身份替换和 junction。共享 SQLite 和本机并发测试复验租户查询、旧 Worker 迟到写入、
+预算争抢。受管审计不可写时的拒绝通过专项测试。验收后未发现带平台验证标签的残留容器。

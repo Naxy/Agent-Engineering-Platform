@@ -114,7 +114,8 @@ async def run_validation_durably(
         context.ensure_current()
         if sandbox_name is not None:
             return runner.run(
-                profile.name, proposal=proposal, approval=approval, sandbox_name=sandbox_name
+                profile.name, proposal=proposal, approval=approval, sandbox_name=sandbox_name,
+                execution_id=context.run_id, operation_id=operation_id,
             )
         return runner.run(profile.name, proposal=proposal, approval=approval)
 

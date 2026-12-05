@@ -258,6 +258,8 @@ class ValidationRunner:
         proposal: CodingPlanProposal,
         approval: PlanApproval,
         sandbox_name: str | None = None,
+        execution_id: str | None = None,
+        operation_id: str | None = None,
     ) -> ValidationResult:
         """Execute one registered profile after revalidating plan and profile approval."""
         profile = self.approved_profile(profile_name, proposal=proposal, approval=approval)
@@ -269,6 +271,7 @@ class ValidationRunner:
 
             return run_container_validation(
                 self, profile, profile.sandbox, timeout, output_limit, sandbox_name,
+                execution_id=execution_id, operation_id=operation_id,
             )
         environment = self._build_environment(dict(profile.environment))
         return self._execute(

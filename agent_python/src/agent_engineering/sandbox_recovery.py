@@ -14,8 +14,10 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from agent_engineering.container_validation import ATTEMPT_LABEL, ENGINE_HOST, SCOPE_LABEL
+from agent_engineering.sandbox_lifecycle import SandboxLifecycle
 from agent_engineering.validation import ValidationError, ValidationRunner
 
 _ATTEMPT = re.compile(r"[a-f0-9]{32}")
@@ -32,6 +34,7 @@ class SandboxRecovery:
             raise ValueError("sandbox recovery location must be a directory")
         path = os.path.normcase(str(self.directory))
         self.scope = hashlib.sha256(os.fsencode(path)).hexdigest()
+        self.instance_id = uuid4().hex
 
     @contextmanager
     def owner_lock(self, attempt: str) -> Iterator[bool]:
@@ -64,6 +67,17 @@ class SandboxRecovery:
         """Remove abandoned containers in this scope and persist recovery events."""
         if not os.path.isabs(docker_executable):
             raise ValueError("docker executable must be an absolute path")
+        lifecycle = SandboxLifecycle(self.directory, self.scope)
+        lifecycle.heartbeat(self.instance_id)
+        try:
+            counts = self._reap(docker_executable, lifecycle)
+        except BaseException:
+            lifecycle.heartbeat(self.instance_id, finished=True, failed=True)
+            raise
+        lifecycle.heartbeat(self.instance_id, finished=True, failed=bool(counts["failed"]))
+        return counts
+
+    def _reap(self, docker_executable: str, lifecycle: SandboxLifecycle) -> dict[str, int]:
         counts = {"removed": 0, "active": 0, "failed": 0}
         with TemporaryDirectory(prefix="aep-recovery-") as temporary:
             config = Path(temporary)
@@ -125,6 +139,23 @@ class SandboxRecovery:
                         outcome = "removed" if result.status == "passed" else "failed"
                         self._record(audit, container_id, name, attempt, outcome)
                         counts[outcome] += 1
+            for attempt in lifecycle.pending():
+                with self.owner_lock(attempt) as acquired:
+                    if not acquired:
+                        continue
+                    remaining = execute(
+                        "container", "ls", "--all", "--quiet",
+                        "--filter", f"label={SCOPE_LABEL}={self.scope}",
+                        "--filter", f"label={ATTEMPT_LABEL}={attempt}",
+                    )
+                    if remaining.status != "passed" or remaining.stdout_truncated:
+                        counts["failed"] += 1
+                    elif not remaining.stdout.strip():
+                        try:
+                            lifecycle.cleanup(attempt)
+                        except (ValidationError, OSError, sqlite3.Error):
+                            lifecycle.transition(attempt, "needs_reconciliation")
+                            counts["failed"] += 1
         return counts
 
     @staticmethod
@@ -145,12 +176,30 @@ class SandboxRecovery:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--docker", required=True)
+    parser.add_argument("--docker")
     parser.add_argument("--watch", type=float, metavar="SECONDS")
+    parser.add_argument("--audit", choices=("summary", "list", "health"))
+    parser.add_argument("--after", type=int, default=0)
+    parser.add_argument("--limit", type=int, default=50)
+    parser.add_argument("--stale-after", type=float, default=60)
     args = parser.parse_args()
     if args.watch is not None and (not math.isfinite(args.watch) or args.watch <= 0):
         parser.error("--watch must be a finite positive interval")
     recovery = SandboxRecovery(args.directory)
+    if args.audit:
+        if args.docker is not None or args.watch is not None:
+            parser.error("--audit is a read-only command")
+        journal = SandboxLifecycle(recovery.directory, recovery.scope, initialize=False)
+        try:
+            result = journal.inspect(
+                args.audit, after=args.after, limit=args.limit, stale_after=args.stale_after
+            )
+        except (ValueError, OSError, sqlite3.Error):
+            parser.exit(1, "sandbox audit unavailable\n")
+        print(json.dumps(result), flush=True)
+        return
+    if args.docker is None:
+        parser.error("--docker is required for recovery")
     while True:
         try:
             result = recovery.reap(args.docker)
