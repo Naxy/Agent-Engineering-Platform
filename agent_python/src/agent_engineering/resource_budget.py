@@ -49,8 +49,11 @@ class ResourceBudgetPolicy:
     max_cost_usd: float | None = None
     warning_fraction: float | None = None
     audit_capacity: int = 0
+    strict: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.strict) is not bool:
+            raise TypeError("strict must be a bool")
         for name in ("max_model_requests", "max_input_tokens", "max_output_tokens"):
             value = getattr(self, name)
             if value is not None:
@@ -135,6 +138,15 @@ class BudgetAuditRecord:
     usage: ResourceUsage
     context: BudgetRequestContext | None = None
     dimensions: tuple[str, ...] = ()
+    reason: str | None = None
+
+
+class BudgetAdmissionRejected(RuntimeError):
+    """A strict request could not establish a reliable reservation."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(f"strict budget rejected model request: {reason}")
 
 
 class ResourceBudgetExceeded(RuntimeError):
@@ -168,28 +180,52 @@ class ResourceBudget:
         self._unknown_input_requests = 0
         self._unknown_output_requests = 0
         self._lock = threading.RLock()
-        self._audit: deque[BudgetAuditRecord] = deque(maxlen=policy.audit_capacity)
+        self._audit: deque[BudgetAuditRecord] = deque(
+            maxlen=policy.audit_capacity or (256 if policy.strict else 0)
+        )
         self._audit_sequence = 0
 
     def reserve(
-        self, estimated: ResourceUsage, *, context: BudgetRequestContext | None = None
+        self, estimated: ResourceUsage, *, context: BudgetRequestContext | None = None,
+        estimates_known: bool = True, pricing_known: bool = False,
     ) -> ResourceReservation:
         """Reserve estimated capacity before starting an external model request."""
         if not isinstance(estimated, ResourceUsage):
             raise TypeError("estimated must be a ResourceUsage")
         with self._lock:
+            if self.policy.strict and estimated.model_requests:
+                rejection = self._strict_rejection(estimated, estimates_known, pricing_known)
+                if rejection is not None:
+                    self._record("reject", estimated, context, reason=rejection)
+                    raise BudgetAdmissionRejected(rejection)
             current = self._usage._plus(self._reserved)
             attempted = current._plus(estimated)
             try:
                 self._check_limits(attempted)
             except ResourceBudgetExceeded as exc:
-                self._record("reject", estimated, context, (exc.dimension,))
+                self._record(
+                    "reject", estimated, context, (exc.dimension,),
+                    reason="insufficient_budget" if self.policy.strict else None,
+                )
                 raise
             self._reserved = self._reserved._plus(estimated)
             self._record("reserve", estimated, context)
             if self._audit.maxlen:
                 self._record_warnings(current, attempted, context)
         return ResourceReservation(self, estimated, context=context)
+
+    def _strict_rejection(
+        self, estimated: ResourceUsage, estimates_known: bool, pricing_known: bool
+    ) -> str | None:
+        if self._unknown_input_requests or self._unknown_output_requests:
+            return "prior_usage_unconfirmed"
+        if estimates_known is not True:
+            return "token_estimate_unknown"
+        if not estimated.input_tokens or not estimated.output_tokens:
+            return "token_estimate_zero"
+        if pricing_known is not True:
+            return "model_price_unknown"
+        return None
 
     def audit_records(self, *, after_sequence: int = 0) -> tuple[BudgetAuditRecord, ...]:
         """Return retained events newer than the supplied sequence cursor."""
@@ -202,11 +238,13 @@ class ResourceBudget:
         usage: ResourceUsage,
         context: BudgetRequestContext | None,
         dimensions: tuple[str, ...] = (),
+        *,
+        reason: str | None = None,
     ) -> None:
         if self._audit.maxlen:
             self._audit_sequence += 1
             self._audit.append(
-                BudgetAuditRecord(self._audit_sequence, action, usage, context, dimensions)
+                BudgetAuditRecord(self._audit_sequence, action, usage, context, dimensions, reason)
             )
 
     def _warning_dimensions(self, usage: ResourceUsage) -> tuple[str, ...]:
@@ -302,13 +340,23 @@ class ResourceBudget:
             if released:
                 self._record("release", estimate, context)
             else:
-                self._record("settle", actual, context)
+                reason = None
+                if self.policy.strict and (unknown_input or unknown_output):
+                    reason = (
+                        "usage_missing" if unknown_input and unknown_output else "usage_partial"
+                    )
+                self._record("settle", actual, context, reason=reason)
             if self._audit.maxlen:
                 exceeded = tuple(
                     dimension
                     for dimension in _DIMENSIONS
-                    if (limit := self._limit_for(dimension)) is not None
-                    and getattr(before, dimension) <= limit < getattr(usage, dimension)
+                    if (
+                        (limit := self._limit_for(dimension)) is not None
+                        and getattr(before, dimension) <= limit < getattr(usage, dimension)
+                    ) or (
+                        self.policy.strict
+                        and getattr(actual, dimension) > getattr(estimate, dimension)
+                    )
                 )
                 if exceeded:
                     self._record("overrun", usage, context, exceeded)
