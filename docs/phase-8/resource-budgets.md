@@ -90,3 +90,8 @@ provider compatibility, and failure behavior.
 With [model prices](model-pricing.md) configured, AsyncAgent reserves the
 estimated token cost and settles priced usage in the same reservation as
 input and output counts.
+
+## Phase 8.6.5 · Governance
+
+See [Budget Governance](budget-governance.md) for configurable threshold
+warnings, bounded audit history, and lower-output fallback on admission denial.

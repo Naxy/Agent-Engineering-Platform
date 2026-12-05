@@ -56,7 +56,11 @@ class AsyncOpenAIResponsesClient:
             raise ValueError("timeout must be positive")
 
     async def complete(
-        self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[dict[str, Any]] = (),
+        *,
+        max_output_tokens: int | None = None,
     ) -> Message:
         """Send one Responses API request without blocking the event loop."""
         payload: dict[str, Any] = {
@@ -66,6 +70,10 @@ class AsyncOpenAIResponsesClient:
         }
         if tools:
             payload["tools"] = [self._serialize_tool(tool) for tool in tools]
+        if max_output_tokens is not None:
+            if type(max_output_tokens) is not int or max_output_tokens < 1:
+                raise ValueError("max_output_tokens must be a positive integer")
+            payload["max_output_tokens"] = max_output_tokens
 
         client = self._get_client()
         try:
@@ -88,6 +96,9 @@ class AsyncOpenAIResponsesClient:
             raise ProviderError(f"OpenAI async request failed: {exc}") from exc
 
         try:
+            usage = normalize_openai_usage(body.get("usage"))
+            if max_output_tokens is not None and body.get("status") == "incomplete":
+                raise ProviderError("OpenAI returned an incomplete response", usage=usage)
             output = body["output"]
             text_parts: list[str] = []
             tool_calls: list[ToolCall] = []
@@ -110,12 +121,18 @@ class AsyncOpenAIResponsesClient:
                 role="assistant",
                 content="".join(text_parts) or None,
                 tool_calls=tuple(tool_calls),
-                usage=normalize_openai_usage(body.get("usage")),
+                usage=usage,
             )
         except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             raise ProviderError(
                 "OpenAI API returned an unsupported Responses API shape"
             ) from exc
+
+    async def complete_with_output_limit(
+        self, messages: Sequence[Message], tools: Sequence[dict[str, Any]], *,
+        max_output_tokens: int,
+    ) -> Message:
+        return await self.complete(messages, tools, max_output_tokens=max_output_tokens)
 
     def export_state(self) -> dict[str, Any]:
         """Return JSON-serializable provider continuation data."""
