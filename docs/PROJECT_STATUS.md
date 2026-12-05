@@ -26,10 +26,11 @@
 | 9 | Spring Boot 宿主、身份隔离、异步提交、结果和取消，`integrations/spring-host/`、`run_host_json.py` 及对应测试 | `34fb5ab`，[#105](https://github.com/Naxy/Agent-Engineering-Platform/pull/105)，开放（草稿），基于 #104 |
 | 10.1 | Coding Agent 验证隔离、超时清理与操作审计，`container_validation.py`、`validation.py` 及对应测试 | `b968af7`，[#106](https://github.com/Naxy/Agent-Engineering-Platform/pull/106)，开放（草稿），基于 #105 |
 | 10.2 | 同步和异步工具的容器命令适配、JSON 输入及取消清理，`isolated_tools.py` 及对应测试 | `1e44888`，[#107](https://github.com/Naxy/Agent-Engineering-Platform/pull/107)，开放（草稿），基于 #106 |
+| 10.3 | 租户成员与角色、租户任务命名空间及原子准入配额，`TenantDirectory.java`、`run_host_json.py`、`queue.py` | `c1f8106`，[#108](https://github.com/Naxy/Agent-Engineering-Platform/pull/108)，开放（草稿），基于 #107 |
 
 ## 当前任务
 
-Phase 10.3 已通过本地验收。Spring 从认证账号映射租户，按角色授权。SQLite 在同一事务中检查租户未完成任务配额并入队。PR 待创建。
+Phase 10.3 已验收并提交审查。Spring 从认证账号映射租户，按角色授权。SQLite 在同一事务中检查租户未完成任务配额并入队。HEAD 在验收提交 `c1f8106` 上追加本次状态更新。
 
 ## 测试基线
 
