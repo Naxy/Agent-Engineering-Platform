@@ -7,7 +7,11 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any, BinaryIO
 
-from agent_engineering.multi_agent import MultiAgentCoordinator, TaskAssignment
+from agent_engineering.multi_agent import (
+    MultiAgentCoordinator,
+    MultiAgentExecutionScope,
+    TaskAssignment,
+)
 from agent_engineering.task_planning import Task, TaskPlan
 
 _METHODS = frozenset({"submit", "resume", "status", "report"})
@@ -23,15 +27,27 @@ class MultiAgentHostPrincipal:
     actor: str
     permissions: frozenset[str]
     allowed_roles: frozenset[str]
+    tenant_id: str | None = None
 
     def __post_init__(self) -> None:
         _text(self.actor, limit=_MAX_ID_BYTES)
+        if self.tenant_id is not None:
+            _text(self.tenant_id, limit=_MAX_ID_BYTES)
         if not isinstance(self.permissions, frozenset) or not self.permissions <= _METHODS:
             raise ValueError("unknown host permission")
         if not isinstance(self.allowed_roles, frozenset):
             raise ValueError("allowed_roles must be a frozenset")
         for role in self.allowed_roles:
             _text(role, limit=_MAX_ROLE_BYTES)
+
+    @property
+    def execution_scope(self) -> MultiAgentExecutionScope:
+        return MultiAgentExecutionScope(
+            self.actor if self.tenant_id is None else self.tenant_id,
+            self.actor,
+            self.allowed_roles,
+            actor_scoped=self.tenant_id is None,
+        )
 
 
 def _text(
@@ -182,6 +198,7 @@ class MultiAgentHostJsonAdapter:
     async def _dispatch(
         self, method: str, value: object, principal: MultiAgentHostPrincipal
     ) -> dict[str, Any] | None:
+        scope = principal.execution_scope
         if method == "submit":
             params = _object(value, {"plan", "assignments"})
             plan = _task_plan(params["plan"])
@@ -197,21 +214,24 @@ class MultiAgentHostJsonAdapter:
                 self.coordinator.submit,
                 plan,
                 tuple(TaskAssignment(**item) for item in assignments),
+                scope=scope,
             )
             return {"execution_id": execution_id, "status": "submitted"}
         if method == "resume":
             params = _object(value, {"execution_id"})
             execution_id = _text(params["execution_id"], limit=256)
-            report = await asyncio.to_thread(self.coordinator.resume, execution_id)
+            report = await asyncio.to_thread(self.coordinator.resume, execution_id, scope=scope)
             return _report(report)
         params = _object(value, {"execution_id"})
         execution_id = _text(params["execution_id"], limit=256)
         if method == "status":
-            status = await asyncio.to_thread(self.coordinator.load_status, execution_id)
+            status = await asyncio.to_thread(
+                self.coordinator.load_status, execution_id, scope=scope
+            )
             if status is None:
                 raise KeyError(execution_id)
             return asdict(status)
-        report = await asyncio.to_thread(self.coordinator.load_report, execution_id)
+        report = await asyncio.to_thread(self.coordinator.load_report, execution_id, scope=scope)
         if report is None:
             raise KeyError(execution_id)
         return _report(report)

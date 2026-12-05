@@ -242,6 +242,27 @@ class _RoleExecutor:
         return result
 
 
+@dataclass(frozen=True, slots=True)
+class MultiAgentExecutionScope:
+    """Trusted host identity and role policy for an execution operation."""
+
+    tenant_id: str
+    actor: str
+    allowed_roles: frozenset[str]
+    actor_scoped: bool = False
+
+    def __post_init__(self) -> None:
+        if any(
+            not isinstance(value, str) or not value.strip() or "\x00" in value
+            for value in (self.tenant_id, self.actor)
+        ):
+            raise ValueError("execution scope requires a tenant and actor")
+        if not isinstance(self.allowed_roles, frozenset) or type(self.actor_scoped) is not bool:
+            raise TypeError("execution scope requires an immutable role policy")
+        if self.actor_scoped and self.tenant_id != self.actor:
+            raise ValueError("an actor scope must use the authenticated actor as its identifier")
+
+
 class MultiAgentCoordinator:
     """Dispatch host-assigned DAG tasks with a bounded local worker pool."""
 
@@ -273,7 +294,10 @@ class MultiAgentCoordinator:
         """Execute available tasks or resume the same plan and role assignment."""
         return self.resume(self.submit(plan, assignments))
 
-    def submit(self, plan: TaskPlan, assignments: tuple[TaskAssignment, ...]) -> str:
+    def submit(
+        self, plan: TaskPlan, assignments: tuple[TaskAssignment, ...], *,
+        scope: MultiAgentExecutionScope | None = None,
+    ) -> str:
         """Persist the plan and assignments without starting any roles."""
         if len(plan.tasks) > _MAX_TASKS:
             raise ValueError("multi-agent plan exceeds the task limit")
@@ -283,8 +307,17 @@ class MultiAgentCoordinator:
         if len(roles) != len(assignments) or roles.keys() != {task.task_id for task in plan.tasks}:
             raise ValueError("every task requires exactly one role assignment")
         self._require_roles(roles)
+        inputs = {"plan": plan.to_dict(), "roles": roles}
+        if scope is not None:
+            if not set(roles.values()) <= scope.allowed_roles:
+                raise PermissionError("role is outside the execution scope")
+            inputs["owner"] = {
+                "tenant_id": scope.tenant_id,
+                "submitted_by": scope.actor,
+                "actor_scoped": scope.actor_scoped,
+            }
         payload = json.dumps(
-            {"plan": plan.to_dict(), "roles": roles}, sort_keys=True, separators=(",", ":"),
+            inputs, sort_keys=True, separators=(",", ":"),
             ensure_ascii=False,
         )
         if len(payload.encode("utf-8")) > _MAX_PLAN_BYTES:
@@ -293,18 +326,23 @@ class MultiAgentCoordinator:
         self.store.register_plan(replace(plan, plan_id=execution_id, version=0), payload)
         return execution_id
 
-    def load_report(self, execution_id: str) -> MultiAgentReport | None:
+    def load_report(
+        self, execution_id: str, *, scope: MultiAgentExecutionScope | None = None
+    ) -> MultiAgentReport | None:
         """Inspect persisted progress without acquiring leases or calling agents."""
-        registered = self._load_registered(execution_id)
+        registered = self._load_registered(execution_id, scope)
         return None if registered is None else self._report(*registered)
 
-    def load_status(self, execution_id: str) -> MultiAgentStatus | None:
+    def load_status(
+        self, execution_id: str, *, scope: MultiAgentExecutionScope | None = None
+    ) -> MultiAgentStatus | None:
         """Inspect scheduling and takeover state without claiming work."""
         registered = self.store.load_registered_plan_with_leases(execution_id)
         if registered is None:
             return None
         plan, payload, expirations = registered
-        self._validate_registration(execution_id, plan, payload)
+        if self._validate_registration(execution_id, plan, payload, scope) is None:
+            return None
         observed_at = time.time()
         ready = len(plan.ready_tasks)
         blocked = len(plan.blocked_tasks)
@@ -323,9 +361,11 @@ class MultiAgentCoordinator:
             failed=sum(task.status is TaskStatus.FAILED for task in plan.tasks),
         )
 
-    def resume(self, execution_id: str) -> MultiAgentReport:
+    def resume(
+        self, execution_id: str, *, scope: MultiAgentExecutionScope | None = None
+    ) -> MultiAgentReport:
         """Claim available work using the committed inputs for this execution ID."""
-        registered = self._load_registered(execution_id)
+        registered = self._load_registered(execution_id, scope)
         if registered is None:
             raise KeyError(f"unknown multi-agent execution: {execution_id}")
         plan, roles = registered
@@ -450,7 +490,7 @@ class MultiAgentCoordinator:
         except Exception as exc:
             record_execution(SpanStatus.ERROR, type(exc).__name__)
             raise
-        report = self.load_report(execution_id)
+        report = self.load_report(execution_id, scope=scope)
         if report is None:
             record_execution(SpanStatus.ERROR, "TaskPlanConflict")
             raise TaskPlanConflict("multi-agent registration disappeared during execution")
@@ -466,25 +506,43 @@ class MultiAgentCoordinator:
         if not set(roles.values()).issubset(self.agents):
             raise ValueError("every role assignment must use a registered agent")
 
-    def _load_registered(self, execution_id: str) -> tuple[TaskPlan, dict[str, str]] | None:
+    def _load_registered(
+        self, execution_id: str, scope: MultiAgentExecutionScope | None
+    ) -> tuple[TaskPlan, dict[str, str]] | None:
         registered = self.store.load_registered_plan(execution_id)
         if registered is None:
             return None
         plan, payload = registered
-        return plan, self._validate_registration(execution_id, plan, payload)
+        roles = self._validate_registration(execution_id, plan, payload, scope)
+        return (plan, roles) if roles is not None else None
 
     @staticmethod
-    def _validate_registration(execution_id: str, plan: TaskPlan, payload: str) -> dict[str, str]:
+    def _validate_registration(
+        execution_id: str, plan: TaskPlan, payload: str, scope: MultiAgentExecutionScope | None
+    ) -> dict[str, str] | None:
         if (
             len(payload.encode("utf-8")) > _MAX_PLAN_BYTES
             or _execution_id(payload) != execution_id
         ):
             raise TaskPlanConflict("registered inputs do not match the execution ID")
         inputs = json.loads(payload)
+        owner = inputs.get("owner")
+        roles = inputs["roles"]
+        if scope is None:
+            if "owner" in inputs:
+                return None
+        elif (
+            not isinstance(owner, dict)
+            or owner.get("tenant_id") != scope.tenant_id
+            or owner.get("actor_scoped") is not scope.actor_scoped
+            or (scope.actor_scoped and owner.get("submitted_by") != scope.actor)
+            or not set(roles.values()) <= scope.allowed_roles
+        ):
+            return None
         template = replace(TaskPlan.from_dict(inputs["plan"]), plan_id=execution_id)
         if not plan.has_same_definition(template):
             raise TaskPlanConflict("stored DAG differs from the multi-agent plan")
-        return inputs["roles"]
+        return roles
 
     @staticmethod
     def _status(plan: TaskPlan) -> Literal["succeeded", "failed", "in_progress"]:
