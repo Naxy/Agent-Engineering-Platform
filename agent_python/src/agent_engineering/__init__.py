@@ -185,6 +185,15 @@ from agent_engineering.queue import (
     SQLiteRunQueue,
 )
 from agent_engineering.queue_metrics import record_queue_summary
+from agent_engineering.resource_budget import (
+    ResourceBudget,
+    ResourceBudgetExceeded,
+    ResourceBudgetPolicy,
+    ResourceBudgetRemaining,
+    ResourceBudgetSnapshot,
+    ResourceReservation,
+    ResourceUsage,
+)
 from agent_engineering.repository_workspace import (
     LocalRepositoryWorkspace,
     SearchMatch,
@@ -380,6 +389,13 @@ __all__ = [
     "RunQueue",
     "RunQueueConflict",
     "RunStatus",
+    "ResourceBudget",
+    "ResourceBudgetExceeded",
+    "ResourceBudgetPolicy",
+    "ResourceBudgetRemaining",
+    "ResourceBudgetSnapshot",
+    "ResourceReservation",
+    "ResourceUsage",
     "RunDispatcher",
     "RunBudgetEvaluator",
     "SQLiteCheckpointStore",
