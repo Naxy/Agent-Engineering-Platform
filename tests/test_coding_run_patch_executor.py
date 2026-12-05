@@ -19,7 +19,6 @@ from agent_engineering.coding_run_patch_executor import (
 )
 from agent_engineering.coding_run_reconciliation import PatchRecoveryAction
 from agent_engineering.durable_coding import (
-    CodingOperationRecord,
     CodingRunRecord,
     CodingRunStatus,
 )
@@ -127,7 +126,7 @@ def setup(tmp_path):
 
 
 def test_durable_patch_persists_intent_started_and_success(tmp_path):
-    root, target, context, proposal, approval, applier, patch = setup(tmp_path)
+    _, target, context, proposal, approval, applier, patch = setup(tmp_path)
 
     result = asyncio.run(apply_patch_durably(
         context, applier, patch,
