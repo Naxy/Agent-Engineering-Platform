@@ -39,6 +39,8 @@ class DurableCodingRunDispatcher:
     ) -> None:
         if not isinstance(owner_id, str) or not owner_id.strip():
             raise ValueError("owner_id must be a non-empty string")
+        if worker.store is not store:
+            raise ValueError("dispatcher and worker must share the same CodingRunStore instance")
         if not math.isfinite(queue_lease_seconds) or queue_lease_seconds <= 0:
             raise ValueError("queue_lease_seconds must be finite and positive")
         if not math.isfinite(retry_delay_seconds) or retry_delay_seconds < 0:
