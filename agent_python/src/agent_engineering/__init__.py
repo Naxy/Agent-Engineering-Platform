@@ -69,6 +69,10 @@ from agent_engineering.coding_run_store import (
     CodingRunStoreError,
     SQLiteCodingRunStore,
 )
+from agent_engineering.coding_run_validation_executor import (
+    reconcile_interrupted_validation,
+    run_validation_durably,
+)
 from agent_engineering.coding_run_worker import (
     AsyncCodingRunWorker,
     CodingRunExecutionContext,
@@ -243,6 +247,7 @@ from agent_engineering.worker import (
     WorkerLeaseStore,
     WorkerLeaseUnavailable,
 )
+from agent_engineering.workspace_mutation import WorkspaceMutationBusy
 
 __all__ = [
     "Agent",
@@ -305,6 +310,8 @@ __all__ = [
     "apply_patch_durably",
     "reconcile_interrupted_patch",
     "reconcile_interrupted_patch_in_workspace",
+    "reconcile_interrupted_validation",
+    "run_validation_durably",
     "PatchRecoveryAction",
     "PatchReconciliation",
     "PatchReconciliationState",
@@ -388,6 +395,7 @@ __all__ = [
     "TraceConflict",
     "TraceSpan",
     "TraceStore",
+    "WorkspaceMutationBusy",
     "WorkerLease",
     "WorkerLeaseLost",
     "WorkerLeaseStore",

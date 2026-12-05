@@ -14,6 +14,7 @@ from threading import RLock
 
 from agent_engineering.coding_plan import CodingPlanProposal, PlanApproval
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
+from agent_engineering.workspace_mutation import MUTATION_LOCK_NAME, workspace_mutation
 
 
 class PatchApplicationError(RuntimeError):
@@ -95,9 +96,8 @@ class PatchPreview:
 class ScopedPatchApplier:
     """Apply bounded replacements only within a human-approved task scope.
 
-    The applier is process-local and assumes the host controls concurrent
-    filesystem actors. It does not provide distributed locking or protection
-    against a hostile process racing filesystem operations.
+    The workspace lock serializes cooperating local writers. The host controls
+    other filesystem actors.
     """
 
     def __init__(
@@ -178,6 +178,19 @@ class ScopedPatchApplier:
         task_id: str,
     ) -> PatchApplicationResult:
         """Validate approval and stale content, then atomically replace one file."""
+        with workspace_mutation(self.workspace.root):
+            return self._apply_locked(
+                patch, proposal=proposal, approval=approval, task_id=task_id
+            )
+
+    def _apply_locked(
+        self,
+        patch: FilePatch,
+        *,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval,
+        task_id: str,
+    ) -> PatchApplicationResult:
         self._validate_approval(patch.path, proposal, approval, task_id)
         target = self._resolve_target(patch.path)
         replacement = patch.replacement_content.encode("utf-8")
@@ -240,8 +253,8 @@ class ScopedPatchApplier:
     def observe_sha256(self, path: str) -> str | None:
         """Read a target hash through the same workspace path and symlink policy.
 
-        None means the target does not exist. This is an observation helper, not
-        a cross-process lock; hosts must serialize competing workspace writers.
+        None means the target does not exist. Hold the workspace mutation lock
+        when using the hash to commit a reconciliation decision.
         """
         target = self._resolve_target(path)
         if not os.path.lexists(target):
@@ -304,6 +317,7 @@ class ScopedPatchApplier:
             folded = part.casefold()
             if (
                 folded.startswith(".agent-patch-")
+                or folded.split(":", 1)[0].rstrip(" .") == MUTATION_LOCK_NAME.casefold()
                 or folded in denied_names
                 or any(fnmatch.fnmatchcase(folded, pattern) for pattern in denied_patterns)
             ):

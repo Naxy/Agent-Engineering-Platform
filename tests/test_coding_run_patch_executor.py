@@ -3,7 +3,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
+import subprocess
+import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -27,7 +31,7 @@ from agent_engineering.patch_application import (
 )
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace, WorkspacePolicy
 from agent_engineering.task_planning import Task, TaskPlan
-
+from agent_engineering.workspace_mutation import WorkspaceMutationBusy
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 
@@ -141,13 +145,13 @@ def test_durable_patch_persists_intent_started_and_success(tmp_path):
 
 def test_patch_applied_then_crash_is_reconciled_as_success(tmp_path, monkeypatch):
     _, _, context, proposal, approval, applier, patch = setup(tmp_path)
-    original_apply = applier.apply
+    original_apply = applier._apply_locked
 
     def apply_then_crash(*args, **kwargs):
         original_apply(*args, **kwargs)
         raise RuntimeError("simulated crash after atomic replace")
 
-    monkeypatch.setattr(applier, "apply", apply_then_crash)
+    monkeypatch.setattr(applier, "_apply_locked", apply_then_crash)
     with pytest.raises(RuntimeError, match="simulated crash"):
         asyncio.run(apply_patch_durably(
             context, applier, patch,
@@ -157,6 +161,13 @@ def test_patch_applied_then_crash_is_reconciled_as_success(tmp_path, monkeypatch
 
     interrupted = context.operations[0]
     assert interrupted.status.value == "unknown"
+    other = tmp_path / "other-repo"
+    other.mkdir()
+    wrong_applier = ScopedPatchApplier(LocalRepositoryWorkspace(other))
+    with pytest.raises(ValueError, match="different workspace"):
+        asyncio.run(reconcile_interrupted_patch_in_workspace(
+            context, wrong_applier, interrupted.operation_id
+        ))
     recovered = asyncio.run(reconcile_interrupted_patch_in_workspace(
         context, applier, interrupted.operation_id
     ))
@@ -172,7 +183,7 @@ def test_unapplied_interrupted_patch_requires_a_new_operation(tmp_path):
     def fail_before_apply(*args, **kwargs):
         raise RuntimeError("simulated failure before mutation")
 
-    applier.apply = fail_before_apply
+    applier._apply_locked = fail_before_apply
     with pytest.raises(RuntimeError):
         asyncio.run(apply_patch_durably(
             context, applier, patch,
@@ -195,7 +206,7 @@ def test_conflicting_workspace_state_moves_run_to_needs_review(tmp_path):
     def fail_before_apply(*args, **kwargs):
         raise RuntimeError("simulated interrupted operation")
 
-    applier.apply = fail_before_apply
+    applier._apply_locked = fail_before_apply
     with pytest.raises(RuntimeError):
         asyncio.run(apply_patch_durably(
             context, applier, patch,
@@ -219,3 +230,50 @@ def test_observe_sha256_uses_workspace_policy_and_handles_missing_file(tmp_path)
     assert applier.observe_sha256("src/missing.py") is None
     with pytest.raises(PatchApplicationError):
         applier.observe_sha256("../outside.py")
+
+
+def test_process_exit_releases_workspace_mutation_lock(tmp_path):
+    root, target, context, proposal, approval, applier, patch = setup(tmp_path)
+    ready = tmp_path / "locked"
+    code = """
+import sys
+import time
+from pathlib import Path
+from agent_engineering.workspace_mutation import workspace_mutation
+
+with workspace_mutation(Path(sys.argv[1])):
+    Path(sys.argv[2]).touch()
+    time.sleep(30)
+"""
+    source = Path(__file__).resolve().parents[1] / "agent_python" / "src"
+    child = subprocess.Popen(
+        [sys.executable, "-c", code, str(root), str(ready)],
+        env={**os.environ, "PYTHONPATH": str(source)},
+    )
+    try:
+        async def wait_until_locked():
+            async with asyncio.timeout(10):
+                while not ready.exists():
+                    assert child.poll() is None
+                    await asyncio.sleep(0.02)
+
+        asyncio.run(wait_until_locked())
+        kwargs = dict(proposal=proposal, approval=approval, task_id="implement")
+        with pytest.raises(WorkspaceMutationBusy):
+            applier.apply(patch, **kwargs)
+        with pytest.raises(WorkspaceMutationBusy):
+            asyncio.run(apply_patch_durably(
+                context, applier, patch, operation_id="patch", **kwargs
+            ))
+        with pytest.raises(WorkspaceMutationBusy):
+            asyncio.run(reconcile_interrupted_patch_in_workspace(context, applier, "patch"))
+        assert not context.operations
+        assert target.read_text(encoding="utf-8") == "value = 1\n"
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+    result = asyncio.run(apply_patch_durably(
+        context, applier, patch, operation_id="patch", **kwargs
+    ))
+    assert result.operation.status.value == "succeeded"
+    assert target.read_text(encoding="utf-8") == "value = 2\n"

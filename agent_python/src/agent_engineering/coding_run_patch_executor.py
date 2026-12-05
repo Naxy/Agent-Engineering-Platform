@@ -25,6 +25,7 @@ from agent_engineering.patch_application import (
     PatchApplicationResult,
     ScopedPatchApplier,
 )
+from agent_engineering.workspace_mutation import workspace_mutation
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,80 +61,82 @@ async def apply_patch_durably(
     The STARTED record's result_json temporarily carries immutable intent evidence.
     A terminal transition replaces it with the observed execution result.
     """
-    run = await context.load_run()
-    if run is None or run.status is not CodingRunStatus.EXECUTING:
-        raise ValueError("durable patch application requires an executing run")
-    if run.proposal != proposal or run.approval != approval:
-        raise ValueError("proposal and approval must match the persisted run")
+    with workspace_mutation(applier.workspace.root):
+        run = await context.load_run()
+        if run is None or run.status is not CodingRunStatus.EXECUTING:
+            raise ValueError("durable patch application requires an executing run")
+        if run.proposal != proposal or run.approval != approval:
+            raise ValueError("proposal and approval must match the persisted run")
 
-    preview = applier.preview(
-        patch, proposal=proposal, approval=approval, task_id=task_id
-    )
-    evidence = {
-        "path": preview.path,
-        "expected_sha256": preview.previous_sha256,
-        "replacement_sha256": preview.replacement_sha256,
-        "action": preview.action,
-    }
-    fingerprint = _fingerprint(evidence)
-    operations = await context.list_operations()
-    sequence = max((item.sequence for item in operations), default=-1) + 1
-    timestamp = _now()
-    intent = CodingOperationRecord(
-        operation_id=operation_id,
-        run_id=context.run_id,
-        task_id=task_id,
-        kind=CodingOperationKind.PATCH_APPLICATION,
-        sequence=sequence,
-        status=CodingOperationStatus.INTENT,
-        input_fingerprint=fingerprint,
-        result_json=None,
-        version=0,
-        created_at=timestamp,
-        updated_at=timestamp,
-    )
-    await context.create_operation(intent)
-    context.ensure_current()
-    started = intent.transition(
-        CodingOperationStatus.STARTED, result={"intent": evidence}, now=_now()
-    )
-    started = await context.save_operation(started, expected_version=intent.version)
-
-    context.ensure_current()
-    try:
-        result = applier.apply(
+        preview = applier.preview(
             patch, proposal=proposal, approval=approval, task_id=task_id
         )
+        evidence = {
+            "workspace_root": str(applier.workspace.root),
+            "path": preview.path,
+            "expected_sha256": preview.previous_sha256,
+            "replacement_sha256": preview.replacement_sha256,
+            "action": preview.action,
+        }
+        fingerprint = _fingerprint(evidence)
+        operations = await context.list_operations()
+        sequence = max((item.sequence for item in operations), default=-1) + 1
+        timestamp = _now()
+        intent = CodingOperationRecord(
+            operation_id=operation_id,
+            run_id=context.run_id,
+            task_id=task_id,
+            kind=CodingOperationKind.PATCH_APPLICATION,
+            sequence=sequence,
+            status=CodingOperationStatus.INTENT,
+            input_fingerprint=fingerprint,
+            result_json=None,
+            version=0,
+            created_at=timestamp,
+            updated_at=timestamp,
+        )
+        await context.create_operation(intent)
         context.ensure_current()
-    except Exception as exc:
-        unknown = started.transition(
-            CodingOperationStatus.UNKNOWN,
+        started = intent.transition(
+            CodingOperationStatus.STARTED, result={"intent": evidence}, now=_now()
+        )
+        started = await context.save_operation(started, expected_version=intent.version)
+
+        context.ensure_current()
+        try:
+            result = applier._apply_locked(
+                patch, proposal=proposal, approval=approval, task_id=task_id
+            )
+            context.ensure_current()
+        except Exception as exc:
+            unknown = started.transition(
+                CodingOperationStatus.UNKNOWN,
+                result={
+                    "intent": evidence,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                },
+                now=_now(),
+            )
+            # If ownership was lost, this fenced write intentionally fails and leaves
+            # STARTED as durable evidence for the next owner to reconcile.
+            await context.save_operation(unknown, expected_version=started.version)
+            raise
+
+        succeeded = started.transition(
+            CodingOperationStatus.SUCCEEDED,
             result={
-                "intent": evidence,
-                "error_type": type(exc).__name__,
-                "error": str(exc)[:1000],
+                "path": result.path,
+                "action": result.action,
+                "previous_sha256": result.previous_sha256,
+                "replacement_sha256": result.replacement_sha256,
+                "bytes_written": result.bytes_written,
+                "recovered": False,
             },
             now=_now(),
         )
-        # If ownership was lost, this fenced write intentionally fails and leaves
-        # STARTED as durable evidence for the next owner to reconcile.
-        await context.save_operation(unknown, expected_version=started.version)
-        raise
-
-    succeeded = started.transition(
-        CodingOperationStatus.SUCCEEDED,
-        result={
-            "path": result.path,
-            "action": result.action,
-            "previous_sha256": result.previous_sha256,
-            "replacement_sha256": result.replacement_sha256,
-            "bytes_written": result.bytes_written,
-            "recovered": False,
-        },
-        now=_now(),
-    )
-    persisted = await context.save_operation(succeeded, expected_version=started.version)
-    return DurablePatchExecution(operation=persisted, result=result)
+        persisted = await context.save_operation(succeeded, expected_version=started.version)
+        return DurablePatchExecution(operation=persisted, result=result)
 
 
 async def reconcile_interrupted_patch(
@@ -148,7 +151,11 @@ async def reconcile_interrupted_patch(
     symlink-safe read. This function never reads or mutates workspace files.
     """
     operation = await context.load_operation(operation_id)
-    if operation is None or operation.kind is not CodingOperationKind.PATCH_APPLICATION:
+    if (
+        operation is None
+        or operation.run_id != context.run_id
+        or operation.kind is not CodingOperationKind.PATCH_APPLICATION
+    ):
         raise ValueError("patch operation does not exist")
     if operation.status not in {
         CodingOperationStatus.STARTED,
@@ -160,6 +167,8 @@ async def reconcile_interrupted_patch(
     evidence = payload.get("intent")
     if not isinstance(evidence, dict):
         raise ValueError("patch operation is missing persisted intent evidence")
+    if _fingerprint(evidence) != operation.input_fingerprint:
+        raise ValueError("patch intent evidence does not match the persisted fingerprint")
     decision = reconcile_patch_hashes(
         expected_sha256=evidence.get("expected_sha256"),
         replacement_sha256=evidence["replacement_sha256"],
@@ -212,14 +221,24 @@ async def reconcile_interrupted_patch_in_workspace(
     operation_id: str,
 ) -> DurablePatchExecution:
     """Observe a journal-bound target through the applier's safe path resolver."""
-    operation = await context.load_operation(operation_id)
-    if operation is None or operation.kind is not CodingOperationKind.PATCH_APPLICATION:
-        raise ValueError("patch operation does not exist")
-    payload = json.loads(operation.result_json or "{}")
-    evidence = payload.get("intent")
-    if not isinstance(evidence, dict) or not isinstance(evidence.get("path"), str):
-        raise ValueError("patch operation is missing persisted target-path evidence")
-    observed = applier.observe_sha256(evidence["path"])
-    return await reconcile_interrupted_patch(
-        context, operation_id, observed_sha256=observed
-    )
+    with workspace_mutation(applier.workspace.root):
+        operation = await context.load_operation(operation_id)
+        if (
+            operation is None
+            or operation.run_id != context.run_id
+            or operation.kind is not CodingOperationKind.PATCH_APPLICATION
+        ):
+            raise ValueError("patch operation does not exist")
+        payload = json.loads(operation.result_json or "{}")
+        evidence = payload.get("intent")
+        if not isinstance(evidence, dict) or not isinstance(evidence.get("path"), str):
+            raise ValueError("patch operation is missing persisted target-path evidence")
+        if _fingerprint(evidence) != operation.input_fingerprint:
+            raise ValueError("patch intent evidence does not match the persisted fingerprint")
+        root = evidence.get("workspace_root")
+        if root is not None and root != str(applier.workspace.root):
+            raise ValueError("patch operation belongs to a different workspace")
+        observed = applier.observe_sha256(evidence["path"])
+        return await reconcile_interrupted_patch(
+            context, operation_id, observed_sha256=observed
+        )
