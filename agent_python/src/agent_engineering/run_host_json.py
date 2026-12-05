@@ -24,6 +24,7 @@ from agent_engineering.queue import (
     QueueTaskStatus,
     RunQueueConflict,
     SQLiteRunQueue,
+    TenantQuotaExceeded,
 )
 
 _METHODS = frozenset({"submit", "status", "result", "cancel"})
@@ -55,8 +56,20 @@ class RunHostJsonAdapter:
             if type(request["version"]) is not int or request["version"] != 1:
                 return _response(request_id, error="unsupported_version")
             method = _string(request["method"], limit=32)
-            principal = _object(envelope["principal"], {"actor", "permissions"})
+            principal = _object(
+                envelope["principal"], {"actor", "permissions"}, frozenset({"tenant"})
+            )
             actor = _string(principal["actor"], limit=128)
+            tenant_id = None
+            max_outstanding = None
+            if "tenant" in principal:
+                tenant = _object(principal["tenant"], {"id", "max_outstanding"})
+                tenant_id = _string(tenant["id"], limit=128)
+                max_outstanding = tenant["max_outstanding"]
+                if _RUN_ID.fullmatch(tenant_id) is None or (
+                    type(max_outstanding) is not int or not 1 <= max_outstanding <= 100_000
+                ):
+                    return _response(request_id, error="invalid_request")
             permissions = principal["permissions"]
             if (
                 not isinstance(permissions, list)
@@ -71,27 +84,38 @@ class RunHostJsonAdapter:
             return _response(request_id, error="forbidden")
         try:
             return _response(
-                request_id, result=self._dispatch(method, request["params"], actor)
+                request_id,
+                result=self._dispatch(method, request["params"], actor, tenant_id, max_outstanding),
             )
         except KeyError:
             return _response(request_id, error="not_found")
         except (InterventionConflict, RunQueueConflict):
             return _response(request_id, error="conflict")
+        except TenantQuotaExceeded:
+            return _response(request_id, error="tenant_quota_exceeded")
         except ValueError:
             return _response(request_id, error="invalid_params")
         except Exception:
             return _response(request_id, error="internal_error")
 
-    def _dispatch(self, method: str, raw_params: object, actor: str) -> dict[str, Any] | None:
+    def _dispatch(
+        self, method: str, raw_params: object, actor: str,
+        tenant_id: str | None, max_outstanding: int | None,
+    ) -> dict[str, Any] | None:
         fields = {"run_id", "input"} if method == "submit" else {"run_id"}
         params = _object(raw_params, fields)
         identifier = _string(params["run_id"], limit=128)
         if _RUN_ID.fullmatch(identifier) is None:
             raise ValueError("run ID must be a URL-safe identifier")
-        # The hash scopes equal client IDs to separate authenticated actors.
-        key = "spring-" + hashlib.sha256(f"{actor}\0{identifier}".encode()).hexdigest()
+        scope = actor if tenant_id is None else tenant_id
+        prefix = "spring-" if tenant_id is None else "spring-tenant-"
+        key = prefix + hashlib.sha256(f"{scope}\0{identifier}".encode()).hexdigest()
         if method == "submit":
-            task = self.queue.submit(key, _string(params["input"], limit=24 * 1024))
+            task = self.queue.submit(
+                key, _string(params["input"], limit=24 * 1024),
+                tenant_id=tenant_id, submitted_by=actor if tenant_id is not None else None,
+                max_outstanding=max_outstanding,
+            )
             return self._status(identifier, task)
         task = self.queue.load(key)
         if task is None:

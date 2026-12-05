@@ -66,6 +66,10 @@ class InterventionConflict(RuntimeError):
     """Raised when an operator command conflicts with current run state."""
 
 
+class TenantQuotaExceeded(RuntimeError):
+    """Raised when a tenant already has the maximum outstanding runs."""
+
+
 @dataclass(frozen=True, slots=True)
 class RunIntervention:
     run_id: str
@@ -308,6 +312,21 @@ class SQLiteRunQueue:
         with self._connection() as connection:
             connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS agent_run_queue_tenants (
+                    run_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    submitted_by TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_agent_run_queue_tenants_id
+                ON agent_run_queue_tenants(tenant_id)
+                """
+            )
+            connection.execute(
+                """
                 CREATE TABLE IF NOT EXISTS agent_run_interventions (
                     run_id TEXT NOT NULL,
                     request_id TEXT NOT NULL,
@@ -433,19 +452,49 @@ class SQLiteRunQueue:
     def submit(
         self, run_id: str, user_input: str, *, max_attempts: int = 3,
         now: float | None = None,
+        tenant_id: str | None = None,
+        submitted_by: str | None = None,
+        max_outstanding: int | None = None,
     ) -> QueueTask:
         _validate_submission(run_id, user_input, max_attempts)
+        scoped = (tenant_id, submitted_by, max_outstanding)
+        if any(value is not None for value in scoped) and (
+            not isinstance(tenant_id, str) or not tenant_id.strip()
+            or not isinstance(submitted_by, str) or not submitted_by.strip()
+            or type(max_outstanding) is not int or max_outstanding < 1
+        ):
+            raise ValueError("tenant submissions require a tenant, actor, and positive limit")
         timestamp = _resolve_timestamp(now)
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
+                """
+                SELECT q.*, t.tenant_id FROM agent_run_queue q
+                LEFT JOIN agent_run_queue_tenants t ON t.run_id = q.run_id
+                WHERE q.run_id = ?
+                """,
+                (run_id,),
             ).fetchone()
             if row is not None:
                 existing = _from_row(row)
-                if existing.user_input != user_input:
+                if row["tenant_id"] != tenant_id or existing.user_input != user_input:
                     raise RunQueueConflict(f"run_id already exists with another payload: {run_id}")
                 return existing
+            if tenant_id is not None:
+                count = connection.execute(
+                    """
+                    SELECT COUNT(*) FROM agent_run_queue_tenants t
+                    JOIN agent_run_queue q ON q.run_id = t.run_id
+                    WHERE t.tenant_id = ? AND q.status IN ('pending', 'claimed')
+                    """,
+                    (tenant_id,),
+                ).fetchone()[0]
+                if count >= max_outstanding:
+                    raise TenantQuotaExceeded("tenant outstanding-run quota reached")
+                connection.execute(
+                    "INSERT INTO agent_run_queue_tenants VALUES (?, ?, ?)",
+                    (run_id, tenant_id, submitted_by),
+                )
             connection.execute(
                 """
                 INSERT INTO agent_run_queue(

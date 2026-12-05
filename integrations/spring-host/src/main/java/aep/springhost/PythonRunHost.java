@@ -18,9 +18,11 @@ class PythonRunHost {
     private final List<String> command;
     private final Duration timeout;
     private final Semaphore capacity;
+    private final TenantDirectory tenants;
 
     PythonRunHost(
             ObjectMapper mapper,
+            TenantDirectory tenants,
             @Value("${aep.host.python:python}") String python,
             @Value("${aep.host.database:data/agent-runtime.db}") String database,
             @Value("${aep.host.timeout:5s}") Duration timeout,
@@ -29,12 +31,17 @@ class PythonRunHost {
             throw new IllegalArgumentException("Host timeout and concurrency must be positive");
         }
         this.mapper = mapper;
+        this.tenants = tenants;
         this.command = List.of(python, "-m", "agent_engineering.run_host_json", "--db", database);
         this.timeout = timeout;
         this.capacity = new Semaphore(maxConcurrent);
     }
 
     JsonNode exchange(String id, String actor, String method, JsonNode params) {
+        TenantDirectory.Tenant tenant = tenants.resolve(actor);
+        if (tenants.enabled() && tenant == null) {
+            return error(id, "forbidden");
+        }
         if (!capacity.tryAcquire()) {
             return error(id, "busy");
         }
@@ -42,6 +49,10 @@ class PythonRunHost {
             ObjectNode frame = mapper.createObjectNode();
             ObjectNode principal = frame.putObject("principal").put("actor", actor);
             principal.putArray("permissions").add(method);
+            if (tenant != null) {
+                principal.putObject("tenant").put("id", tenant.id())
+                        .put("max_outstanding", tenant.maxOutstanding());
+            }
             frame.putObject("request").put("version", 1).put("id", id)
                     .put("method", method).set("params", params);
             byte[] request = mapper.writeValueAsBytes(frame);
