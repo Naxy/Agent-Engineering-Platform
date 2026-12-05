@@ -23,10 +23,11 @@
 | 8.6.4 | 模型计价、缓存折扣、运行与跨 Agent 汇总，`model_pricing.py`、`test_model_pricing.py` | `23d2cbf`，[#102](https://github.com/Naxy/Agent-Engineering-Platform/pull/102)，开放（草稿），基于 #101 |
 | 8.6.5 | 预算预警、超限阻断、低额度降级和审计，`resource_budget.py`、`async_agent.py`、`test_budget_governance.py` | `be03a48`，[#103](https://github.com/Naxy/Agent-Engineering-Platform/pull/103)，开放（草稿），基于 #102 |
 | 8.7 | 持久化暂停、审批、幂等恢复与操作记录，`queue.py`、`async_dispatcher.py`、`durable_async_worker.py` 及对应测试 | `fa39978`，[#104](https://github.com/Naxy/Agent-Engineering-Platform/pull/104)，开放（草稿），基于 #103 |
+| 9 | Spring Boot 宿主、身份隔离、异步提交、结果和取消，`integrations/spring-host/`、`run_host_json.py` 及对应测试 | `34fb5ab`，[#105](https://github.com/Naxy/Agent-Engineering-Platform/pull/105)，开放（草稿），基于 #104 |
 
 ## 当前任务
 
-Phase 9 已通过本地验收。Spring Boot 提供认证和 HTTP 接入，Python 复用现有 SQLite 队列、检查点、租约与 8.7 安全边界。可执行 JAR 已在本机验证认证、任务提交、查询及取消。PR 待创建。
+Phase 9 已通过本地验收并提交审查。Spring Boot 提供认证和 HTTP 接入，Python 复用现有 SQLite 队列、检查点、租约与 8.7 安全边界。可执行 JAR 已在本机验证认证、任务提交、查询及取消。当前 HEAD 在验收提交 `34fb5ab` 上追加本次状态更新，工作区无待提交的实现改动。下一开发阶段为 Phase 10。
 
 ## 测试基线
 
