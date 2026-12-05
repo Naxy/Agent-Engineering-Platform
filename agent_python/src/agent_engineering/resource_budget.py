@@ -11,7 +11,6 @@ import threading
 from dataclasses import dataclass
 from decimal import Decimal
 
-
 _DIMENSIONS = (
     "model_requests",
     "input_tokens",
