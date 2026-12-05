@@ -33,6 +33,7 @@ from agent_engineering.coding_agent import (
 )
 from agent_engineering.coding_host import CodingHostService, CodingHostStatus
 from agent_engineering.coding_host_json import CodingHostJsonAdapter, CodingHostPrincipal
+from agent_engineering.coding_operations import CodingRunInspection, inspect_coding_run
 from agent_engineering.coding_plan import (
     ApprovalConflict,
     CodingPlanError,
@@ -429,6 +430,8 @@ __all__ = [
     "CodingAgentOrchestrator",
     "CodingHostService",
     "CodingHostStatus",
+    "CodingRunInspection",
+    "inspect_coding_run",
     "CodingHostJsonAdapter",
     "CodingHostPrincipal",
     "CodingOperationKind",

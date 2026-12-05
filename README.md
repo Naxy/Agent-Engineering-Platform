@@ -117,6 +117,7 @@ agent-engineering-platform/
 
 ## 文档
 
+- [Phase 10 · Coding Agent 运维检查](docs/phase-10/coding-operations.md)
 - [Phase 9 · Coding Agent 宿主接入](docs/phase-9/coding-host.md)
 - [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)
 - [Phase 7 · 离线验收与可运行示例](docs/phase-7/offline-acceptance.md)
