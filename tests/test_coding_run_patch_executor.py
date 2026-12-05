@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -19,10 +20,7 @@ from agent_engineering.coding_run_patch_executor import (
     reconcile_interrupted_patch_in_workspace,
 )
 from agent_engineering.coding_run_reconciliation import PatchRecoveryAction
-from agent_engineering.durable_coding import (
-    CodingRunRecord,
-    CodingRunStatus,
-)
+from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
 from agent_engineering.patch_application import (
     FilePatch,
     PatchApplicationError,
@@ -143,7 +141,7 @@ def test_durable_patch_persists_intent_started_and_success(tmp_path):
 
 
 def test_patch_applied_then_crash_is_reconciled_as_success(tmp_path, monkeypatch):
-    _, target, context, proposal, approval, applier, patch = setup(tmp_path)
+    _, _, context, proposal, approval, applier, patch = setup(tmp_path)
     original_apply = applier.apply
 
     def apply_then_crash(*args, **kwargs):
@@ -166,7 +164,7 @@ def test_patch_applied_then_crash_is_reconciled_as_success(tmp_path, monkeypatch
 
     assert recovered.operation.status.value == "succeeded"
     assert recovered.recovery_action is PatchRecoveryAction.COMPLETE_OPERATION
-    assert '"recovered":true' in recovered.operation.result_json
+    assert json.loads(recovered.operation.result_json)["recovered"] is True
 
 
 def test_unapplied_interrupted_patch_requires_a_new_operation(tmp_path):
@@ -213,7 +211,6 @@ def test_conflicting_workspace_state_moves_run_to_needs_review(tmp_path):
 
     assert recovered.recovery_action is PatchRecoveryAction.NEEDS_REVIEW
     assert context.run.status is CodingRunStatus.NEEDS_REVIEW
-
 
 
 def test_observe_sha256_uses_workspace_policy_and_handles_missing_file(tmp_path):
