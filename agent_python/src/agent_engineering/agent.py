@@ -9,16 +9,22 @@ from collections.abc import Callable, Collection
 from typing import Any
 from uuid import uuid4
 
-from agent_engineering.checkpoint import AgentRunState, CheckpointStore, RunStatus
+from agent_engineering.checkpoint import (
+    AgentRunState,
+    CheckpointLeaseRejected,
+    CheckpointStore,
+    RunStatus,
+)
 from agent_engineering.context import ContextManager, ContextSummary
 from agent_engineering.execution import (
     ExecutionLedger,
-    InMemoryExecutionLedger,
     ToolExecutionContext,
     ToolExecutionPreviouslyFailed,
     ToolExecutionRecord,
     ToolExecutionStatus,
     ToolOutcomeUnknown,
+    default_execution_ledger,
+    require_fenced_tool_ledger,
 )
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.models import Message
@@ -62,7 +68,10 @@ class Agent:
         self.event_handler = event_handler
         self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
         self.checkpoint_store = checkpoint_store
-        self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
+        self.execution_ledger = (
+            execution_ledger if execution_ledger is not None
+            else default_execution_ledger(checkpoint_store)
+        )
         self.context_manager = context_manager
         self.trace_recorder = AgentTraceRecorder(trace_store) if trace_store is not None else None
         self.metrics_recorder = metrics_recorder
@@ -209,6 +218,7 @@ class Agent:
                         ToolOutcomeUnknown,
                         ToolExecutionPreviouslyFailed,
                         RunGuardRejected,
+                        CheckpointLeaseRejected,
                         RunCancelledError,
                     ):
                         raise
@@ -250,7 +260,10 @@ class Agent:
                     )
 
             raise RuntimeError(f"agent exceeded maximum turns ({self.max_turns})")
-        except (ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunCancelledError):
+        except (
+            ToolOutcomeUnknown, ToolExecutionPreviouslyFailed, RunCancelledError,
+            CheckpointLeaseRejected,
+        ):
             # Keep the last durable checkpoint RUNNING so the run remains recoverable.
             raise
         except Exception as exc:
@@ -404,6 +417,7 @@ class Agent:
                         ToolOutcomeUnknown,
                         ToolExecutionPreviouslyFailed,
                         RunGuardRejected,
+                        CheckpointLeaseRejected,
                         RunCancelledError,
                     ):
                         raise
@@ -568,6 +582,7 @@ class Agent:
                         ToolOutcomeUnknown,
                         ToolExecutionPreviouslyFailed,
                         RunGuardRejected,
+                        CheckpointLeaseRejected,
                         RunCancelledError,
                     ):
                         raise
@@ -605,6 +620,7 @@ class Agent:
             ToolOutcomeUnknown,
             ToolExecutionPreviouslyFailed,
             RunGuardRejected,
+            CheckpointLeaseRejected,
             RunCancelledError,
         ):
             raise
@@ -653,6 +669,7 @@ class Agent:
         self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]
     ) -> Any:
         """Execute once per run/tool-call identity and replay a durable result on recovery."""
+        require_fenced_tool_ledger(self.execution_ledger)
         context = ToolExecutionContext.create(run_id, tool_call_id)
         requested = ToolExecutionRecord(
             run_id=run_id,
@@ -685,6 +702,8 @@ class Agent:
             serialized = json.dumps(result, ensure_ascii=False, default=str)
             self.execution_ledger.succeed(context.idempotency_key, serialized)
             return json.loads(serialized)
+        except CheckpointLeaseRejected:
+            raise
         except Exception as exc:
             self.execution_ledger.fail(context.idempotency_key, str(exc))
             raise
