@@ -76,6 +76,7 @@ async def apply_patch_durably(
             "path": preview.path,
             "expected_sha256": preview.previous_sha256,
             "replacement_sha256": preview.replacement_sha256,
+            "bytes_written": len(patch.replacement_content.encode("utf-8")),
             "action": preview.action,
         }
         fingerprint = _fingerprint(evidence)
@@ -189,6 +190,7 @@ async def reconcile_interrupted_patch(
                 "action": evidence["action"],
                 "previous_sha256": evidence["expected_sha256"],
                 "replacement_sha256": evidence["replacement_sha256"],
+                "bytes_written": evidence.get("bytes_written"),
                 "recovered": True,
             },
             now=_now(),

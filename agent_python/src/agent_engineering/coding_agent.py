@@ -132,19 +132,7 @@ class CodingAgentOrchestrator:
                 continue
 
             try:
-                snapshots = self._read_snapshots(paths)
-                generated = self.patch_generator.generate(
-                    task,
-                    approved_paths=tuple(paths),
-                    file_contents=MappingProxyType(snapshots),
-                )
-                patches = self._validate_generated_patches(generated, paths)
-                task_previews = tuple(
-                    self.patch_applier.preview(
-                        patch, proposal=proposal, approval=approval, task_id=task.task_id
-                    )
-                    for patch in patches
-                )
+                patches, task_previews = self._prepare_task_patches(task, paths, proposal, approval)
                 # Preview the complete task patch set before applying any of it.
                 previews.extend(task_previews)
                 task_applied: list[PatchApplicationResult] = []
@@ -228,6 +216,25 @@ class CodingAgentOrchestrator:
             ),
             changed_paths=tuple(changed_paths),
         )
+
+    def _prepare_task_patches(
+        self, task: Task, paths: tuple[str, ...],
+        proposal: CodingPlanProposal, approval: PlanApproval,
+    ) -> tuple[tuple[FilePatch, ...], tuple[PatchPreview, ...]]:
+        snapshots = self._read_snapshots(paths)
+        patches = self._validate_generated_patches(
+            self.patch_generator.generate(
+                task, approved_paths=paths, file_contents=MappingProxyType(snapshots)
+            ),
+            paths,
+        )
+        previews = tuple(
+            self.patch_applier.preview(
+                patch, proposal=proposal, approval=approval, task_id=task.task_id
+            )
+            for patch in patches
+        )
+        return patches, previews
 
     def _read_snapshots(self, paths: Sequence[str]) -> dict[str, str | None]:
         snapshots: dict[str, str | None] = {}
