@@ -26,7 +26,7 @@
 
 **当前基线：Phase 10 · Coding Agent 运维检查、SQLite 在线备份与恢复。**
 
-Phase 7 已形成审批、持久化补丁/验证、崩溃恢复和 Review Handoff 的主要闭环；Phase 8 已实现持久化 Multi-Agent DAG 协作、按执行 ID 恢复、只读状态检查及竞争 Worker 接管验收；Phase 9 已提供 Coding Agent Python Host、版本化 JSON/JSON Lines 接口，以及 Java 17+ 进程管道接入；Phase 10 已提供只读运行检查和 SQLite 在线备份/恢复演练。
+Phase 7 已形成审批、持久化补丁/验证、崩溃恢复和 Review Handoff 的主要闭环；Phase 8 已实现持久化 Multi-Agent DAG 协作、按执行 ID 恢复、只读状态检查、竞争 Worker 接管验收及可选的任务执行 Trace；Phase 9 已提供 Coding Agent Python Host、版本化 JSON/JSON Lines 接口，以及 Java 17+ 进程管道接入；Phase 10 已提供只读运行检查和 SQLite 在线备份/恢复演练。
 
 当前仍以单机 SQLite 和宿主进程隔离为边界，不应视为已经具备多主机生产级调度、网络认证或强制代码执行沙箱。
 
@@ -121,6 +121,7 @@ agent-engineering-platform/
 
 - [Phase 10 · Coding Agent 运维检查与数据库备份恢复](docs/phase-10/coding-operations.md)
 - [Phase 9 · Coding Agent 宿主接入](docs/phase-9/coding-host.md)
+- [Phase 8.5 · Multi-Agent 执行 Trace](docs/phase-8/multi-agent-tracing.md)
 - [Phase 8.4 · Multi-Agent JSON 宿主接口](docs/phase-8/multi-agent-host-json.md)
 - [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)
 - [Phase 7 · 离线验收与可运行示例](docs/phase-7/offline-acceptance.md)
