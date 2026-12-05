@@ -15,7 +15,6 @@ from agent_engineering.coding_plan import (
 )
 from agent_engineering.coding_run_patch_executor import (
     apply_patch_durably,
-    reconcile_interrupted_patch,
     reconcile_interrupted_patch_in_workspace,
 )
 from agent_engineering.coding_run_reconciliation import PatchRecoveryAction
