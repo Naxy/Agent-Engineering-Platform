@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 
 from agent_engineering.coding_run_reconciliation import (
-    PatchRecoveryAction,
     PatchReconciliationState,
+    PatchRecoveryAction,
     ValidationRecoveryAction,
     decide_interrupted_validation_recovery,
     reconcile_patch_hashes,
