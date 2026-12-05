@@ -99,6 +99,7 @@ async def apply_patch_durably(
     )
     started = await context.save_operation(started, expected_version=intent.version)
 
+    context.ensure_current()
     try:
         result = applier.apply(
             patch, proposal=proposal, approval=approval, task_id=task_id
