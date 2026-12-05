@@ -149,6 +149,7 @@ Do not persist raw model prompts, repository file contents, environment values, 
 
 - Produce a bounded final diff/report suitable for human review.
 - Keep commit, push, PR creation/merge, release, and deployment as separate explicit operations.
+- See the [durable review handoff](durable-coding-handler.md#review-handoff) for report access, diff evidence, and size limits.
 
 ## 8. Acceptance criteria for the first vertical slice
 

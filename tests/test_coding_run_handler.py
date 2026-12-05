@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from test_coding_agent import FakePlanner, make_harness, make_proposal
+from test_coding_agent import FakePatchGenerator, FakePlanner, make_harness, make_proposal
 
 from agent_engineering import create_sqlite_coding_dispatcher
 from agent_engineering.coding_agent import CodingAgentOrchestrator
@@ -32,7 +32,11 @@ from agent_engineering.durable_coding import (
     CodingRunStatus,
     DurableCodingError,
 )
-from agent_engineering.patch_application import FilePatch, ScopedPatchApplier
+from agent_engineering.patch_application import (
+    FilePatch,
+    PatchApplicationPolicy,
+    ScopedPatchApplier,
+)
 from agent_engineering.queue import QueueTaskStatus, SQLiteRunQueue
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
@@ -200,6 +204,10 @@ def test_production_handler_recovers_real_worker_process_loss(tmp_path, point):
         assert {task["status"] for task in result.result["task_outcomes"]} == {"completed"}
         assert operations[-1].kind is CodingOperationKind.FINAL_REPORT
         assert sum(op.kind is CodingOperationKind.PATCH_APPLICATION for op in operations) == 3
+        reviewed = result.result["review"]["patches"]
+        assert [item["path"] for item in reviewed] == result.result["changed_paths"]
+        assert "-value = 1\n+value = 2\n" in reviewed[1]["diff"]
+        assert asyncio.run(dispatcher.load_report(_RUN_ID)) == result.result
 
 
 def test_submit_approved_is_idempotent_and_rejects_mismatched_approval(tmp_path):
@@ -292,8 +300,86 @@ def test_handler_does_not_replay_operations_created_by_a_different_host(tmp_path
         result = await dispatcher.run_once()
         assert result.task.status is QueueTaskStatus.PENDING
         assert dispatcher.store.load_run(_RUN_ID).status is CodingRunStatus.NEEDS_REVIEW
+        assert await dispatcher.load_report(_RUN_ID) is None
         assert generator.calls == []
         assert (root / "src" / "app.py").read_text(encoding="utf-8") == "value = 1\n"
         assert len(dispatcher.store.list_operations(_RUN_ID)) == 1
+
+    asyncio.run(scenario())
+
+
+def test_review_report_uses_committed_changes_and_remains_readable_after_restart(tmp_path):
+    root, proposal, approval, _, _, agent = make_harness(
+        tmp_path,
+        validation_args=(
+            "-c", "from pathlib import Path; Path('src/app.py').write_text('external')",
+        ),
+    )
+    (root / "src" / "app.py").write_bytes(b"value = 1\r\n")
+    database = tmp_path / "coding.sqlite"
+    dispatcher = create_sqlite_coding_dispatcher(
+        database, agent, repository_id="repo-1", owner_id="first",
+    )
+
+    async def scenario():
+        await dispatcher.submit_approved(_RUN_ID, proposal, approval)
+        assert await dispatcher.load_report(_RUN_ID) is None
+        result = await dispatcher.run_once()
+        assert result.task.status is QueueTaskStatus.COMPLETED
+        assert (root / "src" / "app.py").read_text() == "external"
+        restarted = create_sqlite_coding_dispatcher(
+            database, agent, repository_id="repo-1", owner_id="second",
+        )
+        report = await restarted.load_report(_RUN_ID)
+        assert report == result.result
+        review = report["review"]
+        assert review["source"] == "operation_journal"
+        assert review["task_rationale"]["implement"] == "Update the application"
+        assert "-value = 1\n+value = 2\n" in review["patches"][0]["diff"]
+        assert review["patches"][0]["normalized_pre_image"] is True
+        assert "external" not in review["patches"][0]["diff"]
+        assert review["patches"][1]["diff"].startswith("--- /dev/null\n+++ b/src/new.py\n")
+        assert report["git_operations_performed"] is False
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("limit_bytes", [30_000, 60_000])
+def test_review_report_excludes_unapplied_candidates_and_caps_complete_diffs(tmp_path, limit_bytes):
+    generator = FakePatchGenerator({
+        "implement": (
+            FilePatch("src/app.py", "value = 1\n", "中" * 7_000),
+            FilePatch("src/new.py", None, "é" * 10_000),
+        ),
+    })
+    root, proposal, approval, _, _, agent = make_harness(tmp_path, generator=generator)
+    agent.patch_applier = ScopedPatchApplier(
+        agent.workspace, PatchApplicationPolicy(max_total_written_bytes=limit_bytes)
+    )
+    dispatcher = create_sqlite_coding_dispatcher(
+        tmp_path / "coding.sqlite", agent, repository_id="repo-1", owner_id="worker",
+    )
+
+    async def scenario():
+        await dispatcher.submit_approved(_RUN_ID, proposal, approval)
+        result = await dispatcher.run_once()
+        assert result.task.status is QueueTaskStatus.COMPLETED
+        report = result.result
+        review = report["review"]
+        first = review["patches"][0]
+        assert first["diff"].endswith("\n\\ No newline at end of file\n")
+        assert review["diff_bytes"] == len(first["diff"].encode("utf-8"))
+        assert review["diff_bytes"] <= review["diff_limit_bytes"] == 32_768
+        if limit_bytes == 30_000:
+            assert report["status"] == "failed"
+            assert report["failure_stage"] == "task"
+            assert len(review["patches"]) == 1
+            assert not (root / "src" / "new.py").exists()
+        else:
+            assert report["status"] == "succeeded"
+            assert len(review["patches"]) == 2
+            assert review["patches"][1]["status"] == "omitted_diff_limit"
+            assert "diff" not in review["patches"][1]
+            assert (root / "src" / "new.py").exists()
 
     asyncio.run(scenario())
