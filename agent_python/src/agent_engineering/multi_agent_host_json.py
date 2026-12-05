@@ -5,11 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import asdict, dataclass
-from io import BufferedIOBase
 from typing import Any, BinaryIO
 
 from agent_engineering.multi_agent import MultiAgentCoordinator, TaskAssignment
-from agent_engineering.task_planning import Task, TaskPlan, TaskStatus
+from agent_engineering.task_planning import Task, TaskPlan
 
 _METHODS = frozenset({"submit", "resume", "status", "report"})
 _MAX_REQUEST_BYTES = 160 * 1024
@@ -209,8 +208,12 @@ class MultiAgentHostJsonAdapter:
         execution_id = _text(params["execution_id"], limit=256)
         if method == "status":
             status = await asyncio.to_thread(self.coordinator.load_status, execution_id)
-            return None if status is None else asdict(status)
+            if status is None:
+                raise KeyError(execution_id)
+            return asdict(status)
         report = await asyncio.to_thread(self.coordinator.load_report, execution_id)
+        if report is None:
+            raise KeyError(execution_id)
         return _report(report)
 
     async def serve_json_lines(
