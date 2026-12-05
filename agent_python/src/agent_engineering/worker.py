@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from agent_engineering.agent import RunGuardRejected
 from agent_engineering.checkpoint import CheckpointLeaseRejected
+from agent_engineering.execution import tool_ledger_worker_lease
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.runtime_control import RunControl
 from agent_engineering.structured_logging import log_event
@@ -299,7 +300,15 @@ class AgentWorker:
                 run_guard()
 
         try:
-            result = self.agent.resume(run_id, run_guard=ensure_lease)
+            database = (
+                self.lease_store.database
+                if isinstance(self.lease_store, SQLiteWorkerLeaseStore) else None
+            )
+            with tool_ledger_worker_lease(database, lease):
+                try:
+                    result = self.agent.resume(run_id, run_guard=ensure_lease)
+                except CheckpointLeaseRejected as exc:
+                    raise WorkerLeaseLost(f"worker lease lost for run: {run_id}") from exc
             ensure_lease()
             status = SpanStatus.OK
             return result
@@ -459,12 +468,17 @@ class AsyncAgentWorker:
         try:
             try:
                 control_options = {"run_control": run_control} if run_control is not None else {}
-                result = await self.agent.resume(
-                    run_id,
-                    run_guard=ensure_lease,
-                    checkpoint_lease=lease,
-                    **control_options,
+                database = (
+                    self.lease_store.database
+                    if isinstance(self.lease_store, SQLiteWorkerLeaseStore) else None
                 )
+                with tool_ledger_worker_lease(database, lease):
+                    result = await self.agent.resume(
+                        run_id,
+                        run_guard=ensure_lease,
+                        checkpoint_lease=lease,
+                        **control_options,
+                    )
             except CheckpointLeaseRejected as exc:
                 raise WorkerLeaseLost(
                     f"worker lost fenced checkpoint ownership for run: {run_id}"

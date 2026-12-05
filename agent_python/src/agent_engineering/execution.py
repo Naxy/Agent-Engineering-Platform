@@ -9,11 +9,53 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from threading import RLock
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+from agent_engineering.checkpoint import CheckpointLeaseRejected
+
+if TYPE_CHECKING:
+    from agent_engineering.worker import WorkerLease
+
+_worker_lease: ContextVar[tuple[Path, WorkerLease] | None] = ContextVar(
+    "tool_ledger_worker_lease", default=None
+)
+
+
+@contextmanager
+def tool_ledger_worker_lease(database: str | None, lease: WorkerLease):
+    """Bind the current execution to its SQLite lease without changing custom agents."""
+    if database is None:
+        yield
+        return
+    scope = (Path(database).resolve(), lease)
+    active = _worker_lease.get()
+    if active is not None and active != scope:
+        raise CheckpointLeaseRejected("conflicting SQLite worker lease context")
+    token = _worker_lease.set(scope)
+    try:
+        yield
+    finally:
+        _worker_lease.reset(token)
+
+
+def require_fenced_tool_ledger(ledger: ExecutionLedger) -> None:
+    if _worker_lease.get() is not None and not isinstance(ledger, SQLiteExecutionLedger):
+        raise CheckpointLeaseRejected("SQLite workers require a fenced SQLite tool ledger")
+
+
+def default_execution_ledger(checkpoint_store: object) -> ExecutionLedger:
+    from agent_engineering.checkpoint import SQLiteCheckpointStore, SQLiteFencedCheckpointStore
+
+    if isinstance(checkpoint_store, (SQLiteCheckpointStore, SQLiteFencedCheckpointStore)):
+        return SQLiteExecutionLedger(checkpoint_store.database)
+    return InMemoryExecutionLedger()
 
 
 class ToolExecutionStatus(StrEnum):
@@ -147,6 +189,7 @@ class SQLiteExecutionLedger:
     def start(self, record: ToolExecutionRecord) -> tuple[ToolExecutionRecord, bool]:
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            self._check_worker_lease(connection, record.run_id)
             cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO tool_executions
@@ -189,6 +232,13 @@ class SQLiteExecutionLedger:
     ) -> ToolExecutionRecord:
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            if _worker_lease.get() is not None:
+                record = connection.execute(
+                    "SELECT run_id FROM tool_executions WHERE idempotency_key = ?", (key,)
+                ).fetchone()
+                if record is None:
+                    raise LookupError(f"execution record not found: {key}")
+                self._check_worker_lease(connection, record["run_id"])
             cursor = connection.execute(
                 """
                 UPDATE tool_executions
@@ -215,6 +265,23 @@ class SQLiteExecutionLedger:
                 "SELECT * FROM tool_executions WHERE idempotency_key = ?", (key,)
             ).fetchone()
             return _from_row(row)
+
+    def _check_worker_lease(self, connection: sqlite3.Connection, run_id: str) -> None:
+        context = _worker_lease.get()
+        if context is None:
+            return
+        database, lease = context
+        if database != Path(self.database).resolve() or lease.run_id != run_id:
+            raise CheckpointLeaseRejected("tool ledger does not match the worker lease")
+        current = connection.execute(
+            """
+            SELECT 1 FROM worker_leases
+            WHERE run_id = ? AND owner_id = ? AND fencing_token = ? AND expires_at > ?
+            """,
+            (run_id, lease.owner_id, lease.fencing_token, time.time()),
+        ).fetchone()
+        if current is None:
+            raise CheckpointLeaseRejected(f"worker lease rejected for tool ledger run: {run_id}")
 
 
 def _validate_identity(existing: ToolExecutionRecord, requested: ToolExecutionRecord) -> None:

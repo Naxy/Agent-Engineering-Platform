@@ -8,4 +8,11 @@
 测试文件）20 通过。全量 `python -m pytest -q` 672 通过、3 跳过、0 失败，耗时 105.40 秒。
 跳过均为环境符号链接权限；真实 Docker、Java 管道均运行。Ruff 全量通过。覆盖共享 SQLite
 中的跨租户状态、报告和恢复拒绝，以及角色收回、伪造 ID、历史无归属记录、并发登记与同租户恢复。
-本节随 P0.1 实现提交。
+实现提交 `5e730c3`。
+
+## P0.2 Worker 工具账本围栏
+
+2026-12-06 Windows 本地验收。账本、Agent、Worker、检查点及 Dispatcher 专项 47 通过。
+Python 全量 676 通过、3 环境符号链接跳过、0 失败，耗时 111.96 秒。
+Ruff 通过，Spring Boot Maven verify 5 项通过。测试包含真实 SQLite 锁等待、续期、
+并发写入、接管及旧 Worker 迟到成功和失败。未知工具结果保持 RUNNING 待核对。

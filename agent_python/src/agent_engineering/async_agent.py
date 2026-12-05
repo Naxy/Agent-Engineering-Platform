@@ -22,15 +22,18 @@ from agent_engineering.checkpoint import (
     CheckpointLeaseRejected,
     CheckpointStore,
     RunStatus,
+    SQLiteFencedCheckpointStore,
 )
 from agent_engineering.execution import (
     ExecutionLedger,
-    InMemoryExecutionLedger,
     ToolExecutionContext,
     ToolExecutionPreviouslyFailed,
     ToolExecutionRecord,
     ToolExecutionStatus,
     ToolOutcomeUnknown,
+    default_execution_ledger,
+    require_fenced_tool_ledger,
+    tool_ledger_worker_lease,
 )
 from agent_engineering.model_pricing import ModelCostLedger, ModelCostRecord, ModelPrice
 from agent_engineering.models import Message
@@ -91,7 +94,10 @@ class AsyncAgent:
         self.event_handler = event_handler
         self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
         self.checkpoint_store = checkpoint_store
-        self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
+        self.execution_ledger = (
+            execution_ledger if execution_ledger is not None
+            else default_execution_ledger(checkpoint_store)
+        )
         self.admission_controller = admission_controller
         if resource_budget is not None and not isinstance(resource_budget, ResourceBudget):
             raise TypeError("resource_budget must be a ResourceBudget or None")
@@ -316,12 +322,17 @@ class AsyncAgent:
         """Resume a RUNNING run, optionally fenced by a worker lease."""
         permit = await self._acquire_admission(admission_wait, admission_timeout)
         try:
-            return await self._resume_admitted(
-                run_id,
-                run_control=run_control,
-                run_guard=run_guard,
-                checkpoint_lease=checkpoint_lease,
+            database = (
+                self.checkpoint_store.database if checkpoint_lease is not None
+                and isinstance(self.checkpoint_store, SQLiteFencedCheckpointStore) else None
             )
+            with tool_ledger_worker_lease(database, checkpoint_lease):
+                return await self._resume_admitted(
+                    run_id,
+                    run_control=run_control,
+                    run_guard=run_guard,
+                    checkpoint_lease=checkpoint_lease,
+                )
         finally:
             if permit is not None:
                 await permit.release()
@@ -600,6 +611,7 @@ class AsyncAgent:
     async def _run_tool(
         self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]
     ) -> str:
+        require_fenced_tool_ledger(self.execution_ledger)
         context = ToolExecutionContext.create(run_id, tool_call_id)
         requested = ToolExecutionRecord(
             run_id=run_id,
@@ -642,6 +654,8 @@ class AsyncAgent:
                 duration_ms=(time.perf_counter() - started_at) * 1000,
             )
             return serialized
+        except CheckpointLeaseRejected:
+            raise
         except Exception as exc:
             self.execution_ledger.fail(context.idempotency_key, str(exc))
             self._emit(
