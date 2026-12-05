@@ -49,3 +49,5 @@ python -m pytest tests/test_validation.py tests/test_coding_run_validation_execu
 python -m pytest
 python -m ruff check .
 ```
+
+[Phase 10.1 验证命令隔离](../phase-10/validation-isolation.md) 说明如何为需要隔离的验证配置启用 Docker 后端。

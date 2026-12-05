@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import signal
 import subprocess
 import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 
 from agent_engineering.coding_plan import CodingPlanProposal, PlanApproval
@@ -18,6 +20,52 @@ from agent_engineering.repository_workspace import LocalRepositoryWorkspace
 
 class ValidationError(RuntimeError):
     """Raised when validation cannot be safely configured or authorized."""
+
+
+@dataclass(frozen=True, slots=True)
+class ContainerValidationPolicy:
+    """Host-owned, offline sandbox specification for one validation profile."""
+
+    docker_executable: str
+    image: str
+    workspace_files: tuple[str, ...] = ()
+    memory_mib: int = 256
+    cpu_cores: float = 1.0
+    max_processes: int = 64
+    scratch_mib: int = 32
+    max_snapshot_bytes: int = 8 * 1024 * 1024
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.docker_executable, str)
+            or not os.path.isabs(self.docker_executable)
+            or "\x00" in self.docker_executable
+        ):
+            raise ValueError("docker_executable must be an absolute host path")
+        if not isinstance(self.image, str) or not re.fullmatch(
+            r"(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}", self.image
+        ):
+            raise ValueError("validation image must be pinned by SHA-256")
+        if not isinstance(self.workspace_files, tuple) or any(
+            not isinstance(path, str) or not path
+            or any(not re.fullmatch(r"[a-zA-Z0-9_.-]+", part) or part in {".", ".."}
+                   for part in path.split("/"))
+            for path in self.workspace_files
+        ):
+            raise ValueError("workspace_files must contain portable relative file paths")
+        if len({path.casefold() for path in self.workspace_files}) != len(self.workspace_files):
+            raise ValueError("workspace_files must be unique")
+        if type(self.cpu_cores) not in (int, float) or not 0 < self.cpu_cores <= 64:
+            raise ValueError("cpu_cores must be positive and at most 64")
+        for name, lower, upper in (
+            ("memory_mib", 16, 65536),
+            ("max_processes", 1, 4096),
+            ("scratch_mib", 1, 4096),
+            ("max_snapshot_bytes", 1, 1024 * 1024 * 1024),
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or not lower <= value <= upper:
+                raise ValueError(f"{name} must be an integer between {lower} and {upper}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,17 +79,23 @@ class ValidationProfile:
     max_output_bytes: int = 64 * 1024
     environment: tuple[tuple[str, str], ...] = ()
     retry_safe: bool = False
+    sandbox: ContainerValidationPolicy | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.retry_safe, bool):
             raise ValueError("retry_safe must be a bool")
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("profile name must be non-empty")
+        if self.sandbox is not None and not isinstance(self.sandbox, ContainerValidationPolicy):
+            raise TypeError("sandbox must be a ContainerValidationPolicy")
         if (
             not isinstance(self.executable, str)
             or not self.executable.strip()
             or "\x00" in self.executable
-            or not os.path.isabs(self.executable)
+            or not (
+                self.executable.startswith("/") if self.sandbox is not None
+                else os.path.isabs(self.executable)
+            )
         ):
             raise ValueError("profile executable must be an absolute non-empty path")
         if not isinstance(self.args, tuple) or any(
@@ -59,6 +113,8 @@ class ValidationProfile:
             raise ValueError("environment entries must be valid string key/value pairs")
         if len({key for key, _ in self.environment}) != len(self.environment):
             raise ValueError("environment keys must be unique")
+        if self.sandbox is not None and self.environment:
+            raise ValueError("sandboxed profiles cannot forward configured environment variables")
         if (
             not isinstance(self.timeout_seconds, (int, float))
             or isinstance(self.timeout_seconds, bool)
@@ -79,9 +135,12 @@ class ValidationPolicy:
     profiles: tuple[ValidationProfile, ...]
     max_timeout_seconds: float = 300.0
     max_output_bytes: int = 256 * 1024
+    require_isolation: bool = False
     _profile_map: Mapping[str, ValidationProfile] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if type(self.require_isolation) is not bool:
+            raise ValueError("require_isolation must be a bool")
         if not isinstance(self.profiles, tuple):
             raise ValueError("profiles must be an immutable tuple")
         names = [profile.name for profile in self.profiles]
@@ -180,7 +239,10 @@ class ValidationRunner:
         if not isinstance(profile_name, str) or not profile_name:
             raise ValidationError("profile name must be a non-empty string")
         self._validate_authorization(profile_name, proposal, approval)
-        return self.policy.profile_map[profile_name]
+        profile = self.policy.profile_map[profile_name]
+        if self.policy.require_isolation and profile.sandbox is None:
+            raise ValidationError("validation policy requires an isolated profile")
+        return profile
 
     def run(
         self,
@@ -188,13 +250,34 @@ class ValidationRunner:
         *,
         proposal: CodingPlanProposal,
         approval: PlanApproval,
+        sandbox_name: str | None = None,
     ) -> ValidationResult:
         """Execute one registered profile after revalidating plan and profile approval."""
         profile = self.approved_profile(profile_name, proposal=proposal, approval=approval)
         timeout = min(profile.timeout_seconds, self.policy.max_timeout_seconds)
         output_limit = min(profile.max_output_bytes, self.policy.max_output_bytes)
         command = (profile.executable, *profile.args)
+        if profile.sandbox is not None:
+            from agent_engineering.container_validation import run_container_validation
+
+            return run_container_validation(
+                self, profile, profile.sandbox, timeout, output_limit, sandbox_name,
+            )
         environment = self._build_environment(dict(profile.environment))
+        return self._execute(
+            profile.name, command, environment, self.workspace.root, timeout, output_limit
+        )
+
+    @staticmethod
+    def _execute(
+        profile_name: str,
+        command: tuple[str, ...],
+        environment: dict[str, str],
+        cwd: Path,
+        timeout: float,
+        output_limit: int,
+    ) -> ValidationResult:
+        """Run a bounded argv with a host-controlled cwd and environment."""
         started = time.monotonic()
         kwargs: dict[str, object] = {}
         if os.name == "nt":
@@ -204,7 +287,7 @@ class ValidationRunner:
         try:
             process = subprocess.Popen(
                 command,
-                cwd=self.workspace.root,
+                cwd=cwd,
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -234,13 +317,13 @@ class ValidationRunner:
                 status = "passed" if exit_code == 0 else "failed"
             except subprocess.TimeoutExpired:
                 status = "timed_out"
-                self._terminate(process)
+                ValidationRunner._terminate(process)
                 exit_code = process.poll()
             deadline = time.monotonic() + 2
             stdout_capture.join(deadline)
             stderr_capture.join(deadline)
         finally:
-            self._terminate(process)
+            ValidationRunner._terminate(process)
             stdout_capture.close_if_unstarted()
             stderr_capture.close_if_unstarted()
 

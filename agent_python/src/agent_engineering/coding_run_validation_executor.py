@@ -13,6 +13,7 @@ from agent_engineering.coding_run_reconciliation import (
     decide_interrupted_validation_recovery,
 )
 from agent_engineering.coding_run_worker import CodingRunExecutionContext
+from agent_engineering.container_validation import new_container_name
 from agent_engineering.durable_coding import (
     CodingOperationKind,
     CodingOperationRecord,
@@ -30,9 +31,13 @@ _JOURNAL_OUTPUT_CHARS = 65_536
 
 
 def _profile_fingerprint(runner: ValidationRunner, profile: ValidationProfile) -> str:
+    profile_config = asdict(profile)
+    if profile.sandbox is None:
+        # Preserve old fingerprints for durable local validation records.
+        del profile_config["sandbox"]
     payload = {
         "workspace": str(runner.workspace.root),
-        "profile": asdict(profile),
+        "profile": profile_config,
         "timeout": runner.policy.max_timeout_seconds,
         "output_limit": runner.policy.max_output_bytes,
     }
@@ -92,6 +97,12 @@ async def run_validation_durably(
     )
     await context.create_operation(intent)
     evidence = {"profile_name": profile.name, "retry_safe": profile.retry_safe}
+    sandbox_name = None
+    if profile.sandbox is not None:
+        sandbox_name = new_container_name()
+        evidence["isolation"] = {
+            "backend": "docker", "container_name": sandbox_name, "image": profile.sandbox.image,
+        }
     started = await context.save_operation(
         intent.transition(CodingOperationStatus.STARTED, result=evidence),
         expected_version=intent.version,
@@ -99,6 +110,10 @@ async def run_validation_durably(
 
     def execute() -> ValidationResult:
         context.ensure_current()
+        if sandbox_name is not None:
+            return runner.run(
+                profile.name, proposal=proposal, approval=approval, sandbox_name=sandbox_name
+            )
         return runner.run(profile.name, proposal=proposal, approval=approval)
 
     # Keep the worker context alive while a scheduled launch can still run.
