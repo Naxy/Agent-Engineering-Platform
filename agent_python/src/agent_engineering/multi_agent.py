@@ -30,6 +30,10 @@ _MAX_ROLE_INSTRUCTION_BYTES = 4 * 1024
 _MAX_PARALLEL_TASKS = 8
 
 
+def _execution_id(payload: str) -> str:
+    return f"multi-agent:v1:{hashlib.sha256(payload.encode('utf-8')).hexdigest()}"
+
+
 class DelegatedAgent(Protocol):
     """A host-supplied role that returns text from task and dependency input."""
 
@@ -185,17 +189,52 @@ class MultiAgentCoordinator:
 
     def run(self, plan: TaskPlan, assignments: tuple[TaskAssignment, ...]) -> MultiAgentReport:
         """Execute available tasks or resume the same plan and role assignment."""
-        template, roles = self._prepare(plan, assignments)
+        return self.resume(self.submit(plan, assignments))
+
+    def submit(self, plan: TaskPlan, assignments: tuple[TaskAssignment, ...]) -> str:
+        """Persist the plan and assignments without starting any roles."""
+        if len(plan.tasks) > _MAX_TASKS:
+            raise ValueError("multi-agent plan exceeds the task limit")
+        if any(task.status is not TaskStatus.PENDING for task in plan.tasks):
+            raise ValueError("multi-agent execution requires an unexecuted source plan")
+        roles = {assignment.task_id: assignment.role for assignment in assignments}
+        if len(roles) != len(assignments) or roles.keys() != {task.task_id for task in plan.tasks}:
+            raise ValueError("every task requires exactly one role assignment")
+        self._require_roles(roles)
+        payload = json.dumps(
+            {"plan": plan.to_dict(), "roles": roles}, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        if len(payload.encode("utf-8")) > _MAX_PLAN_BYTES:
+            raise ValueError("multi-agent plan and role assignments exceed the byte limit")
+        execution_id = _execution_id(payload)
+        self.store.register_plan(replace(plan, plan_id=execution_id, version=0), payload)
+        return execution_id
+
+    def load_report(self, execution_id: str) -> MultiAgentReport | None:
+        """Inspect persisted progress without acquiring leases or calling agents."""
+        registered = self._load_registered(execution_id)
+        return None if registered is None else self._report(*registered)
+
+    def resume(self, execution_id: str) -> MultiAgentReport:
+        """Claim available work using the committed inputs for this execution ID."""
+        registered = self._load_registered(execution_id)
+        if registered is None:
+            raise KeyError(f"unknown multi-agent execution: {execution_id}")
+        plan, roles = registered
+        snapshot = self._report(plan, roles)
+        if snapshot.status != "in_progress":
+            return snapshot
+        self._require_roles(roles)
         engine = TaskExecutionEngine(
             self.store, self.store, _RoleExecutor(self.store, self.agents, roles),
             lease_seconds=self.lease_seconds,
         )
-        self._load_or_create(template)
         active: set[Future[TaskExecutionResult]] = set()
         with ThreadPoolExecutor(max_workers=self.max_parallel_tasks) as pool:
             while True:
                 while len(active) < self.max_parallel_tasks:
-                    claim = engine.claim_next(template.plan_id, self.owner_id)
+                    claim = engine.claim_next(execution_id, self.owner_id)
                     if claim is None:
                         break
                     active.add(pool.submit(engine.execute_claim, claim))
@@ -204,45 +243,30 @@ class MultiAgentCoordinator:
                 finished, active = wait(active, return_when=FIRST_COMPLETED)
                 for future in finished:
                     future.result()
-        return self._report(self._load_or_create(template), roles)
+        report = self.load_report(execution_id)
+        if report is None:
+            raise TaskPlanConflict("multi-agent registration disappeared during execution")
+        return report
 
-    def _prepare(
-        self, plan: TaskPlan, assignments: tuple[TaskAssignment, ...]
-    ) -> tuple[TaskPlan, dict[str, str]]:
-        if len(plan.tasks) > _MAX_TASKS:
-            raise ValueError("multi-agent plan exceeds the task limit")
-        if any(task.status is not TaskStatus.PENDING for task in plan.tasks):
-            raise ValueError("multi-agent execution requires an unexecuted source plan")
-        roles = {assignment.task_id: assignment.role for assignment in assignments}
-        if len(roles) != len(assignments) or roles.keys() != {task.task_id for task in plan.tasks}:
-            raise ValueError("every task requires exactly one role assignment")
+    def _require_roles(self, roles: Mapping[str, str]) -> None:
         if not set(roles.values()).issubset(self.agents):
             raise ValueError("every role assignment must use a registered agent")
-        payload = json.dumps(
-            {"plan": plan.to_dict(), "roles": roles}, sort_keys=True, separators=(",", ":"),
-            ensure_ascii=False,
-        ).encode("utf-8")
-        if len(payload) > _MAX_PLAN_BYTES:
-            raise ValueError("multi-agent plan and role assignments exceed the byte limit")
-        execution_id = f"multi-agent:v1:{hashlib.sha256(payload).hexdigest()}"
-        return replace(plan, plan_id=execution_id, version=0), roles
 
-    def _load_or_create(self, template: TaskPlan) -> TaskPlan:
-        stored = self.store.load(template.plan_id)
-        if stored is None:
-            try:
-                return self.store.save(template, expected_version=0)
-            except TaskPlanConflict:
-                stored = self.store.load(template.plan_id)
-                if stored is None:
-                    raise
-        original_tasks = tuple(
-            replace(task, status=TaskStatus.PENDING, result=None, error=None)
-            for task in stored.tasks
-        )
-        if stored.goal != template.goal or original_tasks != template.tasks:
+    def _load_registered(self, execution_id: str) -> tuple[TaskPlan, dict[str, str]] | None:
+        registered = self.store.load_registered_plan(execution_id)
+        if registered is None:
+            return None
+        plan, payload = registered
+        if (
+            len(payload.encode("utf-8")) > _MAX_PLAN_BYTES
+            or _execution_id(payload) != execution_id
+        ):
+            raise TaskPlanConflict("registered inputs do not match the execution ID")
+        inputs = json.loads(payload)
+        template = replace(TaskPlan.from_dict(inputs["plan"]), plan_id=execution_id)
+        if not plan.has_same_definition(template):
             raise TaskPlanConflict("stored DAG differs from the multi-agent plan")
-        return stored
+        return plan, inputs["roles"]
 
     @staticmethod
     def _report(plan: TaskPlan, roles: Mapping[str, str]) -> MultiAgentReport:

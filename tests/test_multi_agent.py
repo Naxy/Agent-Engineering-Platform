@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
+from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,6 +21,7 @@ from agent_engineering import (
     Task,
     TaskAssignment,
     TaskPlan,
+    TaskPlanConflict,
     TaskStatus,
     ToolCall,
 )
@@ -128,6 +132,97 @@ def test_invalid_role_configuration_is_rejected_and_role_change_gets_new_executi
     assert second.tasks[-1].role == "researcher"
 
 
+def test_submit_reopen_resume_and_inspect_by_id_without_original_inputs(tmp_path):
+    database = tmp_path / "collaboration.sqlite"
+    calls = []
+
+    def execute(task, dependencies):
+        calls.append(task.task_id)
+        return "committed"
+
+    roles = {"researcher": _Agent(execute), "reviewer": _Agent(execute)}
+    submitter = MultiAgentCoordinator(SQLiteTaskExecutionStore(database), roles, owner_id="submit")
+    execution_id = submitter.submit(_plan(), _assignments())
+    assert submitter.submit(_plan(), tuple(reversed(_assignments()))) == execution_id
+    assert calls == []
+
+    observer = MultiAgentCoordinator(SQLiteTaskExecutionStore(database), {}, owner_id="observer")
+    assert observer.load_report("unknown") is None
+    with pytest.raises(KeyError, match="unknown multi-agent execution"):
+        observer.resume("unknown")
+    initial = observer.load_report(execution_id)
+    assert initial.status == "in_progress"
+    assert all(task.status is TaskStatus.PENDING for task in initial.tasks)
+    with pytest.raises(ValueError, match="registered"):
+        observer.resume(execution_id)
+    assert calls == []
+
+    replacement = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), roles, owner_id="replacement",
+    )
+    result = replacement.resume(execution_id)
+    assert result.status == "succeeded"
+    assert sorted(calls) == ["a", "b", "summary"]
+    assert observer.load_report(execution_id) == result
+    assert observer.resume(execution_id) == result
+    assert sorted(calls) == ["a", "b", "summary"]
+
+
+def test_plan_and_inputs_commit_together_and_admission_can_be_retried(tmp_path):
+    database = tmp_path / "collaboration.sqlite"
+    agent = _Agent(lambda *_: "finding")
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), {"researcher": agent, "reviewer": agent},
+        owner_id="admission",
+    )
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("""
+            CREATE TRIGGER reject_registration BEFORE INSERT ON task_plan_registrations
+            BEGIN SELECT RAISE(ABORT, 'injected admission failure'); END
+        """)
+    with pytest.raises(sqlite3.IntegrityError, match="injected admission failure"):
+        coordinator.submit(_plan(), _assignments())
+
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute("SELECT count(*) FROM task_plans").fetchone() == (0,)
+        assert connection.execute(
+            "SELECT count(*) FROM task_plan_registrations"
+        ).fetchone() == (0,)
+        connection.execute("DROP TRIGGER reject_registration")
+    assert coordinator.resume(coordinator.submit(_plan(), _assignments())).status == "succeeded"
+
+
+def test_resubmission_backfills_legacy_state_without_replaying_completed_tasks(tmp_path):
+    database = tmp_path / "collaboration.sqlite"
+    agents = {
+        "researcher": _Agent(lambda *_: "finding"),
+        "reviewer": _Agent(lambda *_: "summary"),
+    }
+    running = MultiAgentCoordinator(SQLiteTaskExecutionStore(database), agents, owner_id="prior")
+    original = running.run(_plan(), _assignments())
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            "DELETE FROM task_plan_registrations WHERE plan_id=?", (original.execution_id,)
+        )
+    assert running.load_report(original.execution_id) is None
+    assert running.submit(_plan(), _assignments()) == original.execution_id
+    assert running.load_report(original.execution_id) == original
+
+    store = SQLiteTaskExecutionStore(database)
+    plan = store.load(original.execution_id)
+    store.save(replace(plan, goal="Different goal"), expected_version=plan.version)
+    with pytest.raises(TaskPlanConflict, match="persisted task definition"):
+        running.submit(_plan(), _assignments())
+    with pytest.raises(TaskPlanConflict, match="stored DAG"):
+        running.resume(original.execution_id)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("DELETE FROM task_plans WHERE plan_id=?", (original.execution_id,))
+    with pytest.raises(TaskPlanConflict, match="registered task plan is unavailable"):
+        running.submit(_plan(), _assignments())
+    with pytest.raises(TaskPlanConflict, match="registered task plan is unavailable"):
+        running.load_report(original.execution_id)
+
+
 def test_utf8_output_and_dependency_budgets_are_enforced(tmp_path):
     tasks = tuple(Task(str(i), f"Task {i}", "Find evidence") for i in range(5))
     plan = TaskPlan("bounds", "Test data bounds", (
@@ -186,15 +281,17 @@ def test_model_role_uses_fresh_tool_free_messages_and_rejects_tool_calls():
 def _crash_with_claim(database, ready):
     def research(task, dependencies):
         if task.task_id == "b":
-            Path(ready).touch()
+            Path(ready).write_text(execution_id, encoding="utf-8")
             os._exit(92)
         return "prior finding a"
 
-    MultiAgentCoordinator(
+    coordinator = MultiAgentCoordinator(
         SQLiteTaskExecutionStore(database),
         {"researcher": _Agent(research), "reviewer": _Agent(lambda *_: "summary")},
         owner_id="abandoned", max_parallel_tasks=1, lease_seconds=3,
-    ).run(_plan(), _assignments())
+    )
+    execution_id = coordinator.submit(_plan(), _assignments())
+    coordinator.resume(execution_id)
 
 
 def test_replacement_process_recovers_expired_task_and_skips_committed_result(tmp_path):
@@ -213,7 +310,7 @@ def test_replacement_process_recovers_expired_task_and_skips_committed_result(tm
         capture_output=True, text=True, check=False, timeout=15,
     )
     assert child.returncode == 92, child.stderr
-    assert ready.exists()
+    execution_id = ready.read_text(encoding="utf-8")
 
     def research(task, dependencies):
         assert task.task_id == "b"
@@ -232,7 +329,7 @@ def test_replacement_process_recovers_expired_task_and_skips_committed_result(tm
     )
     deadline = time.monotonic() + 10
     while True:
-        report = coordinator.run(_plan(), _assignments())
+        report = coordinator.resume(execution_id)
         if report.status != "in_progress":
             break
         assert report.tasks[0].status is TaskStatus.COMPLETED
