@@ -55,7 +55,7 @@ from agent_engineering.coding_run_store import (
     CodingRunStoreError,
     SQLiteCodingRunStore,
 )
-from agent_engineering.coding_run_worker import (
+from agent_engineering.coding_run_reconciliation import (\n    PatchRecoveryAction,\n    PatchReconciliation,\n    PatchReconciliationState,\n    ValidationRecoveryAction,\n    decide_interrupted_validation_recovery,\n    reconcile_patch_hashes,\n)\nfrom agent_engineering.coding_run_worker import (
     AsyncCodingRunWorker,
     CodingRunExecutionContext,
     CodingRunHandler,
@@ -286,7 +286,7 @@ __all__ = [
     "CodingRunExecutionContext",
     "CodingRunHandler",
     "DurableCodingDispatchResult",
-    "DurableCodingRunDispatcher",
+    "DurableCodingRunDispatcher",\n    "PatchRecoveryAction",\n    "PatchReconciliation",\n    "PatchReconciliationState",\n    "ValidationRecoveryAction",\n    "decide_interrupted_validation_recovery",\n    "reconcile_patch_hashes",
     "AsyncDispatchResult",
     "AsyncRunDispatcher",
     "DispatchEvent",
