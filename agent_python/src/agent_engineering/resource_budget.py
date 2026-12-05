@@ -6,9 +6,10 @@ process, but do not coordinate independent hosts or survive process restarts.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from decimal import Decimal
 import math
 import threading
-from dataclasses import dataclass
 
 
 _DIMENSIONS = (
@@ -72,7 +73,7 @@ class ResourceUsage:
             model_requests=self.model_requests + other.model_requests,
             input_tokens=self.input_tokens + other.input_tokens,
             output_tokens=self.output_tokens + other.output_tokens,
-            cost_usd=self.cost_usd + other.cost_usd,
+            cost_usd=float(Decimal(str(self.cost_usd)) + Decimal(str(other.cost_usd))),
         )
 
     def _minus(self, other: ResourceUsage) -> ResourceUsage:
@@ -80,7 +81,9 @@ class ResourceUsage:
             model_requests=max(0, self.model_requests - other.model_requests),
             input_tokens=max(0, self.input_tokens - other.input_tokens),
             output_tokens=max(0, self.output_tokens - other.output_tokens),
-            cost_usd=max(0.0, self.cost_usd - other.cost_usd),
+            cost_usd=float(
+                max(Decimal("0"), Decimal(str(self.cost_usd)) - Decimal(str(other.cost_usd)))
+            ),
         )
 
 
@@ -156,7 +159,17 @@ class ResourceBudget:
                 if limit is None:
                     remaining_values[dimension] = None
                 else:
-                    remaining_values[dimension] = max(0, limit - used - reserved)
+                    if dimension == "cost_usd":
+                        remaining_values[dimension] = float(
+                            max(
+                                Decimal("0"),
+                                Decimal(str(limit))
+                                - Decimal(str(used))
+                                - Decimal(str(reserved)),
+                            )
+                        )
+                    else:
+                        remaining_values[dimension] = max(0, limit - used - reserved)
                     if used > limit:
                         exceeded.append(dimension)
             return ResourceBudgetSnapshot(
