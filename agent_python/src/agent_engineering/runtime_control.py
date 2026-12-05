@@ -100,6 +100,7 @@ class RunControl:
 
     cancellation: CancellationToken | None = None
     deadline: RunDeadline | None = None
+    before_step: Callable[[], None] | None = None
 
     def check(self) -> None:
         """Check controls before starting the next unit of work."""
@@ -107,3 +108,5 @@ class RunControl:
             self.cancellation.raise_if_cancelled()
         if self.deadline is not None:
             self.deadline.raise_if_expired()
+        if self.before_step is not None:
+            self.before_step()

@@ -7,6 +7,7 @@ import pytest
 
 from agent_engineering.queue import (
     InMemoryRunQueue,
+    InterventionConflict,
     QueueLeaseLost,
     QueueTaskStatus,
     RunQueueConflict,
@@ -249,3 +250,40 @@ def test_sqlite_queue_summary_migrates_existing_queue_rows(tmp_path: Any) -> Non
     assert migrated.claimed == 0
     assert migrated.completed == 2
     assert migrated.total == 2
+
+
+def test_interventions_are_idempotent_and_audited(tmp_path):
+    database = tmp_path / "interventions.db"
+    queue = SQLiteRunQueue(database)
+    peer = SQLiteRunQueue(database)
+    queue.submit("run", "request")
+
+    def pause(storage):
+        return storage.request_pause("run", "pause", actor="operator", reason="review")
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first, repeated = workers.map(pause, (queue, peer))
+    assert first == repeated
+    assert peer.claim("worker", 10) is None
+    with pytest.raises(InterventionConflict):
+        peer.request_pause("run", "different", actor="operator", reason="duplicate")
+    rejected = peer.decide_intervention("run", "pause", actor="reviewer", approved=False)
+    assert rejected.decided_by == "reviewer"
+    assert rejected.decision == "rejected"
+    assert queue.intervention_history("run") == (rejected,)
+    assert queue.load("run").status == QueueTaskStatus.DEAD
+    with pytest.raises(InterventionConflict):
+        queue.decide_intervention("run", "pause", actor="reviewer", approved=True)
+
+
+def test_pause_survives_owner_expiry_and_approval_fences_old_claim(tmp_path):
+    queue = SQLiteRunQueue(tmp_path / "expired.db")
+    queue.submit("run", "request", now=1, max_attempts=1)
+    abandoned = queue.claim("abandoned", 1, now=1)
+    queue.request_pause("run", "hold", actor="operator", reason="review")
+    assert queue.claim("second", 10, now=3) is None
+    queue.decide_intervention("run", "hold", actor="reviewer", approved=True)
+    renewed = queue.claim("second", 10)
+    assert renewed is not None and renewed.lease_token > abandoned.lease_token
+    with pytest.raises(QueueLeaseLost):
+        queue.complete(abandoned)

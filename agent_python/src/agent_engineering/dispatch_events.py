@@ -13,6 +13,7 @@ class DispatchEventType(StrEnum):
     CLAIM_ACQUIRED = "dispatch.claim_acquired"
     DISPATCH_STARTED = "dispatch.started"
     DISPATCH_COMPLETED = "dispatch.completed"
+    INTERVENTION_PAUSED = "dispatch.intervention_paused"
     RETRY_SCHEDULED = "dispatch.retry_scheduled"
     DEAD_LETTERED = "dispatch.dead_lettered"
     QUEUE_LEASE_LOST = "dispatch.queue_lease_lost"

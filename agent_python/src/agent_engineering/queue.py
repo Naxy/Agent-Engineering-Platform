@@ -62,6 +62,23 @@ class QueueLeaseLost(RuntimeError):
     """Raised when a queue operation is attempted with a stale claim."""
 
 
+class InterventionConflict(RuntimeError):
+    """Raised when an operator command conflicts with current run state."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunIntervention:
+    run_id: str
+    request_id: str
+    kind: str
+    requested_by: str
+    reason: str
+    requested_at: float
+    decision: str | None
+    decided_by: str | None
+    decided_at: float | None
+
+
 class RunQueue(Protocol):
     def submit(
         self, run_id: str, user_input: str, *, max_attempts: int = 3,
@@ -291,6 +308,28 @@ class SQLiteRunQueue:
         with self._connection() as connection:
             connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS agent_run_interventions (
+                    run_id TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    requested_by TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    requested_at REAL NOT NULL,
+                    decision TEXT,
+                    decided_by TEXT,
+                    decided_at REAL,
+                    PRIMARY KEY (run_id, request_id)
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_run_interventions_active
+                ON agent_run_interventions(run_id) WHERE decision IS NULL
+                """
+            )
+            connection.execute(
+                """
                 CREATE TABLE IF NOT EXISTS agent_run_queue (
                     run_id TEXT PRIMARY KEY,
                     user_input TEXT NOT NULL,
@@ -437,7 +476,10 @@ class SQLiteRunQueue:
                 UPDATE agent_run_queue
                 SET status = ?, last_error = COALESCE(last_error, ?),
                     updated_at = ?, lease_owner = NULL, lease_expires_at = NULL
-                WHERE attempts >= max_attempts AND (
+                WHERE attempts >= max_attempts AND NOT EXISTS (
+                    SELECT 1 FROM agent_run_interventions AS intervention
+                    WHERE intervention.run_id = agent_run_queue.run_id AND decision IS NULL
+                ) AND (
                     (status = ? AND available_at <= ?)
                     OR (status = ? AND lease_expires_at <= ?)
                 )
@@ -451,7 +493,10 @@ class SQLiteRunQueue:
             row = connection.execute(
                 """
                 SELECT * FROM agent_run_queue
-                WHERE attempts < max_attempts AND (
+                WHERE attempts < max_attempts AND NOT EXISTS (
+                    SELECT 1 FROM agent_run_interventions AS intervention
+                    WHERE intervention.run_id = agent_run_queue.run_id AND decision IS NULL
+                ) AND (
                     (status = ? AND available_at <= ?)
                     OR (status = ? AND lease_expires_at <= ?)
                 )
@@ -483,6 +528,172 @@ class SQLiteRunQueue:
                 "SELECT * FROM agent_run_queue WHERE run_id = ?", (row["run_id"],)
             ).fetchone()
             return _from_row(claimed)
+
+    def request_pause(
+        self, run_id: str, request_id: str, *, actor: str, reason: str
+    ) -> RunIntervention:
+        """Hold a queued run until an operator approves or rejects this request."""
+        return self._request_intervention(run_id, request_id, actor, reason, kind="pause")
+
+    def request_recovery(
+        self, run_id: str, request_id: str, *, actor: str, reason: str
+    ) -> RunIntervention:
+        """Request an approved redrive of a dead-lettered queue entry."""
+        return self._request_intervention(run_id, request_id, actor, reason, kind="recovery")
+
+    def _request_intervention(
+        self, run_id: str, request_id: str, actor: str, reason: str, *, kind: str
+    ) -> RunIntervention:
+        _validate_intervention_input(run_id, request_id, actor, reason)
+        with self._lock, self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = self._intervention(connection, run_id, request_id)
+            if existing is not None:
+                if (existing.requested_by, existing.reason, existing.kind) != (actor, reason, kind):
+                    raise InterventionConflict("request ID already used with different data")
+                return existing
+            task = connection.execute(
+                "SELECT status FROM agent_run_queue WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if task is None:
+                raise KeyError(run_id)
+            allowed = (
+                (QueueTaskStatus.DEAD,) if kind == "recovery"
+                else (QueueTaskStatus.PENDING, QueueTaskStatus.CLAIMED)
+            )
+            if task["status"] not in allowed:
+                raise InterventionConflict(f"run state does not support intervention kind: {kind}")
+            if self._intervention(connection, run_id) is not None:
+                raise InterventionConflict("run already has an active pause request")
+            connection.execute(
+                """
+                INSERT INTO agent_run_interventions(
+                    run_id, request_id, kind, requested_by, reason, requested_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (run_id, request_id, kind, actor, reason, time.time()),
+            )
+            return self._require_intervention(connection, run_id, request_id)
+
+    def active_intervention(self, run_id: str) -> RunIntervention | None:
+        with self._connection() as connection:
+            return self._intervention(connection, run_id)
+
+    def intervention_history(self, run_id: str) -> tuple[RunIntervention, ...]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM agent_run_interventions WHERE run_id = ? ORDER BY rowid",
+                (run_id,),
+            )
+            return tuple(RunIntervention(**dict(row)) for row in rows)
+
+    def park(self, task: QueueTask) -> QueueTask:
+        """Release a live claim at an intervention boundary without spending a retry."""
+        with self._lock, self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            now = time.time()
+            self._assert_claim(connection, task, now)
+            if self._intervention(connection, task.run_id) is None:
+                raise InterventionConflict("cannot park a run without an active pause")
+            return self._requeue_intervention(connection, task.run_id, now, refund=True)
+
+    def decide_intervention(
+        self, run_id: str, request_id: str, *, actor: str, approved: bool
+    ) -> RunIntervention:
+        """Approve a drained run for dispatch, or reject it into the dead-letter queue."""
+        _validate_intervention_input(run_id, request_id, actor)
+        if type(approved) is not bool:
+            raise TypeError("approved must be a bool")
+        decision = "approved" if approved else "rejected"
+        with self._lock, self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            intervention = self._require_intervention(connection, run_id, request_id)
+            if intervention.decision is not None:
+                if (intervention.decision, intervention.decided_by) != (decision, actor):
+                    raise InterventionConflict("pause request already has a different decision")
+                return intervention
+            now = time.time()
+            row = connection.execute(
+                "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            task = _from_row(row)
+            claimed = task.status == QueueTaskStatus.CLAIMED
+            if claimed and (task.lease_expires_at or 0) > now:
+                raise InterventionConflict("worker still holds a live lease for this run")
+            if intervention.kind == "recovery":
+                if task.status != QueueTaskStatus.DEAD:
+                    raise InterventionConflict("recovery requires a dead-lettered run")
+                if approved:
+                    connection.execute(
+                        """
+                        UPDATE agent_run_queue
+                        SET status = 'pending', attempts = 0, available_at = ?, updated_at = ?,
+                            last_error = NULL
+                        WHERE run_id = ?
+                        """,
+                        (now, now, run_id),
+                    )
+            elif task.status not in (QueueTaskStatus.PENDING, QueueTaskStatus.CLAIMED):
+                raise InterventionConflict("run is already terminal")
+            elif approved:
+                self._requeue_intervention(connection, run_id, now, refund=claimed)
+            else:
+                connection.execute(
+                    """
+                    UPDATE agent_run_queue SET status = 'dead', updated_at = ?,
+                        lease_owner = NULL, lease_expires_at = NULL, last_error = ?
+                    WHERE run_id = ?
+                    """,
+                    (now, "operator rejected intervention", run_id),
+                )
+            connection.execute(
+                """
+                UPDATE agent_run_interventions
+                SET decision = ?, decided_by = ?, decided_at = ?
+                WHERE run_id = ? AND request_id = ?
+                """,
+                (decision, actor, now, run_id, request_id),
+            )
+            return self._require_intervention(connection, run_id, request_id)
+
+    @staticmethod
+    def _intervention(
+        connection: sqlite3.Connection, run_id: str, request_id: str | None = None
+    ) -> RunIntervention | None:
+        if request_id is None:
+            row = connection.execute(
+                "SELECT * FROM agent_run_interventions WHERE run_id = ? AND decision IS NULL",
+                (run_id,),
+            ).fetchone()
+        else:
+            row = connection.execute(
+                "SELECT * FROM agent_run_interventions WHERE run_id = ? AND request_id = ?",
+                (run_id, request_id),
+            ).fetchone()
+        return RunIntervention(**dict(row)) if row is not None else None
+
+    def _require_intervention(
+        self, connection: sqlite3.Connection, run_id: str, request_id: str
+    ) -> RunIntervention:
+        intervention = self._intervention(connection, run_id, request_id)
+        if intervention is None:
+            raise KeyError((run_id, request_id))
+        return intervention
+
+    @staticmethod
+    def _requeue_intervention(
+        connection: sqlite3.Connection, run_id: str, now: float, *, refund: bool
+    ) -> QueueTask:
+        row = connection.execute(
+            """
+            UPDATE agent_run_queue
+            SET status = 'pending', attempts = attempts - ?, available_at = ?, updated_at = ?,
+                lease_owner = NULL, lease_expires_at = NULL
+            WHERE run_id = ? RETURNING *
+            """,
+            (int(refund), now, now, run_id),
+        ).fetchone()
+        return _from_row(row)
 
     def renew(
         self, task: QueueTask, lease_seconds: float, *, now: float | None = None
@@ -561,6 +772,14 @@ class SQLiteRunQueue:
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._assert_claim(connection, task, timestamp)
+            connection.execute(
+                """
+                UPDATE agent_run_interventions
+                SET decision = 'superseded', decided_at = ?
+                WHERE run_id = ? AND decision IS NULL
+                """,
+                (timestamp, task.run_id),
+            )
             connection.execute(
                 """
                 UPDATE agent_run_queue
@@ -655,6 +874,11 @@ class SQLiteRunQueue:
                 (QueueTaskStatus.DEAD.value, limit),
             ).fetchall()
         return [_from_row(row) for row in rows]
+
+
+def _validate_intervention_input(*values: str) -> None:
+    if any(not isinstance(value, str) or not value.strip() for value in values):
+        raise ValueError("intervention identifiers, actor, and reason must be non-empty strings")
 
 
 def _validate_submission(run_id: str, user_input: str, max_attempts: int) -> None:

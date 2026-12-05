@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import signal
@@ -85,6 +86,7 @@ def parse_args() -> argparse.Namespace:
     worker.add_argument("--poll-interval", type=float, default=0.5)
     worker.add_argument("--queue-lease-seconds", type=float, default=30.0)
     worker.add_argument("--worker-lease-seconds", type=float, default=30.0)
+    worker.add_argument("--enable-interventions", action="store_true")
 
     status = commands.add_parser("status", help="Inspect a queued run")
     status.add_argument("run_id")
@@ -93,6 +95,16 @@ def parse_args() -> argparse.Namespace:
 
     dead = commands.add_parser("dead-letters", help="List dead-lettered runs")
     dead.add_argument("--limit", type=int, default=20)
+    intervention = commands.add_parser("intervention", help="Manage durable operator decisions")
+    operations = intervention.add_subparsers(dest="operation", required=True)
+    for action in ("pause", "recover", "approve", "reject", "history"):
+        operation = operations.add_parser(action)
+        operation.add_argument("run_id")
+        if action != "history":
+            operation.add_argument("request_id")
+            operation.add_argument("--actor", required=True)
+        if action in ("pause", "recover"):
+            operation.add_argument("--reason", required=True)
     return parser.parse_args()
 
 
@@ -151,6 +163,7 @@ def show_status(args: argparse.Namespace) -> None:
         return
     checkpoint = checkpoints.load(args.run_id)
     run_lease = lease_store.load(args.run_id)
+    intervention = queue.active_intervention(args.run_id)
     print(
         f"run_id={task.run_id}\n"
         f"queue_status={task.status.value}\n"
@@ -163,6 +176,8 @@ def show_status(args: argparse.Namespace) -> None:
         f"run_fencing_token={run_lease.fencing_token if run_lease else '-'}\n"
         f"run_lease_expires_at={run_lease.expires_at if run_lease else '-'}"
     )
+    if intervention is not None:
+        print(f"intervention={intervention.kind} request_id={json.dumps(intervention.request_id)}")
     if checkpoint is None:
         print("checkpoint_status=not-created")
     else:
@@ -183,6 +198,30 @@ def show_dead_letters(args: argparse.Namespace) -> None:
             f"run_id={task.run_id} attempts={task.attempts}/{task.max_attempts} "
             f"last_error_type={_error_type(task.last_error)}"
         )
+
+
+def manage_intervention(args: argparse.Namespace) -> None:
+    queue = ae.SQLiteRunQueue(args.db)
+    if args.operation == "history":
+        records = queue.intervention_history(args.run_id)
+    elif args.operation in ("pause", "recover"):
+        request = queue.request_pause if args.operation == "pause" else queue.request_recovery
+        records = (request(args.run_id, args.request_id, actor=args.actor, reason=args.reason),)
+    else:
+        records = (queue.decide_intervention(
+            args.run_id, args.request_id, actor=args.actor, approved=args.operation == "approve",
+        ),)
+    for record in records:
+        print(json.dumps({
+            "run_id": record.run_id,
+            "request_id": record.request_id,
+            "kind": record.kind,
+            "requested_by": record.requested_by,
+            "requested_at": record.requested_at,
+            "decision": record.decision,
+            "decided_by": record.decided_by,
+            "decided_at": record.decided_at,
+        }))
 
 
 def _on_agent_event(event: ae.AgentEvent) -> None:
@@ -236,6 +275,7 @@ async def run_worker(args: argparse.Namespace) -> None:
             worker=worker,
             owner_id=f"dispatcher:{args.owner_id}",
             queue_lease_seconds=args.queue_lease_seconds,
+            enable_interventions=args.enable_interventions,
         )
 
         stop = asyncio.Event()
@@ -284,6 +324,11 @@ async def main() -> None:
         show_queue_summary(args)
     elif args.command == "dead-letters":
         show_dead_letters(args)
+    elif args.command == "intervention":
+        try:
+            manage_intervention(args)
+        except (ae.InterventionConflict, KeyError, ValueError) as exc:
+            raise SystemExit(str(exc)) from None
 
 
 if __name__ == "__main__":

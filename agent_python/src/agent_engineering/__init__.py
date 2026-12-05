@@ -177,10 +177,12 @@ from agent_engineering.patch_application import (
 from agent_engineering.provider import AsyncLLMProvider, OutputLimitedAsyncProvider
 from agent_engineering.queue import (
     InMemoryRunQueue,
+    InterventionConflict,
     QueueLeaseLost,
     QueueSummary,
     QueueTask,
     QueueTaskStatus,
+    RunIntervention,
     RunQueue,
     RunQueueConflict,
     SQLiteRunQueue,
@@ -415,6 +417,8 @@ __all__ = [
     "SQLiteExecutionLedger",
     "SQLiteWorkerLeaseStore",
     "SQLiteRunQueue",
+    "InterventionConflict",
+    "RunIntervention",
     "SQLiteTaskPlanStore",
     "SQLiteTaskLeaseStore",
     "SQLiteTaskExecutionStore",
