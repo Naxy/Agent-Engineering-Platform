@@ -199,7 +199,7 @@ def test_worker_cancellation_releases_run_lease(tmp_path):
 def test_dispatcher_persists_run_before_queueing_and_completes_it(tmp_path):
     class Handler:
         async def execute(self, context):
-            current = context.load_run()
+            current = await context.load_run()
             assert current is not None
             updated = current.transition(
                 CodingRunStatus.PREPARING, now=datetime.now(UTC)
