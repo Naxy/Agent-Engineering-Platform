@@ -60,19 +60,25 @@ class CodingRunExecutionContext:
     def ensure_current(self) -> None:
         self._ensure_lease()
 
-    def load_run(self) -> CodingRunRecord | None:
+    async def load_run(self) -> CodingRunRecord | None:
         self._ensure_lease()
-        return self.store.load_run(self.run_id)
-
-    def load_operation(self, operation_id: str) -> CodingOperationRecord | None:
+        record = await asyncio.to_thread(self.store.load_run, self.run_id)
         self._ensure_lease()
-        return self.store.load_operation(operation_id)
+        return record
 
-    def list_operations(self) -> tuple[CodingOperationRecord, ...]:
+    async def load_operation(self, operation_id: str) -> CodingOperationRecord | None:
         self._ensure_lease()
-        return self.store.list_operations(self.run_id)
+        record = await asyncio.to_thread(self.store.load_operation, operation_id)
+        self._ensure_lease()
+        return record
 
-    def _fenced_call(self, callback: Callable[[WorkerLease], T]) -> T:
+    async def list_operations(self) -> tuple[CodingOperationRecord, ...]:
+        self._ensure_lease()
+        records = await asyncio.to_thread(self.store.list_operations, self.run_id)
+        self._ensure_lease()
+        return records
+
+    def _fenced_call_sync(self, callback: Callable[[WorkerLease], T]) -> T:
         self._ensure_lease()
         with self._lease_lock:
             lease = self._lease_provider()
@@ -81,28 +87,35 @@ class CodingRunExecutionContext:
             self._ensure_lease()
             return result
 
-    def save_run(self, record: CodingRunRecord, *, expected_version: int) -> CodingRunRecord:
+    async def _fenced_call(self, callback: Callable[[WorkerLease], T]) -> T:
+        return await asyncio.to_thread(self._fenced_call_sync, callback)
+
+    async def save_run(
+        self, record: CodingRunRecord, *, expected_version: int
+    ) -> CodingRunRecord:
         if record.run_id != self.run_id:
             raise ValueError("coding run record does not match execution context")
-        return self._fenced_call(
+        return await self._fenced_call(
             lambda lease: self.store.save_run_fenced(
                 record, lease, expected_version=expected_version
             )
         )
 
-    def create_operation(self, record: CodingOperationRecord) -> CodingOperationRecord:
+    async def create_operation(
+        self, record: CodingOperationRecord
+    ) -> CodingOperationRecord:
         if record.run_id != self.run_id:
             raise ValueError("coding operation does not match execution context")
-        return self._fenced_call(
+        return await self._fenced_call(
             lambda lease: self.store.create_operation_fenced(record, lease)
         )
 
-    def save_operation(
+    async def save_operation(
         self, record: CodingOperationRecord, *, expected_version: int
     ) -> CodingOperationRecord:
         if record.run_id != self.run_id:
             raise ValueError("coding operation does not match execution context")
-        return self._fenced_call(
+        return await self._fenced_call(
             lambda lease: self.store.save_operation_fenced(
                 record, lease, expected_version=expected_version
             )
