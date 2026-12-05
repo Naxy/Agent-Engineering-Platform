@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from agent_engineering import (
+    InMemoryTraceStore,
+    MultiAgentCoordinator,
+    SpanKind,
+    SpanStatus,
+    SQLiteTaskExecutionStore,
+    Task,
+    TaskAssignment,
+    TaskPlan,
+)
+
+
+class _Role:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+
+    def execute(self, task, dependencies):
+        if self.fail:
+            raise RuntimeError("private provider response must not be recorded")
+        return f"completed {task.task_id}"
+
+
+def _plan() -> TaskPlan:
+    return TaskPlan(
+        "trace-plan",
+        "Trace task execution",
+        (
+            Task("research", "Research", "Collect evidence"),
+            Task(
+                "review",
+                "Review",
+                "Review committed evidence",
+                dependencies=("research",),
+            ),
+        ),
+    )
+
+
+def _assignments() -> tuple[TaskAssignment, ...]:
+    return (
+        TaskAssignment("research", "researcher"),
+        TaskAssignment("review", "reviewer"),
+    )
+
+
+def test_multi_agent_records_successful_task_spans_with_execution_correlation(
+    tmp_path: Path,
+) -> None:
+    traces = InMemoryTraceStore()
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "tasks.sqlite"),
+        {"researcher": _Role(), "reviewer": _Role()},
+        owner_id="worker",
+        trace_store=traces,
+    )
+
+    report = coordinator.run(_plan(), _assignments())
+    spans = traces.get_trace(report.execution_id)
+
+    assert report.status == "succeeded"
+    assert len(spans) == 2
+    assert {span.name for span in spans} == {"multi_agent.task.execute"}
+    assert all(span.kind is SpanKind.TASK for span in spans)
+    assert all(span.status is SpanStatus.OK for span in spans)
+    assert {dict(span.attributes)["task_id"] for span in spans} == {
+        "research",
+        "review",
+    }
+    assert all(dict(span.attributes)["execution_id"] == report.execution_id for span in spans)
+    assert all(span.duration_ms is not None for span in spans)
+
+
+def test_multi_agent_records_bounded_failure_diagnostics(tmp_path: Path) -> None:
+    traces = InMemoryTraceStore()
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "tasks.sqlite"),
+        {"researcher": _Role(fail=True), "reviewer": _Role()},
+        owner_id="worker",
+        max_parallel_tasks=1,
+        trace_store=traces,
+    )
+
+    report = coordinator.run(_plan(), _assignments())
+    spans = traces.get_trace(report.execution_id)
+
+    assert report.status == "failed"
+    assert len(spans) == 1
+    span = spans[0]
+    attributes = dict(span.attributes)
+    assert span.status is SpanStatus.ERROR
+    assert attributes["task_id"] == "research"
+    assert attributes["error_type"] == "RuntimeError"
+    assert "private" not in str(attributes)
+    assert "provider response" not in str(attributes)
+
+
+def test_trace_store_failure_never_changes_multi_agent_task_outcome(tmp_path: Path) -> None:
+    class BrokenTraceStore:
+        def append(self, span) -> None:
+            raise OSError("trace database unavailable")
+
+        def get_trace(self, trace_id):
+            return ()
+
+        def delete_trace(self, trace_id):
+            return 0
+
+        def delete_before(self, cutoff):
+            return 0
+
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "tasks.sqlite"),
+        {"researcher": _Role(), "reviewer": _Role()},
+        owner_id="worker",
+        trace_store=BrokenTraceStore(),
+    )
+
+    report = coordinator.run(_plan(), _assignments())
+
+    assert report.status == "succeeded"
