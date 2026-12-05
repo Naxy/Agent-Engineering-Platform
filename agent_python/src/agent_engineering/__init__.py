@@ -56,6 +56,11 @@ from agent_engineering.coding_run_reconciliation import (
     decide_interrupted_validation_recovery,
     reconcile_patch_hashes,
 )
+from agent_engineering.coding_run_patch_executor import (
+    DurablePatchExecution,
+    apply_patch_durably,
+    reconcile_interrupted_patch,
+)
 from agent_engineering.coding_run_store import (
     CodingRunLeaseRejected,
     CodingRunStore,
@@ -295,6 +300,9 @@ __all__ = [
     "CodingRunHandler",
     "DurableCodingDispatchResult",
     "DurableCodingRunDispatcher",
+    "DurablePatchExecution",
+    "apply_patch_durably",
+    "reconcile_interrupted_patch",
     "PatchRecoveryAction",
     "PatchReconciliation",
     "PatchReconciliationState",
