@@ -349,6 +349,9 @@ class AsyncRunDispatcher:
                 return AsyncDispatchResult(
                     current or task, error="queue claim expired before pause"
                 )
+            if parked.last_error == "RunCancelledError":
+                self._emit(DispatchEventType.INTERVENTION_CANCELLED, parked, status="cancelled")
+                return AsyncDispatchResult(parked)
             self._emit(DispatchEventType.INTERVENTION_PAUSED, parked, status="paused")
             return AsyncDispatchResult(parked, paused=True)
         except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:

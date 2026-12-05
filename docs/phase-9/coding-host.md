@@ -13,8 +13,8 @@
 
 宿主负责认证审批者和检查访问权限。调用方传入的 `approved_by` 应来自宿主
 已认证的身份。批准的路径和验证配置可以缩小方案范围。方案审批后由现有的
-`host.dispatcher` 执行，沿用租约、补丁和验证边界。网络协议与 Java 接入属于
-后续的宿主适配工作。
+`host.dispatcher` 执行，沿用租约、补丁和验证边界。通用异步 Agent 的 HTTP 入口见
+[Spring Boot 宿主](spring-host.md)。
 
 ## JSON 宿主接口
 

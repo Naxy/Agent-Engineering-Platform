@@ -1,79 +1,29 @@
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.EOFException;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Relay JSON Lines to a host-configured Python child over local pipes. */
+/** Source launcher kept for the documented single-file coding host command. */
 public final class CodingHostPipe {
-    private static final int REQUEST_LIMIT = 64 * 1024;
-    private static final int RESPONSE_LIMIT = 16 * 1024 * 1024;
-    private static final int REQUEST_TIMEOUT_SECONDS = 30;
-    private static final int SHUTDOWN_TIMEOUT_SECONDS = 10;
-
     private CodingHostPipe() {}
 
-    private static byte[] readLine(InputStream input, int limit) throws IOException {
-        ByteArrayOutputStream line = new ByteArrayOutputStream();
-        int value;
-        while ((value = input.read()) != -1 && value != '\n') {
-            if (line.size() == limit) {
-                throw new IOException("JSON line exceeds the byte limit");
-            }
-            line.write(value);
-        }
-        return value == -1 && line.size() == 0 ? null : line.toByteArray();
-    }
-
-    private static void writeLine(OutputStream output, byte[] line) throws IOException {
-        output.write(line);
-        output.write('\n');
-        output.flush();
-    }
-
-    public static void main(String[] command) throws Exception {
-        if (command.length == 0) {
-            throw new IllegalArgumentException("Provide the Python executable and its arguments");
-        }
-        Process child = new ProcessBuilder(command)
-                .redirectError(ProcessBuilder.Redirect.INHERIT)
-                .start();
-        ExecutorService pipe = Executors.newSingleThreadExecutor();
+    public static void main(String[] args) throws Exception {
+        String source = System.getProperty("jdk.launcher.sourcefile", "CodingHostPipe.java");
+        Path relay = Path.of(source).toAbsolutePath().getParent()
+                .resolve(Path.of("aep", "pipe", "CodingHostPipe.java"));
+        List<String> command = new ArrayList<>();
+        command.add(ProcessHandle.current().info().command().orElseThrow());
+        command.add(relay.toString());
+        command.addAll(List.of(args));
+        Process process = new ProcessBuilder(command).inheritIO().start();
         try {
-            InputStream input = new BufferedInputStream(System.in);
-            InputStream responses = new BufferedInputStream(child.getInputStream());
-            OutputStream requests = new BufferedOutputStream(child.getOutputStream());
-            byte[] line;
-            while ((line = readLine(input, REQUEST_LIMIT)) != null) {
-                byte[] request = line;
-                Future<byte[]> exchange = pipe.submit(() -> {
-                    writeLine(requests, request);
-                    return readLine(responses, RESPONSE_LIMIT);
-                });
-                byte[] response = exchange.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                if (response == null) {
-                    throw new EOFException("Python host closed its response stream");
-                }
-                writeLine(System.out, response);
-            }
-            requests.close();
-            if (!child.waitFor(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                throw new IOException("Python host did not exit after request EOF");
-            }
-            if (child.exitValue() != 0) {
-                throw new IOException("Python host exited with status " + child.exitValue());
+            int status = process.waitFor();
+            if (status != 0) {
+                System.exit(status);
             }
         } finally {
-            if (child.isAlive()) {
-                child.destroyForcibly();
+            if (process.isAlive()) {
+                process.destroyForcibly();
             }
-            pipe.shutdownNow();
         }
     }
 }
