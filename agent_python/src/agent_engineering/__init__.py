@@ -48,6 +48,11 @@ from agent_engineering.coding_run_dispatcher import (
     DurableCodingDispatchResult,
     DurableCodingRunDispatcher,
 )
+from agent_engineering.coding_run_patch_executor import (
+    DurablePatchExecution,
+    apply_patch_durably,
+    reconcile_interrupted_patch,
+)
 from agent_engineering.coding_run_reconciliation import (
     PatchReconciliation,
     PatchReconciliationState,
@@ -55,11 +60,6 @@ from agent_engineering.coding_run_reconciliation import (
     ValidationRecoveryAction,
     decide_interrupted_validation_recovery,
     reconcile_patch_hashes,
-)
-from agent_engineering.coding_run_patch_executor import (
-    DurablePatchExecution,
-    apply_patch_durably,
-    reconcile_interrupted_patch,
 )
 from agent_engineering.coding_run_store import (
     CodingRunLeaseRejected,
