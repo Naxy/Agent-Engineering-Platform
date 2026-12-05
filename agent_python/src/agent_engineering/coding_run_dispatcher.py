@@ -6,11 +6,13 @@ import asyncio
 import json
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any
 
+from agent_engineering.coding_plan import CodingPlanProposal, PlanApproval
 from agent_engineering.coding_run_store import CodingRunStore
-from agent_engineering.coding_run_worker import AsyncCodingRunWorker
+from agent_engineering.coding_run_worker import AsyncCodingRunWorker, CodingRunExecutionContext
 from agent_engineering.durable_coding import (
     CodingOperationKind,
     CodingOperationStatus,
@@ -18,6 +20,7 @@ from agent_engineering.durable_coding import (
     CodingRunStatus,
 )
 from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
+from agent_engineering.task_planning import TaskStatus
 from agent_engineering.worker import WorkerLeaseLost
 
 
@@ -87,6 +90,61 @@ class DurableCodingRunDispatcher:
             record.run_id,
             max_attempts=max_attempts,
         )
+
+    async def submit_approved(
+        self,
+        run_id: str,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval,
+        *,
+        max_attempts: int = 3,
+    ) -> QueueTask:
+        """Commit explicit approval before making the run visible to the queue."""
+        if any(task.status is not TaskStatus.PENDING for task in proposal.plan.tasks):
+            raise ValueError("approved admission requires an unexecuted task plan")
+        now = datetime.now(UTC)
+        initial = CodingRunRecord(
+            run_id, proposal.request.repository_id, proposal.request, None, None,
+            CodingRunStatus.QUEUED, "queued", 0, now, now,
+        )
+        # Validate the approval binding before writing any admission state.
+        approved = replace(
+            initial, status=CodingRunStatus.APPROVED, proposal=proposal, approval=approval
+        )
+        run = await asyncio.to_thread(self.store.create_run, initial)
+
+        def validate_snapshots(current: CodingRunRecord) -> None:
+            if current.proposal is not None and current.proposal != approved.proposal:
+                raise ValueError("run is already bound to a different proposal")
+            if current.approval is not None and current.approval != approved.approval:
+                raise ValueError("run is already bound to a different approval")
+
+        async def admit(context: CodingRunExecutionContext) -> None:
+            current = await context.load_run()
+            if current is None:
+                raise ValueError("admission requires a persisted coding run")
+            validate_snapshots(current)
+            if current.status is CodingRunStatus.QUEUED:
+                current = await context.save_run(
+                    current.transition(CodingRunStatus.PREPARING), expected_version=current.version
+                )
+            if current.status is CodingRunStatus.PREPARING:
+                current = await context.save_run(
+                    current.transition(CodingRunStatus.AWAITING_APPROVAL, proposal=proposal),
+                    expected_version=current.version,
+                )
+            if current.status is CodingRunStatus.AWAITING_APPROVAL:
+                current = await context.save_run(
+                    current.transition(CodingRunStatus.APPROVED, approval=approval),
+                    expected_version=current.version,
+                )
+            if current.approval is None:
+                raise ValueError("coding run cannot be admitted from its current state")
+
+        validate_snapshots(run)
+        if run.approval is None:
+            await self.worker.run_with_lease(run_id, admit)
+        return await asyncio.to_thread(self.queue.submit, run_id, run_id, max_attempts=max_attempts)
 
     async def run_once(self) -> DurableCodingDispatchResult | None:
         """Claim one queue item, execute it, and finalize under the queue lease."""

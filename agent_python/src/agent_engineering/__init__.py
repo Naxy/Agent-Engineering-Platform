@@ -48,6 +48,10 @@ from agent_engineering.coding_run_dispatcher import (
     DurableCodingDispatchResult,
     DurableCodingRunDispatcher,
 )
+from agent_engineering.coding_run_handler import (
+    DurableCodingRunHandler,
+    create_sqlite_coding_dispatcher,
+)
 from agent_engineering.coding_run_patch_executor import (
     DurablePatchExecution,
     apply_patch_durably,
@@ -306,6 +310,8 @@ __all__ = [
     "CodingRunHandler",
     "DurableCodingDispatchResult",
     "DurableCodingRunDispatcher",
+    "DurableCodingRunHandler",
+    "create_sqlite_coding_dispatcher",
     "DurablePatchExecution",
     "apply_patch_durably",
     "reconcile_interrupted_patch",

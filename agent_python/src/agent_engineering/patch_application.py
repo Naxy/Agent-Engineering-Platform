@@ -8,6 +8,7 @@ import hashlib
 import os
 import stat
 import tempfile
+from copy import copy
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from threading import RLock
@@ -110,6 +111,14 @@ class ScopedPatchApplier:
         self._lock = RLock()
         self._changed_paths: set[str] = set()
         self._total_written_bytes = 0
+
+    def for_run(self) -> ScopedPatchApplier:
+        """Keep host configuration and overrides with independent run counters."""
+        applier = copy(self)
+        applier._lock = RLock()
+        applier._changed_paths = set()
+        applier._total_written_bytes = 0
+        return applier
 
     def preview(
         self,

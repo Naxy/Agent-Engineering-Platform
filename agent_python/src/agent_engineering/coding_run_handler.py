@@ -1,0 +1,536 @@
+"""Resume the Coding Agent through leased task state and operation journals."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from agent_engineering.coding_agent import CodingAgentError, CodingAgentOrchestrator
+from agent_engineering.coding_run_dispatcher import DurableCodingRunDispatcher
+from agent_engineering.coding_run_patch_executor import (
+    apply_patch_durably,
+    reconcile_interrupted_patch_in_workspace,
+)
+from agent_engineering.coding_run_reconciliation import (
+    PatchRecoveryAction,
+    ValidationRecoveryAction,
+)
+from agent_engineering.coding_run_store import SQLiteCodingRunStore
+from agent_engineering.coding_run_validation_executor import (
+    reconcile_interrupted_validation,
+    run_validation_durably,
+)
+from agent_engineering.coding_run_worker import AsyncCodingRunWorker, CodingRunExecutionContext
+from agent_engineering.durable_coding import (
+    CodingOperationKind,
+    CodingOperationRecord,
+    CodingOperationStatus,
+    CodingRunRecord,
+    CodingRunStatus,
+    DurableCodingError,
+)
+from agent_engineering.patch_application import FilePatch, ScopedPatchApplier, StaleFileContent
+from agent_engineering.queue import SQLiteRunQueue
+from agent_engineering.task_execution import (
+    TaskExecutionContext,
+    TaskExecutionDeferred,
+    TaskExecutionEngine,
+)
+from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
+from agent_engineering.task_planning import Task, TaskPlan, TaskStatus
+from agent_engineering.validation import ValidationError
+from agent_engineering.worker import SQLiteWorkerLeaseStore
+
+_WORKFLOW_OPERATION_PREFIX = "coding-workflow:"
+
+
+def _key(*parts: str) -> str:
+    return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
+
+
+def _operation_prefix(run_id: str, kind: CodingOperationKind, *parts: str) -> str:
+    return f"{_WORKFLOW_OPERATION_PREFIX}{kind.value}:{_key(run_id, *parts)}:"
+
+
+def _payload(operation: CodingOperationRecord) -> dict[str, Any]:
+    return json.loads(operation.result_json or "{}")
+
+
+def _attempts(
+    operations: tuple[CodingOperationRecord, ...], prefix: str
+) -> list[CodingOperationRecord]:
+    return [operation for operation in operations if operation.operation_id.startswith(prefix)]
+
+
+async def _start(
+    context: CodingRunExecutionContext,
+    kind: CodingOperationKind,
+    prefix: str,
+    fingerprint: str,
+    *,
+    task_id: str | None = None,
+) -> CodingOperationRecord:
+    operations = await context.list_operations()
+    attempts = _attempts(operations, prefix)
+    if attempts and attempts[-1].status is CodingOperationStatus.INTENT:
+        intent = attempts[-1]
+        if intent.input_fingerprint != fingerprint:
+            raise DurableCodingError("persisted operation belongs to different inputs")
+    else:
+        now = datetime.now(UTC)
+        intent = await context.create_operation(CodingOperationRecord(
+            operation_id=f"{prefix}{len(attempts)}",
+            run_id=context.run_id,
+            task_id=task_id,
+            kind=kind,
+            sequence=max((op.sequence for op in operations), default=-1) + 1,
+            status=CodingOperationStatus.INTENT,
+            input_fingerprint=fingerprint,
+            result_json=None,
+            version=0,
+            created_at=now,
+            updated_at=now,
+        ))
+    return await context.save_operation(
+        intent.transition(CodingOperationStatus.STARTED), expected_version=intent.version
+    )
+
+
+async def _retire(
+    context: CodingRunExecutionContext,
+    operation: CodingOperationRecord,
+    reason: str,
+) -> None:
+    await context.save_operation(
+        operation.transition(
+            CodingOperationStatus.FAILED, result={**_payload(operation), "reason": reason}
+        ),
+        expected_version=operation.version,
+    )
+
+
+class _TaskFailure(CodingAgentError):
+    """Known failure before the task attempted a file mutation."""
+
+
+@dataclass(frozen=True, slots=True)
+class _TaskExecutor:
+    loop: asyncio.AbstractEventLoop
+    execute_async: Callable[[Task, TaskExecutionContext], Awaitable[str]]
+
+    def execute(self, task: Task, context: TaskExecutionContext) -> str:
+        future = asyncio.run_coroutine_threadsafe(self.execute_async(task, context), self.loop)
+        try:
+            return future.result()
+        except _TaskFailure:
+            raise
+        except Exception as exc:
+            # Persistence and side-effect interruptions must be reconciled before
+            # the engine records a terminal task result.
+            raise TaskExecutionDeferred(str(exc)) from exc
+
+
+class DurableCodingRunHandler:
+    """Execute explicitly admitted runs for one trusted repository workspace."""
+
+    def __init__(
+        self,
+        orchestrator: CodingAgentOrchestrator,
+        task_store: SQLiteTaskExecutionStore,
+        *,
+        repository_id: str,
+        task_lease_seconds: float = 30,
+        validation_quiesced: Callable[[CodingOperationRecord], bool] | None = None,
+    ) -> None:
+        if not repository_id.strip():
+            raise ValueError("repository_id must be non-empty")
+        self.orchestrator = orchestrator
+        self.task_store = task_store
+        self.repository_id = repository_id
+        self.task_lease_seconds = task_lease_seconds
+        self.validation_quiesced = validation_quiesced
+
+    async def execute(self, context: CodingRunExecutionContext) -> dict[str, Any]:
+        run = await context.load_run()
+        if run is None or run.repository_id != self.repository_id:
+            raise CodingAgentError("run does not belong to the configured repository")
+        if run.proposal is None or run.approval is None:
+            raise CodingAgentError("durable execution requires explicitly persisted approval")
+        operations = await context.list_operations()
+        report_prefix = _operation_prefix(run.run_id, CodingOperationKind.FINAL_REPORT)
+        reports = _attempts(operations, report_prefix)
+        if reports and reports[-1].status is CodingOperationStatus.SUCCEEDED:
+            return await self._finish_run(context, run, _payload(reports[-1]))
+        if run.status not in {
+            CodingRunStatus.APPROVED, CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
+        }:
+            raise CodingAgentError(f"durable execution cannot continue from {run.status.value}")
+
+        for operation in operations:
+            if (
+                operation.kind in {
+                    CodingOperationKind.PATCH_GENERATION,
+                    CodingOperationKind.PATCH_APPLICATION,
+                    CodingOperationKind.VALIDATION,
+                }
+                and not operation.operation_id.startswith(_WORKFLOW_OPERATION_PREFIX)
+            ):
+                if run.status in {CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING}:
+                    await context.save_run(
+                        run.transition(
+                            CodingRunStatus.NEEDS_REVIEW, phase="unrecognized_operation_journal"
+                        ),
+                        expected_version=run.version,
+                    )
+                raise CodingAgentError(
+                    "prior operations require reconciliation by the original host"
+                )
+            if operation.kind is CodingOperationKind.PATCH_GENERATION and operation.task_id:
+                expected = self._generation_fingerprint(run, operation.task_id)
+                if operation.input_fingerprint != expected:
+                    raise CodingAgentError("run is bound to a different workspace or proposal")
+        plan = await asyncio.to_thread(self._load_plan, run)
+        if run.status is CodingRunStatus.VALIDATING and any(
+            task.status is not TaskStatus.COMPLETED for task in plan.tasks
+        ):
+            raise DurableCodingError("validation requires a completed persisted task plan")
+        if run.status is CodingRunStatus.APPROVED:
+            run = await context.save_run(
+                run.transition(CodingRunStatus.EXECUTING), expected_version=run.version
+            )
+        failure: str | None = None
+        if run.status is CodingRunStatus.EXECUTING:
+            applier = self.orchestrator.patch_applier.for_run()
+            plan = await self._execute_tasks(context, run, plan, applier)
+            failure = next(
+                (task.error for task in plan.tasks if task.status is TaskStatus.FAILED), None
+            )
+            if failure is None:
+                run = await context.save_run(
+                    run.transition(CodingRunStatus.VALIDATING), expected_version=run.version
+                )
+
+        failure_stage = "task" if failure else None
+        if failure is None:
+            failure = await self._validate(context, run)
+            if failure:
+                failure_stage = "validation"
+        report = await self._report(context, run, plan, failure_stage, failure)
+        if reports and reports[-1].status is CodingOperationStatus.STARTED:
+            started = reports[-1]
+        else:
+            started = await _start(
+                context, CodingOperationKind.FINAL_REPORT, report_prefix, run.proposal.fingerprint
+            )
+        await context.save_operation(
+            started.transition(CodingOperationStatus.SUCCEEDED, result=report),
+            expected_version=started.version,
+        )
+        return await self._finish_run(context, run, report)
+
+    def _load_plan(self, run: CodingRunRecord) -> TaskPlan:
+        assert run.proposal is not None
+        initial = replace(run.proposal.plan, plan_id=f"coding:{_key(run.run_id)}", version=0)
+        plan = self.task_store.load(initial.plan_id)
+        if plan is None:
+            if run.status is CodingRunStatus.VALIDATING:
+                raise DurableCodingError("validating run is missing its persisted task plan")
+            return self.task_store.save(initial, expected_version=0)
+        original = tuple(
+            replace(task, status=TaskStatus.PENDING, result=None, error=None) for task in plan.tasks
+        )
+        if plan.goal != initial.goal or original != initial.tasks:
+            raise DurableCodingError("persisted task graph differs from the approved proposal")
+        return plan
+
+    def _generation_fingerprint(self, run: CodingRunRecord, task_id: str) -> str:
+        assert run.proposal is not None
+        return _key(run.proposal.fingerprint, str(self.orchestrator.workspace.root), task_id)
+
+    async def _execute_tasks(
+        self,
+        context: CodingRunExecutionContext,
+        run: CodingRunRecord,
+        plan: TaskPlan,
+        applier: ScopedPatchApplier,
+    ) -> TaskPlan:
+        loop = asyncio.get_running_loop()
+        owner = uuid4().hex
+
+        async def execute(task: Task, lease: TaskExecutionContext) -> str:
+            guarded = context.with_guard(lease.ensure_current)
+            patches = await self._patch_candidates(guarded, run, task)
+            for index, patch in enumerate(patches):
+                await self._apply(guarded, run, task, index, patch, applier)
+            guarded.ensure_current()
+            return f"Completed {len(patches)} approved patch(es)."
+
+        engine = TaskExecutionEngine(
+            self.task_store, self.task_store, _TaskExecutor(loop, execute),
+            lease_seconds=self.task_lease_seconds,
+        )
+        # Keep the synchronous task engine off the default executor. Its callback
+        # waits on coroutines which use that executor for SQLite and provider IO.
+        with ThreadPoolExecutor(max_workers=1) as thread:
+            while not any(task.status is TaskStatus.FAILED for task in plan.tasks):
+                if all(task.status is TaskStatus.COMPLETED for task in plan.tasks):
+                    break
+                context.ensure_current()
+                claim = await asyncio.to_thread(
+                    engine.claim_next, plan.plan_id, owner, recover_running_first=True
+                )
+                if claim is None:
+                    raise TaskExecutionDeferred("waiting for the outstanding task lease")
+                work = loop.run_in_executor(thread, engine.execute_claim, claim)
+                try:
+                    result = await asyncio.shield(work)
+                except asyncio.CancelledError:
+                    # A running task must finish or release its lease before this
+                    # handler returns ownership of the run.
+                    while not work.done():
+                        try:
+                            await asyncio.shield(work)
+                        except asyncio.CancelledError:
+                            continue
+                        except Exception:
+                            break
+                    if not work.cancelled():
+                        work.exception()
+                    raise
+                plan = result.plan
+        return plan
+
+    async def _patch_candidates(
+        self, context: CodingRunExecutionContext, run: CodingRunRecord, task: Task,
+    ) -> tuple[FilePatch, ...]:
+        assert run.proposal is not None and run.approval is not None
+        paths = next(
+            (
+                scope.paths for scope in run.approval.approved_write_scopes
+                if scope.task_id == task.task_id
+            ),
+            (),
+        )
+        if not paths:
+            return ()
+        prefix = _operation_prefix(run.run_id, CodingOperationKind.PATCH_GENERATION, task.task_id)
+        binding = self._generation_fingerprint(run, task.task_id)
+        attempts = _attempts(await context.list_operations(), prefix)
+        if attempts:
+            prior = attempts[-1]
+            if prior.input_fingerprint != binding:
+                raise DurableCodingError("patch generation inputs differ from the journal")
+            if prior.status is CodingOperationStatus.SUCCEEDED:
+                patches = tuple(FilePatch(**value) for value in _payload(prior)["patches"])
+                return self.orchestrator._validate_generated_patches(patches, paths)
+            if prior.status is CodingOperationStatus.STARTED:
+                await _retire(context, prior, "patch generation interrupted before commit")
+            if prior.status is CodingOperationStatus.FAILED and "failure" in _payload(prior):
+                raise _TaskFailure(_payload(prior)["failure"])
+        started = await _start(
+            context, CodingOperationKind.PATCH_GENERATION, prefix, binding, task_id=task.task_id
+        )
+
+        def generate() -> tuple[FilePatch, ...]:
+            context.ensure_current()
+            patches, _ = self.orchestrator._prepare_task_patches(
+                task, paths, run.proposal, run.approval
+            )
+            return patches
+
+        try:
+            patches = await asyncio.to_thread(generate)
+            finished = started.transition(
+                CodingOperationStatus.SUCCEEDED,
+                result={"patches": [asdict(item) for item in patches]},
+            )
+            # Check the serialized envelope as well as the decoded result limit.
+            finished.to_json()
+        except Exception as exc:
+            context.ensure_current()
+            failure = f"{type(exc).__name__}: {exc}"[:1000]
+            await context.save_operation(
+                started.transition(CodingOperationStatus.FAILED, result={"failure": failure}),
+                expected_version=started.version,
+            )
+            raise _TaskFailure(failure) from exc
+        await context.save_operation(finished, expected_version=started.version)
+        return patches
+
+    async def _apply(
+        self, context: CodingRunExecutionContext, run: CodingRunRecord,
+        task: Task, index: int, patch: FilePatch, applier: ScopedPatchApplier,
+    ) -> None:
+        assert run.proposal is not None and run.approval is not None
+        prefix = _operation_prefix(
+            run.run_id, CodingOperationKind.PATCH_APPLICATION, task.task_id, str(index)
+        )
+        operations = await context.list_operations()
+        attempts = _attempts(operations, prefix)
+        if attempts:
+            prior = attempts[-1]
+            if prior.status is CodingOperationStatus.SUCCEEDED:
+                return
+            if prior.status in {CodingOperationStatus.STARTED, CodingOperationStatus.UNKNOWN}:
+                recovered = await reconcile_interrupted_patch_in_workspace(
+                    context, applier, prior.operation_id
+                )
+                if recovered.recovery_action is PatchRecoveryAction.COMPLETE_OPERATION:
+                    return
+                if recovered.recovery_action is PatchRecoveryAction.NEEDS_REVIEW:
+                    raise TaskExecutionDeferred("patch evidence requires human review")
+                await _retire(context, recovered.operation, "replacement did not occur")
+            elif prior.status is CodingOperationStatus.INTENT:
+                await _retire(context, prior, "patch never reached the mutation boundary")
+
+        applied = self._applied(operations)
+        changed_paths = {item["path"] for item in applied} | {patch.path}
+        written = sum(item["bytes_written"] or 0 for item in applied)
+        if (
+            len(changed_paths) > applier.policy.max_changed_files
+            or written + len(patch.replacement_content.encode("utf-8"))
+            > applier.policy.max_total_written_bytes
+        ):
+            raise _TaskFailure("patch would exceed the durable run write budget")
+        try:
+            await apply_patch_durably(
+                context, applier, patch, proposal=run.proposal, approval=run.approval,
+                task_id=task.task_id, operation_id=f"{prefix}{len(attempts)}",
+            )
+        except StaleFileContent as exc:
+            current = await context.load_run()
+            if current is not None and current.status is CodingRunStatus.EXECUTING:
+                await context.save_run(
+                    current.transition(
+                        CodingRunStatus.NEEDS_REVIEW, phase="persisted_patch_input_changed"
+                    ),
+                    expected_version=current.version,
+                )
+            raise TaskExecutionDeferred("persisted patch input changed") from exc
+
+    async def _validate(
+        self, context: CodingRunExecutionContext, run: CodingRunRecord
+    ) -> str | None:
+        assert run.proposal is not None and run.approval is not None
+        runner = self.orchestrator.validation_runner
+        for name in run.approval.approved_validation_profiles:
+            prefix = _operation_prefix(run.run_id, CodingOperationKind.VALIDATION, name)
+            attempts = _attempts(await context.list_operations(), prefix)
+            operation_id = f"{prefix}{len(attempts)}"
+            if attempts:
+                prior = attempts[-1]
+                if "validation_result" in _payload(prior):
+                    operation_id = prior.operation_id
+                elif prior.status is not CodingOperationStatus.FAILED:
+                    quiesced = False
+                    if self.validation_quiesced is not None:
+                        quiesced = await asyncio.to_thread(self.validation_quiesced, prior)
+                    action = await reconcile_interrupted_validation(
+                        context, runner, prior.operation_id, prior_process_quiesced=quiesced
+                    )
+                    if action is ValidationRecoveryAction.NEEDS_REVIEW:
+                        raise CodingAgentError("validation process requires human review")
+            try:
+                runner.approved_profile(name, proposal=run.proposal, approval=run.approval)
+            except ValidationError as exc:
+                return str(exc)[:1000]
+            result = await run_validation_durably(context, runner, name, operation_id=operation_id)
+            if result.status != "passed":
+                return f"Validation profile {name!r} ended with {result.status}."
+        return None
+
+    @staticmethod
+    def _applied(operations: tuple[CodingOperationRecord, ...]) -> list[dict[str, Any]]:
+        return [
+            _payload(item) for item in operations
+            if item.kind is CodingOperationKind.PATCH_APPLICATION
+            and item.status is CodingOperationStatus.SUCCEEDED
+        ]
+
+    async def _report(
+        self, context: CodingRunExecutionContext, run: CodingRunRecord,
+        plan: TaskPlan, failure_stage: str | None, failure: str | None,
+    ) -> dict[str, Any]:
+        assert run.proposal is not None and run.approval is not None
+        operations = await context.list_operations()
+        applied = self._applied(operations)
+        validations = []
+        for item in operations:
+            if item.kind is CodingOperationKind.VALIDATION:
+                result = _payload(item).get("validation_result")
+                if result is not None:
+                    result.pop("stdout", None)
+                    result.pop("stderr", None)
+                    validations.append({
+                        **result,
+                        "operation_id": item.operation_id,
+                    })
+        checked = {result["profile_name"] for result in validations}
+        return {
+            "plan_id": run.proposal.plan.plan_id,
+            "plan_fingerprint": run.proposal.fingerprint,
+            "status": "failed" if failure else "succeeded",
+            "task_outcomes": [
+                {
+                    "task_id": task.task_id,
+                    "status": task.status.value,
+                    "summary": task.result or task.error,
+                }
+                for task in plan.tasks
+            ],
+            "applied_patches": applied,
+            "changed_paths": list(dict.fromkeys(patch["path"] for patch in applied)),
+            "validation_results": validations,
+            "skipped_validation_profiles": [
+                name for name in (
+                    run.approval.approved_validation_profiles
+                    or run.proposal.permitted_validation_profiles
+                ) if name not in checked
+            ],
+            "failure_stage": failure_stage,
+            "failure_message": failure,
+            "git_operations_performed": False,
+        }
+
+    @staticmethod
+    async def _finish_run(
+        context: CodingRunExecutionContext, run: CodingRunRecord, report: dict[str, Any],
+    ) -> dict[str, Any]:
+        status = CodingRunStatus(report["status"])
+        if run.status is not status:
+            await context.save_run(run.transition(status), expected_version=run.version)
+        return report
+
+
+def create_sqlite_coding_dispatcher(
+    database: str | Path,
+    orchestrator: CodingAgentOrchestrator,
+    *,
+    repository_id: str,
+    owner_id: str,
+    lease_seconds: float = 30,
+    retry_delay_seconds: float = 2,
+    validation_quiesced: Callable[[CodingOperationRecord], bool] | None = None,
+) -> DurableCodingRunDispatcher:
+    """Wire one repository's durable Coding Agent to a single local SQLite database."""
+    store = SQLiteCodingRunStore(database)
+    handler = DurableCodingRunHandler(
+        orchestrator, SQLiteTaskExecutionStore(database), repository_id=repository_id,
+        task_lease_seconds=lease_seconds, validation_quiesced=validation_quiesced,
+    )
+    worker = AsyncCodingRunWorker(
+        store=store, lease_store=SQLiteWorkerLeaseStore(database), handler=handler,
+        owner_id=owner_id, lease_seconds=lease_seconds,
+    )
+    return DurableCodingRunDispatcher(
+        queue=SQLiteRunQueue(database), store=store, worker=worker, owner_id=owner_id,
+        queue_lease_seconds=lease_seconds, retry_delay_seconds=retry_delay_seconds,
+    )

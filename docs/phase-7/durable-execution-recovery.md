@@ -182,7 +182,7 @@ SQLite remains a single-host / multi-process coordination backend. Multi-host ex
 - Unknown outcomes fail closed into `NEEDS_REVIEW`; no blind replay.
 
 ### 7.5.3.5 · Crash and operational acceptance
-- See the [SQLite operational acceptance report](durable-operational-acceptance.md) for verified scenarios and the open dispatcher contract.
+- See the [SQLite operational acceptance report](durable-operational-acceptance.md) for verified scenarios and the [durable Coding Agent integration](durable-coding-handler.md) for the production entry point.
 - Add deterministic process-level tests that terminate a worker at controlled crash points and start a replacement process.
 - Verify stale fencing tokens cannot commit, patch application is reconciled, validation is not blindly repeated, and final reports survive restart.
 - Exercise graceful shutdown and abrupt process-loss/reclaim using the real SQLite stores.

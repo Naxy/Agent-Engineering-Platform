@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import math
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from typing import Protocol, TypeVar
 
 from agent_engineering.coding_run_store import CodingRunStore
@@ -53,6 +54,16 @@ class CodingRunExecutionContext:
 
     def ensure_current(self) -> None:
         self._ensure_lease()
+
+    def with_guard(self, guard: Callable[[], None]) -> CodingRunExecutionContext:
+        """Share the run lease and require an additional ownership check."""
+        def ensure_current() -> None:
+            self.ensure_current()
+            guard()
+
+        return CodingRunExecutionContext(
+            self.run_id, self._store, self._lease_provider, self._lease_lock, ensure_current
+        )
 
     async def load_run(self) -> CodingRunRecord | None:
         self._ensure_lease()
@@ -154,6 +165,16 @@ class AsyncCodingRunWorker:
         run_guard: Callable[[], None] | None = None,
     ) -> object:
         """Acquire, heartbeat, execute, and release one run lease."""
+        return await self.run_with_lease(run_id, self.handler.execute, run_guard=run_guard)
+
+    async def run_with_lease(
+        self,
+        run_id: str,
+        execute: Callable[[CodingRunExecutionContext], Awaitable[T]],
+        *,
+        run_guard: Callable[[], None] | None = None,
+    ) -> T:
+        """Run one workflow operation under the same renewable run lease."""
         acquire_task = asyncio.create_task(
             asyncio.to_thread(
                 self.lease_store.acquire,
@@ -178,7 +199,7 @@ class AsyncCodingRunWorker:
         lost = asyncio.Event()
 
         def ensure_lease() -> None:
-            if lost.is_set():
+            if lost.is_set() or stop.is_set() or current_lease[0].expires_at <= time.time():
                 raise WorkerLeaseLost(f"worker lost lease for coding run: {run_id}")
             if run_guard is not None:
                 run_guard()
@@ -220,7 +241,7 @@ class AsyncCodingRunWorker:
         )
         try:
             ensure_lease()
-            result = await self.handler.execute(context)
+            result = await execute(context)
             ensure_lease()
             return result
         finally:

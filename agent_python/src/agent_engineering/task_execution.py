@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -58,6 +58,10 @@ class TaskLeaseStore(Protocol):
 
 class TaskLeaseLost(RuntimeError):
     """Raised when a worker can no longer prove ownership of a task."""
+
+
+class TaskExecutionDeferred(RuntimeError):
+    """Leave a task running for reconciliation by the next lease owner."""
 
 
 class TaskExecutionEventType(StrEnum):
@@ -270,6 +274,11 @@ class TaskExecutionContext:
     task_id: str
     idempotency_key: str
     fencing_token: int
+    _lease_guard: Callable[[], None] | None = field(default=None, compare=False, repr=False)
+
+    def ensure_current(self) -> None:
+        if self._lease_guard is not None:
+            self._lease_guard()
 
 
 class TaskExecutor(Protocol):
@@ -335,22 +344,23 @@ class _TaskLeaseHeartbeat:
         self._thread.join()
         return self.lease
 
+    def ensure_current(self) -> None:
+        with self._lock:
+            if self.lost or not self._lease_store.is_current(self._lease):
+                raise TaskLeaseLost("task lease is no longer current")
+
     def _run(self) -> None:
         while not self._stop.wait(self._interval):
-            current = self.lease
-            try:
-                renewed = self._lease_store.renew(
-                    current, self._lease_seconds
-                )
-            except Exception:
-                self._lost.set()
-                return
-            if renewed is None:
-                self._lost.set()
-                return
             with self._lock:
-                if self._lease == current:
-                    self._lease = renewed
+                try:
+                    renewed = self._lease_store.renew(self._lease, self._lease_seconds)
+                except Exception:
+                    self._lost.set()
+                    return
+                if renewed is None:
+                    self._lost.set()
+                    return
+                self._lease = renewed
 
 
 class TaskExecutionEngine:
@@ -399,16 +409,16 @@ class TaskExecutionEngine:
         self.event_handler = event_handler
 
     def claim_next(
-        self, plan_id: str, owner_id: str, *, now: float | None = None,
+        self, plan_id: str, owner_id: str, *,
+        now: float | None = None, recover_running_first: bool = False,
     ) -> TaskClaim | None:
         timestamp = _timestamp(now)
         if not owner_id or not owner_id.strip():
             raise ValueError("owner_id must be non-empty")
         plan = self._load(plan_id)
         # Pending ready tasks are preferred; expired RUNNING tasks are recoverable.
-        candidates = list(plan.ready_tasks) + [
-            task for task in plan.tasks if task.status == TaskStatus.RUNNING
-        ]
+        running = [task for task in plan.tasks if task.status == TaskStatus.RUNNING]
+        candidates = running if recover_running_first and running else [*plan.ready_tasks, *running]
         for candidate in candidates:
             atomic_claim = getattr(self.lease_store, "claim_task", None)
             if callable(atomic_claim):
@@ -552,11 +562,18 @@ class TaskExecutionEngine:
                 )
                 heartbeat.start()
 
+            def ensure_current() -> None:
+                if heartbeat is not None:
+                    heartbeat.ensure_current()
+                elif not self.lease_store.is_current(active_lease, now=now):
+                    raise TaskLeaseLost("task lease is no longer current")
+
             context = TaskExecutionContext(
                 claim.lease.plan_id,
                 claim.lease.task_id,
                 f"{claim.lease.plan_id}:{claim.lease.task_id}",
                 claim.lease.fencing_token,
+                ensure_current,
             )
             execution_error: Exception | None = None
             result: str | None = None
@@ -564,6 +581,8 @@ class TaskExecutionEngine:
                 result = self.executor.execute(claim.task, context)
                 if not isinstance(result, str) or not result.strip():
                     raise ValueError("executor must return a non-empty string")
+            except (TaskExecutionDeferred, TaskLeaseLost):
+                raise
             except Exception as exc:
                 execution_error = exc
 

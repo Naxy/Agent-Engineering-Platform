@@ -13,14 +13,14 @@ The acceptance tests use a local workspace, one SQLite database, and separate Py
 
 The restart test uses a purpose-built handler to persist the report. The production dispatcher only acknowledges a queue item when the store has a terminal run and a successful `FINAL_REPORT` operation. If either record is missing after the handler returns, the queue uses its configured retry and dead-letter policy. On reclaim after both records were committed, the dispatcher loads the persisted report and acknowledges the queue claim without calling the handler.
 
-These results cover the SQLite dispatch and side-effect recovery boundaries. The
-default `CodingAgentOrchestrator` still executes synchronously. End-to-end
-acceptance for the default Coding Agent requires a production `CodingRunHandler`
-that resumes persisted task-plan progress through `TaskExecutionEngine` and uses
-the durable patch, validation, and report boundaries.
+The [durable Coding Agent integration](durable-coding-handler.md) also exercises
+the production handler from approved admission through queue completion. Its
+process-loss tests verify that completed tasks and committed patch candidates
+survive restart, ambiguous validation requires review, and a persisted final
+report survives interruption before the run's terminal transition.
 
 The cross-process scenarios were exercised on Windows with local SQLite and a local filesystem. The validation host still supplies process-tree quiescence evidence. See [Validation Runner](validation-runner.md) for the recovery policy.
 
 ```powershell
-python -m pytest -q tests/test_coding_run_operational.py tests/test_coding_run_validation_executor.py
+python -m pytest -q tests/test_coding_run_operational.py tests/test_coding_run_handler.py tests/test_coding_run_validation_executor.py
 ```
