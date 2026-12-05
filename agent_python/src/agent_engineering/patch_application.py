@@ -5,11 +5,13 @@ from __future__ import annotations
 import difflib
 import fnmatch
 import hashlib
+import json
 import os
 import stat
 import tempfile
 from copy import copy
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from threading import RLock
 
@@ -94,6 +96,24 @@ class PatchPreview:
     replacement_sha256: str
 
 
+def _render_patch_diff(path: str, previous: str | None, replacement: str) -> str:
+    """Render file history as a review diff, including incomplete final lines."""
+    before = "/dev/null" if previous is None else f"a/{path}"
+    after = f"b/{path}"
+    if any(not character.isprintable() or character in '"\\' for character in path):
+        before = before if previous is None else json.dumps(before)
+        after = json.dumps(after)
+    if previous is None and not replacement:
+        return f"--- {before}\n+++ {after}\n"
+    return "".join(
+        line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n"
+        for line in difflib.unified_diff(
+            list(StringIO(previous or "")), list(StringIO(replacement)),
+            fromfile=before, tofile=after,
+        )
+    )
+
+
 class ScopedPatchApplier:
     """Apply bounded replacements only within a human-approved task scope.
 
@@ -161,11 +181,7 @@ class ScopedPatchApplier:
         if current_text != patch.expected_content:
             raise StaleFileContent("file content differs from expected_content")
 
-        old_lines = [] if current_text is None else current_text.splitlines(keepends=True)
-        new_lines = patch.replacement_content.splitlines(keepends=True)
-        diff = "".join(difflib.unified_diff(
-            old_lines, new_lines, fromfile=f"a/{patch.path}", tofile=f"b/{patch.path}"
-        ))
+        diff = _render_patch_diff(patch.path, current_text, patch.replacement_content)
         if len(diff) > self.policy.max_preview_chars:
             raise PatchApplicationError("preview exceeds max_preview_chars")
         return PatchPreview(

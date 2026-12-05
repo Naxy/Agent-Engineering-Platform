@@ -37,7 +37,12 @@ from agent_engineering.durable_coding import (
     CodingRunStatus,
     DurableCodingError,
 )
-from agent_engineering.patch_application import FilePatch, ScopedPatchApplier, StaleFileContent
+from agent_engineering.patch_application import (
+    FilePatch,
+    ScopedPatchApplier,
+    StaleFileContent,
+    _render_patch_diff,
+)
 from agent_engineering.queue import SQLiteRunQueue
 from agent_engineering.task_execution import (
     TaskExecutionContext,
@@ -50,6 +55,8 @@ from agent_engineering.validation import ValidationError
 from agent_engineering.worker import SQLiteWorkerLeaseStore
 
 _WORKFLOW_OPERATION_PREFIX = "coding-workflow:"
+_REVIEW_DIFF_LIMIT_BYTES = 32 * 1024
+_REVIEW_NOTE_LIMIT = 500
 
 
 def _key(*parts: str) -> str:
@@ -230,10 +237,15 @@ class DurableCodingRunHandler:
             started = await _start(
                 context, CodingOperationKind.FINAL_REPORT, report_prefix, run.proposal.fingerprint
             )
-        await context.save_operation(
-            started.transition(CodingOperationStatus.SUCCEEDED, result=report),
-            expected_version=started.version,
-        )
+        try:
+            finished = started.transition(CodingOperationStatus.SUCCEEDED, result=report)
+            finished.to_json()
+        except DurableCodingError:
+            # Keep the existing result usable if its serialized envelope is
+            # already close to the journal's size limit.
+            report["review"] = {"version": 1, "omitted_reason": "report_size_limit"}
+            finished = started.transition(CodingOperationStatus.SUCCEEDED, result=report)
+        await context.save_operation(finished, expected_version=started.version)
         return await self._finish_run(context, run, report)
 
     def _load_plan(self, run: CodingRunRecord) -> TaskPlan:
@@ -455,6 +467,72 @@ class DurableCodingRunHandler:
             and item.status is CodingOperationStatus.SUCCEEDED
         ]
 
+    @staticmethod
+    def _review_handoff(
+        operations: tuple[CodingOperationRecord, ...], plan: TaskPlan
+    ) -> dict[str, Any]:
+        candidates: dict[str, FilePatch] = {}
+        patches: list[dict[str, Any]] = []
+        diff_bytes = 0
+        for operation in operations:
+            if operation.status is not CodingOperationStatus.SUCCEEDED:
+                continue
+            if operation.kind is CodingOperationKind.PATCH_GENERATION:
+                assert operation.task_id is not None
+                for index, item in enumerate(_payload(operation)["patches"]):
+                    prefix = _operation_prefix(
+                        operation.run_id, CodingOperationKind.PATCH_APPLICATION,
+                        operation.task_id, str(index),
+                    )
+                    candidates[prefix] = FilePatch(**item)
+                continue
+            if operation.kind is not CodingOperationKind.PATCH_APPLICATION:
+                continue
+            evidence = _payload(operation)
+            entry: dict[str, Any] = {
+                "operation_id": operation.operation_id,
+                "task_id": operation.task_id,
+                "path": evidence["path"],
+                "action": evidence["action"],
+                "status": "unavailable",
+            }
+            patches.append(entry)
+            candidate = candidates.get(operation.operation_id.rpartition(":")[0] + ":")
+            if candidate is None or candidate.path != entry["path"]:
+                continue
+            replacement_hash = hashlib.sha256(candidate.replacement_content.encode("utf-8"))
+            if replacement_hash.hexdigest() != evidence["replacement_sha256"]:
+                continue
+            previous = candidate.expected_content
+            previous_hash = None if previous is None else hashlib.sha256(
+                previous.encode("utf-8")
+            ).hexdigest()
+            recorded_previous = evidence["previous_sha256"]
+            if (previous is None) != (recorded_previous is None):
+                continue
+            entry["normalized_pre_image"] = previous_hash != recorded_previous
+            diff = _render_patch_diff(candidate.path, previous, candidate.replacement_content)
+            size = len(diff.encode("utf-8"))
+            if not diff:
+                entry["status"] = (
+                    "byte_change_only" if entry["normalized_pre_image"] else "unchanged"
+                )
+            elif diff_bytes + size > _REVIEW_DIFF_LIMIT_BYTES:
+                entry["status"] = "omitted_diff_limit"
+            else:
+                entry.update(status="included", diff=diff)
+                diff_bytes += size
+        return {
+            "version": 1,
+            "source": "operation_journal",
+            "diff_bytes": diff_bytes,
+            "diff_limit_bytes": _REVIEW_DIFF_LIMIT_BYTES,
+            "patches": patches,
+            "task_rationale": {
+                task.task_id: task.description[:_REVIEW_NOTE_LIMIT] for task in plan.tasks
+            },
+        }
+
     async def _report(
         self, context: CodingRunExecutionContext, run: CodingRunRecord,
         plan: TaskPlan, failure_stage: str | None, failure: str | None,
@@ -474,6 +552,7 @@ class DurableCodingRunHandler:
                         "operation_id": item.operation_id,
                     })
         checked = {result["profile_name"] for result in validations}
+        review = await asyncio.to_thread(self._review_handoff, operations, plan)
         return {
             "plan_id": run.proposal.plan.plan_id,
             "plan_fingerprint": run.proposal.fingerprint,
@@ -497,6 +576,7 @@ class DurableCodingRunHandler:
             ],
             "failure_stage": failure_stage,
             "failure_message": failure,
+            "review": review,
             "git_operations_performed": False,
         }
 

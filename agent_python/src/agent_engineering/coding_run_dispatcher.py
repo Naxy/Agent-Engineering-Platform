@@ -210,10 +210,10 @@ class DurableCodingRunDispatcher:
         try:
             ensure_claim()
             try:
-                report = await asyncio.to_thread(self._completed_report, task.run_id)
+                report = await self.load_report(task.run_id)
                 if report is None:
                     result = await self.worker.run(task.run_id, run_guard=ensure_claim)
-                    if await asyncio.to_thread(self._completed_report, task.run_id) is None:
+                    if await self.load_report(task.run_id) is None:
                         raise ValueError(
                             "queue completion requires a terminal run and final report"
                         )
@@ -238,6 +238,10 @@ class DurableCodingRunDispatcher:
         finally:
             stop_heartbeat.set()
             await asyncio.shield(heartbeat_task)
+
+    async def load_report(self, run_id: str) -> dict[str, Any] | None:
+        """Load the committed report for a terminal run without dispatching work."""
+        return await asyncio.to_thread(self._completed_report, run_id)
 
     def _completed_report(self, run_id: str) -> dict[str, Any] | None:
         run = self.store.load_run(run_id)

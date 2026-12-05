@@ -54,6 +54,32 @@ restart, create another dispatcher with the same database and original workspace
 Queue retries and task lease expiry can occur at different times. Keep the queue
 retry budget and delay sufficient for an outstanding task lease to expire.
 
+## Review handoff
+
+Retrieve a terminal report with `await dispatcher.load_report(run_id)`, including
+after restart. The report lists task outcomes, changed paths, failure details,
+and validation evidence. Each validation entry links to its operation record
+by ID. A terminal report can describe a failed run with some changes applied.
+
+New reports include a `review` section. It takes the rationale from the approved
+task descriptions and reconstructs text diffs from committed patch candidates
+and confirmed application records. Entries are in application order, so a file
+edited by multiple tasks can appear more than once. Later workspace changes do
+not change the report. A run awaiting review with no committed final report
+returns `None`; its run state and operation journal remain available to the host.
+
+The report includes up to 32 KiB of UTF-8 diff text. It includes a whole diff or
+marks it omitted, preserving the operation ID, task, path, and outcome either
+way. The pre-image used by the text diff may have normalized line endings.
+`normalized_pre_image` identifies when its hash differs from the recorded
+original bytes. If the report is close to the journal's record-size limit, it
+can omit the whole review section and record that reason. Older completed
+reports remain readable in their original format.
+
+Review diffs can contain approved source text. Handle them under the same
+retention and access controls as the operation journal. Commit, push, PR
+operations, releases, and deployment remain separate host operations.
+
 ## Verification
 
 ```powershell
