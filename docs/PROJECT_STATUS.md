@@ -25,10 +25,11 @@
 | 8.7 | 持久化暂停、审批、幂等恢复与操作记录，`queue.py`、`async_dispatcher.py`、`durable_async_worker.py` 及对应测试 | `fa39978`，[#104](https://github.com/Naxy/Agent-Engineering-Platform/pull/104)，开放（草稿），基于 #103 |
 | 9 | Spring Boot 宿主、身份隔离、异步提交、结果和取消，`integrations/spring-host/`、`run_host_json.py` 及对应测试 | `34fb5ab`，[#105](https://github.com/Naxy/Agent-Engineering-Platform/pull/105)，开放（草稿），基于 #104 |
 | 10.1 | Coding Agent 验证隔离、超时清理与操作审计，`container_validation.py`、`validation.py` 及对应测试 | `b968af7`，[#106](https://github.com/Naxy/Agent-Engineering-Platform/pull/106)，开放（草稿），基于 #105 |
+| 10.2 | 同步和异步工具的容器命令适配、JSON 输入及取消清理，`isolated_tools.py` 及对应测试 | `1e44888`，[#107](https://github.com/Naxy/Agent-Engineering-Platform/pull/107)，开放（草稿），基于 #106 |
 
 ## 当前任务
 
-Phase 10.2 已通过验收。同步和异步工具注册表可接入隔离命令，模型参数以有界 JSON 交付，沿用运行级工具权限和执行账本。PR 待创建。
+Phase 10.2 已通过验收并提交审查。同步和异步工具注册表可接入隔离命令，模型参数以有界 JSON 交付，沿用运行级工具权限和执行账本。当前 HEAD 在验收提交 `1e44888` 上追加本次状态更新。
 
 ## 测试基线
 
