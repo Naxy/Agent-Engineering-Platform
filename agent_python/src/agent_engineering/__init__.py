@@ -44,6 +44,40 @@ from agent_engineering.coding_plan import (
     PlanApprovalStore,
     TaskWriteScope,
 )
+from agent_engineering.coding_run_dispatcher import (
+    DurableCodingDispatchResult,
+    DurableCodingRunDispatcher,
+)
+from agent_engineering.coding_run_patch_executor import (
+    DurablePatchExecution,
+    apply_patch_durably,
+    reconcile_interrupted_patch,
+    reconcile_interrupted_patch_in_workspace,
+)
+from agent_engineering.coding_run_reconciliation import (
+    PatchReconciliation,
+    PatchReconciliationState,
+    PatchRecoveryAction,
+    ValidationRecoveryAction,
+    decide_interrupted_validation_recovery,
+    reconcile_patch_hashes,
+)
+from agent_engineering.coding_run_store import (
+    CodingRunLeaseRejected,
+    CodingRunStore,
+    CodingRunStoreConflict,
+    CodingRunStoreError,
+    SQLiteCodingRunStore,
+)
+from agent_engineering.coding_run_validation_executor import (
+    reconcile_interrupted_validation,
+    run_validation_durably,
+)
+from agent_engineering.coding_run_worker import (
+    AsyncCodingRunWorker,
+    CodingRunExecutionContext,
+    CodingRunHandler,
+)
 from agent_engineering.context import (
     ContextBuildResult,
     ContextManager,
@@ -59,6 +93,14 @@ from agent_engineering.correlation import (
 )
 from agent_engineering.dispatch_events import DispatchEvent, DispatchEventType
 from agent_engineering.dispatcher import DispatchResult, RunDispatcher
+from agent_engineering.durable_coding import (
+    CodingOperationKind,
+    CodingOperationRecord,
+    CodingOperationStatus,
+    CodingRunRecord,
+    CodingRunStatus,
+    DurableCodingError,
+)
 from agent_engineering.evaluation import (
     CaseEvaluation,
     EvaluationCase,
@@ -88,17 +130,17 @@ from agent_engineering.execution import (
     ToolExecutionStatus,
     ToolOutcomeUnknown,
 )
+from agent_engineering.llm_patch_generator import (
+    CodingPatchGenerationError,
+    CodingPatchGenerationPolicy,
+    LLMCodingPatchGenerator,
+)
 from agent_engineering.metrics import (
     InMemoryMetricsRecorder,
     MetricKind,
     MetricPoint,
     MetricsRecorder,
     record_metric,
-)
-from agent_engineering.llm_patch_generator import (
-    CodingPatchGenerationError,
-    CodingPatchGenerationPolicy,
-    LLMCodingPatchGenerator,
 )
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.patch_application import (
@@ -205,6 +247,7 @@ from agent_engineering.worker import (
     WorkerLeaseStore,
     WorkerLeaseUnavailable,
 )
+from agent_engineering.workspace_mutation import WorkspaceMutationBusy
 
 __all__ = [
     "Agent",
@@ -258,6 +301,23 @@ __all__ = [
     "ExactOutputEvaluator",
     "AgentWorker",
     "AsyncAgentWorker",
+    "AsyncCodingRunWorker",
+    "CodingRunExecutionContext",
+    "CodingRunHandler",
+    "DurableCodingDispatchResult",
+    "DurableCodingRunDispatcher",
+    "DurablePatchExecution",
+    "apply_patch_durably",
+    "reconcile_interrupted_patch",
+    "reconcile_interrupted_patch_in_workspace",
+    "reconcile_interrupted_validation",
+    "run_validation_durably",
+    "PatchRecoveryAction",
+    "PatchReconciliation",
+    "PatchReconciliationState",
+    "ValidationRecoveryAction",
+    "decide_interrupted_validation_recovery",
+    "reconcile_patch_hashes",
     "AsyncDispatchResult",
     "AsyncRunDispatcher",
     "DispatchEvent",
@@ -335,6 +395,7 @@ __all__ = [
     "TraceConflict",
     "TraceSpan",
     "TraceStore",
+    "WorkspaceMutationBusy",
     "WorkerLease",
     "WorkerLeaseLost",
     "WorkerLeaseStore",
@@ -342,6 +403,17 @@ __all__ = [
     "ApprovalConflict",
     "CodingAgentError",
     "CodingAgentOrchestrator",
+    "CodingOperationKind",
+    "CodingOperationRecord",
+    "CodingOperationStatus",
+    "CodingRunRecord",
+    "CodingRunStatus",
+    "CodingRunLeaseRejected",
+    "CodingRunStore",
+    "CodingRunStoreConflict",
+    "CodingRunStoreError",
+    "SQLiteCodingRunStore",
+    "DurableCodingError",
     "CodingPatchGenerationError",
     "CodingPatchGenerationPolicy",
     "CodingPatchGenerator",

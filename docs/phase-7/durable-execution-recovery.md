@@ -116,6 +116,11 @@ Every externally meaningful coding operation receives a stable operation ID deri
 | Validation process | Persist STARTED before spawn and a terminal result after exit; a crash while STARTED has unknown outcome and must not be blindly rerun unless the host profile explicitly declares safe retry semantics |
 | Final report | Persist the final report before marking the queue item completed |
 
+Durable dispatcher handlers persist the report as a successful `FINAL_REPORT`
+journal operation and transition the run to `SUCCEEDED`, `FAILED`, or `REJECTED`
+before returning. A queue reclaim that finds both records can acknowledge the
+claim directly using the persisted report.
+
 Patch application is not transactionally atomic with SQLite. The design must not claim exactly-once file writes. Reconciliation must distinguish: not applied (target still matches expected content), applied (target matches replacement content), and conflict/unknown (neither matches).
 
 Validation commands are host-configured but may still have side effects. Their retry policy must be explicit and profile-owned, not inferred from command names.
@@ -177,6 +182,7 @@ SQLite remains a single-host / multi-process coordination backend. Multi-host ex
 - Unknown outcomes fail closed into `NEEDS_REVIEW`; no blind replay.
 
 ### 7.5.3.5 · Crash and operational acceptance
+- See the [SQLite operational acceptance report](durable-operational-acceptance.md) for verified scenarios and the open dispatcher contract.
 - Add deterministic process-level tests that terminate a worker at controlled crash points and start a replacement process.
 - Verify stale fencing tokens cannot commit, patch application is reconciled, validation is not blindly repeated, and final reports survive restart.
 - Exercise graceful shutdown and abrupt process-loss/reclaim using the real SQLite stores.

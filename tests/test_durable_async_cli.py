@@ -1,7 +1,7 @@
 from argparse import Namespace
 
-from examples import durable_async_worker as cli
 from agent_engineering.queue import SQLiteRunQueue
+from examples import durable_async_worker as cli
 
 
 def test_queue_summary_cli_reports_bounded_aggregate_state(tmp_path, capsys):
