@@ -1,0 +1,191 @@
+"""Queue dispatcher for lease-fenced durable Coding Agent workers."""
+
+from __future__ import annotations
+
+import asyncio
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from agent_engineering.coding_run_store import CodingRunStore
+from agent_engineering.durable_coding import CodingRunRecord
+from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
+from agent_engineering.worker import WorkerLeaseLost, WorkerLeaseUnavailable
+
+from agent_engineering.coding_run_worker import AsyncCodingRunWorker
+
+
+@dataclass(frozen=True, slots=True)
+class DurableCodingDispatchResult:
+    """Outcome of one durable Coding Agent queue claim."""
+
+    task: QueueTask
+    result: object | None = None
+    error: str | None = None
+
+
+class DurableCodingRunDispatcher:
+    """Submit durable coding runs and dispatch them with queue heartbeats."""
+
+    def __init__(
+        self,
+        *,
+        queue: RunQueue,
+        store: CodingRunStore,
+        worker: AsyncCodingRunWorker,
+        owner_id: str,
+        queue_lease_seconds: float = 60.0,
+        retry_delay_seconds: float = 2.0,
+        event_handler: Callable[[str, str], None] | None = None,
+    ) -> None:
+        if not isinstance(owner_id, str) or not owner_id.strip():
+            raise ValueError("owner_id must be a non-empty string")
+        if not math.isfinite(queue_lease_seconds) or queue_lease_seconds <= 0:
+            raise ValueError("queue_lease_seconds must be finite and positive")
+        if not math.isfinite(retry_delay_seconds) or retry_delay_seconds < 0:
+            raise ValueError("retry_delay_seconds must be finite and not negative")
+        self.queue = queue
+        self.store = store
+        self.worker = worker
+        self.owner_id = owner_id
+        self.queue_lease_seconds = queue_lease_seconds
+        self.retry_delay_seconds = retry_delay_seconds
+        self.event_handler = event_handler
+        self._stop = asyncio.Event()
+        self._active: set[asyncio.Task] = set()
+
+    def _emit(self, event: str, run_id: str) -> None:
+        if self.event_handler is None:
+            return
+        try:
+            self.event_handler(event, run_id)
+        except Exception:
+            # Observability must not change durable dispatch behavior.
+            return
+
+    async def submit(
+        self, record: CodingRunRecord, *, max_attempts: int = 3
+    ) -> QueueTask:
+        """Persist the queued run before publishing its run ID to the queue."""
+        await asyncio.to_thread(self.store.create_run, record)
+        return await asyncio.to_thread(
+            self.queue.submit,
+            record.run_id,
+            record.run_id,
+            max_attempts=max_attempts,
+        )
+
+    async def run_once(self) -> DurableCodingDispatchResult | None:
+        """Claim one queue item, execute it, and finalize under the queue lease."""
+        if self._stop.is_set():
+            return None
+        task = await asyncio.to_thread(
+            self.queue.claim, self.owner_id, self.queue_lease_seconds
+        )
+        if task is None:
+            return None
+
+        current_claim = [task]
+        claim_lost = asyncio.Event()
+        stop_heartbeat = asyncio.Event()
+        current_task = asyncio.current_task()
+        if current_task is not None:
+            self._active.add(current_task)
+
+        async def heartbeat() -> None:
+            interval = self.queue_lease_seconds / 3
+            while True:
+                try:
+                    await asyncio.wait_for(stop_heartbeat.wait(), timeout=interval)
+                    return
+                except TimeoutError:
+                    pass
+                try:
+                    renewed = await asyncio.to_thread(
+                        self.queue.renew,
+                        current_claim[0],
+                        self.queue_lease_seconds,
+                    )
+                except Exception:
+                    claim_lost.set()
+                    return
+                if renewed is None:
+                    claim_lost.set()
+                    return
+                current_claim[0] = renewed
+
+        def ensure_claim() -> None:
+            if claim_lost.is_set():
+                raise WorkerLeaseLost(
+                    f"dispatcher lost queue claim for coding run: {task.run_id}"
+                )
+
+        heartbeat_task = asyncio.create_task(
+            heartbeat(), name=f"coding-queue-lease-{task.run_id}"
+        )
+        self._emit("claimed", task.run_id)
+        try:
+            ensure_claim()
+            try:
+                result = await self.worker.run(task.run_id, run_guard=ensure_claim)
+            except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
+                return await self._retry(current_claim[0], exc)
+            except Exception as exc:
+                return await self._retry(current_claim[0], exc)
+
+            ensure_claim()
+            completed = await asyncio.to_thread(
+                self.queue.complete, current_claim[0]
+            )
+            self._emit("completed", task.run_id)
+            return DurableCodingDispatchResult(completed, result=result)
+        except QueueLeaseLost:
+            current = await asyncio.to_thread(self.queue.load, task.run_id)
+            return DurableCodingDispatchResult(
+                current or current_claim[0],
+                error="queue claim expired before finalization",
+            )
+        finally:
+            stop_heartbeat.set()
+            try:
+                await asyncio.shield(heartbeat_task)
+            finally:
+                if current_task is not None:
+                    self._active.discard(current_task)
+
+    async def _retry(
+        self, task: QueueTask, error: Exception
+    ) -> DurableCodingDispatchResult:
+        try:
+            retried = await asyncio.to_thread(
+                self.queue.retry,
+                task,
+                f"{type(error).__name__}: {error}",
+                self.retry_delay_seconds,
+            )
+            self._emit("retry_scheduled", task.run_id)
+            return DurableCodingDispatchResult(retried, error=retried.last_error)
+        except QueueLeaseLost:
+            current = await asyncio.to_thread(self.queue.load, task.run_id)
+            return DurableCodingDispatchResult(
+                current or task, error="queue claim expired before retry"
+            )
+
+    async def run_forever(self, *, poll_interval: float = 0.5) -> None:
+        if not math.isfinite(poll_interval) or poll_interval <= 0:
+            raise ValueError("poll_interval must be finite and positive")
+        self._stop.clear()
+        while not self._stop.is_set():
+            result = await self.run_once()
+            if result is None:
+                try:
+                    await asyncio.wait_for(self._stop.wait(), timeout=poll_interval)
+                except TimeoutError:
+                    pass
+
+    async def shutdown(self) -> None:
+        """Stop future claims and wait for currently executing dispatch calls."""
+        self._stop.set()
+        active = [task for task in self._active if task is not asyncio.current_task()]
+        if active:
+            await asyncio.gather(*(asyncio.shield(task) for task in active))
