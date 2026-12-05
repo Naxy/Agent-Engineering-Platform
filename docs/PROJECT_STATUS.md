@@ -22,10 +22,11 @@
 | 8.6.3 | 统一模型用量、未知用量和预算结算，`token_usage.py`、`test_token_usage.py` | `a9fbf6b`，[#101](https://github.com/Naxy/Agent-Engineering-Platform/pull/101)，开放（草稿），基于 #100 |
 | 8.6.4 | 模型计价、缓存折扣、运行与跨 Agent 汇总，`model_pricing.py`、`test_model_pricing.py` | `23d2cbf`，[#102](https://github.com/Naxy/Agent-Engineering-Platform/pull/102)，开放（草稿），基于 #101 |
 | 8.6.5 | 预算预警、超限阻断、低额度降级和审计，`resource_budget.py`、`async_agent.py`、`test_budget_governance.py` | `be03a48`，[#103](https://github.com/Naxy/Agent-Engineering-Platform/pull/103)，开放（草稿），基于 #102 |
+| 8.7 | 持久化暂停、审批、幂等恢复与操作记录，`queue.py`、`async_dispatcher.py`、`durable_async_worker.py` 及对应测试 | `fa39978`，[#104](https://github.com/Naxy/Agent-Engineering-Platform/pull/104)，开放（草稿），基于 #103 |
 
 ## 当前任务
 
-8.7 已实现并验收。支持 SQLite 暂停记录、操作员审批、检查点续跑、幂等命令、审计、状态查询与死信重投。代码与验收记录一并提交，PR 待创建。
+8.7 已实现、验收并提交审查。支持 SQLite 暂停记录、操作员审批、检查点续跑、幂等命令、审计、状态查询与死信重投。当前 HEAD 在验收提交 `fa39978` 上追加本次状态更新，工作区无待提交的实现改动。下一开发阶段为 Phase 9。
 
 ## 测试基线
 
