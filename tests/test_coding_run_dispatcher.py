@@ -19,6 +19,7 @@ from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
 from agent_engineering.queue import InMemoryRunQueue, QueueTaskStatus
 from agent_engineering.worker import (
     SQLiteWorkerLeaseStore,
+    WorkerLeaseLost,
     WorkerLeaseUnavailable,
 )
 
@@ -124,6 +125,73 @@ def test_worker_rejects_competing_owner_without_invoking_handler(tmp_path):
 
         with pytest.raises(WorkerLeaseUnavailable, match="already leased"):
             await worker.run(initial.run_id)
+
+    asyncio.run(scenario())
+
+
+def test_worker_lease_loss_prevents_fenced_run_update(tmp_path):
+    class LosingLeaseStore(SQLiteWorkerLeaseStore):
+        def renew(self, lease, lease_seconds, *, now=None):
+            return None
+
+    class Handler:
+        async def execute(self, context):
+            await asyncio.sleep(0.06)
+            current = await context.load_run()
+            assert current is not None
+            updated = current.transition(
+                CodingRunStatus.PREPARING, now=datetime.now(UTC)
+            )
+            await context.save_run(updated, expected_version=current.version)
+
+    async def scenario():
+        database = tmp_path / "coding-worker-lost.sqlite"
+        store = SQLiteCodingRunStore(database)
+        leases = LosingLeaseStore(database)
+        initial = make_run()
+        store.create_run(initial)
+        worker = AsyncCodingRunWorker(
+            store=store,
+            lease_store=leases,
+            handler=Handler(),
+            owner_id="coding-worker-lost",
+            lease_seconds=0.05,
+            heartbeat_interval=0.01,
+        )
+
+        with pytest.raises(WorkerLeaseLost, match="lost lease"):
+            await worker.run(initial.run_id)
+
+        assert store.load_run(initial.run_id) == initial
+
+    asyncio.run(scenario())
+
+
+def test_worker_cancellation_releases_run_lease(tmp_path):
+    entered = asyncio.Event()
+
+    class Handler:
+        async def execute(self, context):
+            entered.set()
+            await asyncio.Event().wait()
+
+    async def scenario():
+        _, store, leases, worker = build_worker(
+            tmp_path, Handler(), lease_seconds=2, heartbeat_interval=0.2
+        )
+        initial = make_run()
+        store.create_run(initial)
+        running = asyncio.create_task(worker.run(initial.run_id))
+        await entered.wait()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+
+        next_lease = await asyncio.to_thread(
+            leases.acquire, initial.run_id, "after-cancel", 1
+        )
+        assert next_lease is not None
+        assert next_lease.fencing_token == 2
 
     asyncio.run(scenario())
 
