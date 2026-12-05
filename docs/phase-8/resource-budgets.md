@@ -43,7 +43,7 @@ overruns. Hard provider-side token caps, where supported, should also be set.
 ## Scope and limitations
 
 - Process-local only; not shared between hosts or persisted across restarts.
-- Does not calculate provider prices or exchange rates.
+- Prices use caller-supplied USD rates. Currency conversion is outside the budget.
 - Does not yet interrupt an in-flight model request.
 - Does not reserve tool execution, CPU, memory, or wall-clock time.
 
@@ -84,3 +84,9 @@ where available and the reserved estimate otherwise. The snapshot counts
 unknown input and output measurements separately. See
 [Provider Token Usage](provider-token-usage.md) for the reservation options,
 provider compatibility, and failure behavior.
+
+## Phase 8.6.4 · Cost settlement
+
+With [model prices](model-pricing.md) configured, AsyncAgent reserves the
+estimated token cost and settles priced usage in the same reservation as
+input and output counts.

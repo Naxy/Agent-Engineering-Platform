@@ -124,6 +124,7 @@ agent-engineering-platform/
 - [Phase 9 · Coding Agent 宿主接入](docs/phase-9/coding-host.md)
 - [Phase 8.6.1 · Resource Budget Foundation](docs/phase-8/resource-budgets.md)
 - [Phase 8.6.3 · Provider Token Usage](docs/phase-8/provider-token-usage.md)
+- [Phase 8.6.4 · Model Pricing](docs/phase-8/model-pricing.md)
 - [Phase 8.5.2 · Multi-Agent 调度 Trace](docs/phase-8/multi-agent-tracing.md)
 - [Phase 8.4 · Multi-Agent JSON 宿主接口](docs/phase-8/multi-agent-host-json.md)
 - [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)

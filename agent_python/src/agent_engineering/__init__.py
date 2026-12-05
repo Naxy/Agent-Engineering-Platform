@@ -150,6 +150,7 @@ from agent_engineering.metrics import (
     MetricsRecorder,
     record_metric,
 )
+from agent_engineering.model_pricing import ModelCost, ModelCostLedger, ModelCostRecord, ModelPrice
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.multi_agent import (
     DelegatedAgent,
@@ -384,6 +385,10 @@ __all__ = [
     "AgentTraceRecorder",
     "InMemoryTraceStore",
     "Message",
+    "ModelCost",
+    "ModelCostLedger",
+    "ModelCostRecord",
+    "ModelPrice",
     "TokenUsage",
     "ProviderContextSummarizer",
     "ProviderTaskPlanner",
