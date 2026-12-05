@@ -8,11 +8,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from agent_engineering.coding_run_store import CodingRunStore
+from agent_engineering.coding_run_worker import AsyncCodingRunWorker
 from agent_engineering.durable_coding import CodingRunRecord
 from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
 from agent_engineering.worker import WorkerLeaseLost, WorkerLeaseUnavailable
-
-from agent_engineering.coding_run_worker import AsyncCodingRunWorker
 
 
 @dataclass(frozen=True, slots=True)
