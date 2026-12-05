@@ -86,6 +86,7 @@ class DurableCodingRunDispatcher:
             return None
 
         current_claim = [task]
+        claim_lock = asyncio.Lock()
         claim_lost = asyncio.Event()
         stop_heartbeat = asyncio.Event()
         current_task = asyncio.current_task()
@@ -101,18 +102,20 @@ class DurableCodingRunDispatcher:
                 except TimeoutError:
                     pass
                 try:
-                    renewed = await asyncio.to_thread(
-                        self.queue.renew,
-                        current_claim[0],
-                        self.queue_lease_seconds,
-                    )
+                    async with claim_lock:
+                        renewed = await asyncio.to_thread(
+                            self.queue.renew,
+                            current_claim[0],
+                            self.queue_lease_seconds,
+                        )
+                        if renewed is not None:
+                            current_claim[0] = renewed
                 except Exception:
                     claim_lost.set()
                     return
                 if renewed is None:
                     claim_lost.set()
                     return
-                current_claim[0] = renewed
 
         def ensure_claim() -> None:
             if claim_lost.is_set():
@@ -129,14 +132,15 @@ class DurableCodingRunDispatcher:
             try:
                 result = await self.worker.run(task.run_id, run_guard=ensure_claim)
             except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
-                return await self._retry(current_claim[0], exc)
+                return await self._retry(current_claim, claim_lock, exc)
             except Exception as exc:
-                return await self._retry(current_claim[0], exc)
+                return await self._retry(current_claim, claim_lock, exc)
 
             ensure_claim()
-            completed = await asyncio.to_thread(
-                self.queue.complete, current_claim[0]
-            )
+            async with claim_lock:
+                completed = await asyncio.to_thread(
+                    self.queue.complete, current_claim[0]
+                )
             self._emit("completed", task.run_id)
             return DurableCodingDispatchResult(completed, result=result)
         except QueueLeaseLost:
@@ -154,18 +158,24 @@ class DurableCodingRunDispatcher:
                     self._active.discard(current_task)
 
     async def _retry(
-        self, task: QueueTask, error: Exception
+        self,
+        current_claim: list[QueueTask],
+        claim_lock: asyncio.Lock,
+        error: Exception,
     ) -> DurableCodingDispatchResult:
         try:
-            retried = await asyncio.to_thread(
-                self.queue.retry,
-                task,
-                f"{type(error).__name__}: {error}",
-                self.retry_delay_seconds,
-            )
+            async with claim_lock:
+                task = current_claim[0]
+                retried = await asyncio.to_thread(
+                    self.queue.retry,
+                    task,
+                    f"{type(error).__name__}: {error}",
+                    self.retry_delay_seconds,
+                )
             self._emit("retry_scheduled", task.run_id)
             return DurableCodingDispatchResult(retried, error=retried.last_error)
         except QueueLeaseLost:
+            task = current_claim[0]
             current = await asyncio.to_thread(self.queue.load, task.run_id)
             return DurableCodingDispatchResult(
                 current or task, error="queue claim expired before retry"
