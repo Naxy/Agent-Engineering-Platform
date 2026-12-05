@@ -52,6 +52,7 @@ from agent_engineering.coding_run_patch_executor import (
     DurablePatchExecution,
     apply_patch_durably,
     reconcile_interrupted_patch,
+    reconcile_interrupted_patch_in_workspace,
 )
 from agent_engineering.coding_run_reconciliation import (
     PatchReconciliation,
@@ -303,6 +304,7 @@ __all__ = [
     "DurablePatchExecution",
     "apply_patch_durably",
     "reconcile_interrupted_patch",
+    "reconcile_interrupted_patch_in_workspace",
     "PatchRecoveryAction",
     "PatchReconciliation",
     "PatchReconciliationState",
