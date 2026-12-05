@@ -78,8 +78,8 @@ class AsyncAgent:
         execution_ledger: ExecutionLedger | None = None,
         admission_controller: AsyncAdmissionController | None = None,
         resource_budget: ResourceBudget | None = None,
-        input_token_estimate: int = 0,
-        output_token_estimate: int = 0,
+        input_token_estimate: int | None = None,
+        output_token_estimate: int | None = None,
         model_prices: Mapping[str, ModelPrice] | None = None,
         pricing_model: str | None = None,
         cost_ledger: ModelCostLedger | None = None,
@@ -102,6 +102,7 @@ class AsyncAgent:
         if resource_budget is not None and not isinstance(resource_budget, ResourceBudget):
             raise TypeError("resource_budget must be a ResourceBudget or None")
         self.resource_budget = resource_budget
+        self._strict_budget = resource_budget is not None and resource_budget.policy.strict
         self.agent_id = str(uuid4())
         self._model_prices = None if model_prices is None else dict(model_prices)
         self._pricing_model = pricing_model
@@ -117,15 +118,18 @@ class AsyncAgent:
         if self._model_prices is not None:
             self.cost_ledger = cost_ledger if cost_ledger is not None else ModelCostLedger()
             self._resolve_model_price()
+        self._estimates_known = (
+            input_token_estimate is not None and output_token_estimate is not None
+        )
         self._request_estimate = ResourceUsage(
             model_requests=1,
-            input_tokens=input_token_estimate,
-            output_tokens=output_token_estimate,
+            input_tokens=0 if input_token_estimate is None else input_token_estimate,
+            output_tokens=0 if output_token_estimate is None else output_token_estimate,
         )
         if fallback_output_token_limit is not None:
             if (
                 type(fallback_output_token_limit) is not int
-                or not 0 < fallback_output_token_limit < output_token_estimate
+                or not 0 < fallback_output_token_limit < self._request_estimate.output_tokens
             ):
                 raise ValueError("fallback output limit must be positive and below the estimate")
             if resource_budget is None:
@@ -142,6 +146,8 @@ class AsyncAgent:
         if model is None:
             model = getattr(self.provider, "model", None)
         if not isinstance(model, str) or not model.strip() or model not in self._model_prices:
+            if self._strict_budget:
+                return None
             raise ValueError("the selected provider model requires a configured ModelPrice")
         return model, self._model_prices[model]
 
@@ -188,9 +194,13 @@ class AsyncAgent:
         if self.resource_budget is None:
             return None
         estimate = self._estimate_attempt(self._request_estimate.output_tokens, pricing)
+        options = (
+            {"estimates_known": self._estimates_known, "pricing_known": pricing is not None}
+            if self._strict_budget else {}
+        )
         try:
             return self.resource_budget.reserve(
-                estimate, context=BudgetRequestContext(run_id, turn)
+                estimate, context=BudgetRequestContext(run_id, turn), **options
             )
         except ResourceBudgetExceeded as exc:
             if (
@@ -200,7 +210,7 @@ class AsyncAgent:
                 raise
             estimate = self._estimate_attempt(self._fallback_output_limit, pricing)
             return self.resource_budget.reserve(
-                estimate, context=BudgetRequestContext(run_id, turn, fallback=True)
+                estimate, context=BudgetRequestContext(run_id, turn, fallback=True), **options
             )
 
     async def run(
