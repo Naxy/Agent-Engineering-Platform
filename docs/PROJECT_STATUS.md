@@ -9,14 +9,19 @@
 
 2026-12-05 接手。接手分支 `feat/phase-8-6-2-async-agent-budget` 位于 `a976125`，工作区干净，保留了两条已有 stash。远程和本地 `main` 均位于 `afb2372`，接手分支领先 43 个提交、落后 0 个提交。8.6.1 和 8.6.2 都在待合入的分支上。
 
-已验收至 10.4。当前分支为 `codex/phase-10-4-sandbox-recovery`，基于 #108 的 `d783403`。远程 `main` 仍在 `afb2372`。
+2026-12-06 按 V2.0 同步 `codex/phase-10-4-sandbox-recovery`，本地与远端实施 HEAD
+一致，均为 `800f33d1cec9738aab62626dabe801d46ddbf99e`。该 HEAD 包含实施提交
+`7cc0797` 与状态更新。远程 `main` 为 `afb237289813ddf57ec9bd6e4ec04f54868b8926`。
+两条既有 stash 保留。当前交付分支 `codex/v2-handoff-review` 在该基线上追加审查文档。
 
 ## 已实现阶段
 
 | 阶段 | 内容、关键模块和测试 | 分支提交及 PR |
 | --- | --- | --- |
 | 8.4 | Multi-Agent JSON Host 权限与状态接口，`multi_agent_host_json.py`、`test_multi_agent_host_json.py` | `1434f44`，[#95](https://github.com/Naxy/Agent-Engineering-Platform/pull/95)，开放，目标为 main |
-| 8.5 | 调度、恢复与父子 Trace，`multi_agent.py` 及 Multi-Agent 测试 | `02abe16`，[#98](https://github.com/Naxy/Agent-Engineering-Platform/pull/98)，开放，目标为 8.5.1 |
+| 8.5 | 执行尝试 Trace，`multi_agent.py` 及 Multi-Agent 测试 | `7028464`，[#96](https://github.com/Naxy/Agent-Engineering-Platform/pull/96)，开放，基于 #95 |
+| 8.5.1 | resume 父跨度与执行相关联的子跨度 | `014b2dd`，[#97](https://github.com/Naxy/Agent-Engineering-Platform/pull/97)，开放，基于 #96 |
+| 8.5.2 | 调度分发与等待跨度 | `02abe16`，[#98](https://github.com/Naxy/Agent-Engineering-Platform/pull/98)，开放，基于 #97 |
 | 8.6.1 | 线程安全的进程内预算与原子预留，`resource_budget.py`、`test_resource_budget.py` | `ff271a9`，[#99](https://github.com/Naxy/Agent-Engineering-Platform/pull/99)，开放，无冲突，基于 8.5.2 |
 | 8.6.2 | 异步模型请求额度、异常和取消结算，`async_agent.py`、`test_async_agent.py` | `a976125`，[#100](https://github.com/Naxy/Agent-Engineering-Platform/pull/100)，开放，无冲突，基于 #99 |
 | 8.6.3 | 统一模型用量、未知用量和预算结算，`token_usage.py`、`test_token_usage.py` | `a9fbf6b`，[#101](https://github.com/Naxy/Agent-Engineering-Platform/pull/101)，开放（草稿），基于 #100 |
@@ -31,7 +36,10 @@
 
 ## 当前任务
 
-Phase 10.4 已验收并提交审查。独立回收进程使用本机进程锁保护活跃容器，按范围清理孤立容器，并把回收动作写入 SQLite。HEAD 在验收提交 `7cc0797` 上追加本次状态更新。
+Phase 10.4 已完成 V2.0 同步复验。#95–109 全部开放、未合并，均可与各自的当前 Base
+合并。#95 有历史失败检查并标记为 unstable，#99–109 为草稿。合并队列与逐项复验见
+[PR 合并计划](phase-10/v2-pr-merge-plan.md)。Phase 10.5 [技术方案](phase-10/phase-10-5-proposal.md)
+等待 Jon 和小G评审。当前实现阶段仍为 10.4。
 
 ## 测试基线
 
@@ -55,6 +63,11 @@ Phase 10.3 于 2026-12-06 验收，专项 45 通过，Python 全量 669 通过�
 
 Phase 10.4 于 2026-12-06 验收，专项 33 通过，Python 全量 671 通过、3 跳过，耗时 120.88 秒。真实 Docker 和 Java 管道已启用，跳过项为符号链接权限限制。Ruff 通过，Spring Boot Maven verify 5 项通过。真实宿主进程崩溃后成功回收，重复扫描安全。
 
+V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过，耗时 121.57 秒。
+跳过项为符号链接权限限制。真实 Docker 29.9.3 与 Java 管道已启用，Spring Boot Maven verify
+5 项通过，Ruff 通过。15 个原始 PR HEAD 的专项测试与 Ruff 均通过。#95 与 #100
+原始提交另行完成全量复验，分别为 569 通过、3 跳过与 595 通过、3 跳过。
+
 ## 已知限制
 
 - 共享预算当前限于单进程，预算本身随进程退出丢失。
@@ -63,13 +76,10 @@ Phase 10.4 于 2026-12-06 验收，专项 33 通过，Python 全量 671 通过�
 - 共享预算、成本账本和审计缓冲区只在同一进程内可见。生产持久化与执行隔离仍在后续路线中。
 - 运行中暂停需在异步 dispatcher 启用，当前模型调用或工具会运行到安全边界。FAILED 检查点和不确定的工具结果仍需人工处理。
 - 崩溃回收需要配置共享本机状态目录并部署独立回收进程。启用前的旧容器和宿主临时文件仍需运维核对。现有进程内工具沿用原权限。
+- V2.0 审查发现共享 Multi-Agent 存储的对象授权、工具账本租约约束、严格预算配置、敏感错误详情和崩溃后临时资源管理问题。严重度、影响与修复建议见 [架构审查](phase-10/v2-architecture-review.md)。
 
 ## 下一阶段
 
-1. 已验收的 8.6.3–8.6.5 按堆叠依赖排队。跟踪 #99、#100 和前置阶段的合入状态。
-2. 审查 8.7。验证暂停、恢复及审批在部署使用的所有异步 worker 上启用。
-3. 审查 Phase 9 的 Spring Boot HTTP 宿主与 8.7 工作进程集成。
-4. 10.1 审查 Coding Agent 验证隔离。
-5. 10.2 审查同步和异步命令工具、模型参数隔离和取消清理。
-6. 10.3 审查 Spring 宿主租户权限和未完成任务准入配额。
-7. 10.4 审查沙箱回收。部署时验证独立回收进程、状态目录权限和审计保留策略。
+1. Jon 审批 PR 顺序、生产启用风险及 Actions 处置后，按 #95 至 #109 逐个处理。
+2. 审查高严重度发现与修复次序。共享租户、严格预算和带副作用的任务上线前按审查结论设定准入条件。
+3. Jon 和小G确认 Phase 10.5 方案及验收范围后，建立独立开发分支。
