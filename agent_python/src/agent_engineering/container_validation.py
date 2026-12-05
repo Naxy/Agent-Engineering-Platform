@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sqlite3
 import stat
 import time
 from contextlib import ExitStack
@@ -46,6 +47,8 @@ def run_container_validation(
     name: str | None,
     *,
     tool_arguments: bytes | None = None,
+    execution_id: str | None = None,
+    operation_id: str | None = None,
 ) -> ValidationResult:
     name = new_container_name() if name is None else name
     if not re.fullmatch(r"aep-validation-[a-f0-9]{32}", name):
@@ -61,8 +64,35 @@ def run_container_validation(
             False, len(message) > output_limit, command,
         )
 
-    with TemporaryDirectory(prefix="aep-validation-") as directory, ExitStack() as ownership:
-        root = Path(directory)
+    with ExitStack() as ownership:
+        attempt = uuid4().hex
+        owner_label = f"{ATTEMPT_LABEL}={attempt}"
+        labels = ("--label", "aep.validation=true", "--label", owner_label)
+        lifecycle = None
+        cleanup_allowed = True
+        if policy.recovery_directory is None:
+            root = Path(ownership.enter_context(TemporaryDirectory(prefix="aep-validation-")))
+        else:
+            from agent_engineering.sandbox_lifecycle import SandboxLifecycle
+            from agent_engineering.sandbox_recovery import SandboxRecovery
+
+            try:
+                recovery = SandboxRecovery(policy.recovery_directory)
+                if not ownership.enter_context(recovery.owner_lock(attempt)):
+                    return failure("sandbox recovery ownership unavailable")
+                lifecycle = SandboxLifecycle(recovery.directory, recovery.scope)
+                root = lifecycle.register(
+                    attempt, name, time.time() + timeout, execution_id, operation_id
+                )
+            except (OSError, ValueError, sqlite3.Error, ValidationError):
+                return failure("sandbox execution registration unavailable")
+            labels += ("--label", f"{SCOPE_LABEL}={recovery.scope}")
+
+            def cleanup_staging() -> None:
+                if cleanup_allowed:
+                    lifecycle.cleanup(attempt)
+
+            ownership.callback(cleanup_staging)
         snapshot = root / "workspace"
         snapshot.mkdir(mode=0o755)
         config = root / "docker-config"
@@ -97,20 +127,8 @@ def run_container_validation(
                            timed_out=image.status == "timed_out")
 
         container_id = None
-        attempt = uuid4().hex
-        owner_label = f"{ATTEMPT_LABEL}={attempt}"
-        labels = ("--label", "aep.validation=true", "--label", owner_label)
-        if policy.recovery_directory is not None:
-            from agent_engineering.sandbox_recovery import SandboxRecovery
-
-            try:
-                recovery = SandboxRecovery(policy.recovery_directory)
-                if not ownership.enter_context(recovery.owner_lock(attempt)):
-                    return failure("sandbox recovery ownership unavailable")
-            except OSError:
-                return failure("sandbox recovery state unavailable")
-            labels += ("--label", f"{SCOPE_LABEL}={recovery.scope}")
         try:
+            cleanup_allowed = False
             result = execute(
                 "container", "create", "--name", name,
                 *labels,
@@ -141,9 +159,14 @@ def run_container_validation(
                     if _CONTAINER_ID.fullmatch(candidate) is None:
                         raise ValidationError(f"sandbox container identity unconfirmed for {name}")
                     container_id = candidate
+                else:
+                    cleanup_allowed = True
                 return failure("sandbox container could not be created",
                                timed_out=result.status == "timed_out")
             container_id = candidate
+            if lifecycle is not None:
+                lifecycle.transition(attempt, "created", container_id=container_id)
+                lifecycle.transition(attempt, "running")
             result = execute("container", "start", "--attach", container_id, limit=output_limit)
             return replace(result, duration_seconds=time.monotonic() - started, command=command)
         finally:
@@ -151,6 +174,7 @@ def run_container_validation(
                 removed = execute("container", "rm", "--force", container_id, cleanup=True)
                 if removed.status != "passed":
                     raise ValidationError(f"sandbox cleanup unconfirmed for {name}")
+                cleanup_allowed = True
 
 
 def _stage_workspace(

@@ -93,6 +93,7 @@ class IsolatedCommandTool:
                 min(self._profile.timeout_seconds, self._runner.policy.max_timeout_seconds),
                 min(self._profile.max_output_bytes, self._runner.policy.max_output_bytes),
                 f"aep-validation-{key}", tool_arguments=payload,
+                execution_id=context.run_id, operation_id=context.tool_call_id,
             )
         except ValidationError as exc:
             raise ToolError(str(exc)) from exc
