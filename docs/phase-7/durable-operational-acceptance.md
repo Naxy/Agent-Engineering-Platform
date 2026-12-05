@@ -6,11 +6,18 @@ The acceptance tests use a local workspace, one SQLite database, and separate Py
 | --- | --- |
 | Process exits after atomic patch replacement | The file contains the replacement, the patch journal remains `STARTED`, and the queue claim remains held until its lease expires. |
 | Replacement dispatcher claims the expired task | It recovers the patch from the observed hash, preserves the proposal and approval snapshots, and persists the final report. Writes using the original run lease and queue claim are rejected. |
+| A file changes before patch reconciliation | The replacement process preserves the external edit, marks the run `NEEDS_REVIEW`, and leaves the old patch operation `UNKNOWN`. Repeated dispatch exhausts the queue retry budget without replaying the patch. |
 | Replacement process exits before acknowledging the queue | The report and terminal run state remain durable. A third process loads the existing report and completes the queue claim without applying the patch or creating another report. |
 | Validation worker exits before persisting its result | A new owner preserves the unresolved operation and requires review when the host has no process-tree quiescence evidence. |
 | Graceful shutdown overlaps a SQLite claim | Shutdown waits for the in-flight claim and its dispatch to finish. Calls after shutdown do not acquire further claims. |
 
 The restart test uses a purpose-built handler to persist the report. The production dispatcher only acknowledges a queue item when the store has a terminal run and a successful `FINAL_REPORT` operation. If either record is missing after the handler returns, the queue uses its configured retry and dead-letter policy. On reclaim after both records were committed, the dispatcher loads the persisted report and acknowledges the queue claim without calling the handler.
+
+These results cover the SQLite dispatch and side-effect recovery boundaries. The
+default `CodingAgentOrchestrator` still executes synchronously. End-to-end
+acceptance for the default Coding Agent requires a production `CodingRunHandler`
+that resumes persisted task-plan progress through `TaskExecutionEngine` and uses
+the durable patch, validation, and report boundaries.
 
 The cross-process scenarios were exercised on Windows with local SQLite and a local filesystem. The validation host still supplies process-tree quiescence evidence. See [Validation Runner](validation-runner.md) for the recovery policy.
 

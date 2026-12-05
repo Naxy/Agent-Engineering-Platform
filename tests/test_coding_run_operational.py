@@ -89,6 +89,13 @@ class _RecoveryHandler:
                 operation_id=_PATCH_ID,
             )
             pytest.fail("expected abrupt exit after replacement")
+        if self.mode == "conflict-review":
+            recovered = await reconcile_interrupted_patch_in_workspace(
+                context, ScopedPatchApplier(workspace), _PATCH_ID
+            )
+            assert recovered.recovery_action is PatchRecoveryAction.NEEDS_REVIEW
+            assert (await context.load_run()).status is CodingRunStatus.NEEDS_REVIEW
+            return None
         if self.mode == "report-crash":
             recovered = await reconcile_interrupted_patch_in_workspace(
                 context, ScopedPatchApplier(workspace), _PATCH_ID
@@ -110,6 +117,10 @@ def _dispatch_in_child(database, root, mode):
     queue_type = _ExitBeforeQueueCompletion if mode == "report-crash" else SQLiteRunQueue
     dispatcher = _dispatcher(database, mode, _RecoveryHandler(root, mode), queue_type=queue_type)
     result = asyncio.run(dispatcher.run_once())
+    if mode == "conflict-review":
+        assert result.task.status in {QueueTaskStatus.PENDING, QueueTaskStatus.DEAD}
+        assert "requires a terminal run and final report" in result.error
+        return
     assert result is not None and result.error is None
     assert result.task.status is QueueTaskStatus.COMPLETED
     assert result.result == {"patch_recovered": True}
@@ -218,6 +229,34 @@ def test_patch_and_report_survive_process_loss_and_queue_reclaim(tmp_path):
     assert store.load_operation(_REPORT_ID) == report
     assert len(store.list_operations(_RUN_ID)) == 2
     assert target.read_text(encoding="utf-8") == "value = 2\n"
+
+
+def test_reclaimed_patch_conflict_preserves_external_edit_through_dead_letter(tmp_path):
+    root, target, _, proposal, approval, _, _ = setup(tmp_path)
+    database = tmp_path / "conflict.sqlite"
+    _prepare_run(database, proposal, approval)
+    store = SQLiteCodingRunStore(database)
+    leases = SQLiteWorkerLeaseStore(database)
+    queue = SQLiteRunQueue(database)
+
+    crashed = _run_child(database, root, "patch-crash")
+    assert crashed.returncode == 81, crashed.stderr
+    prior_lease = leases.load(_RUN_ID)
+    prior_claim = queue.load(_RUN_ID)
+    assert prior_lease is not None and prior_claim is not None
+    assert store.load_operation(_PATCH_ID).status is CodingOperationStatus.STARTED
+    target.write_text("external edit\n", encoding="utf-8")
+    _wait_for_expiry(prior_lease.expires_at, prior_claim.lease_expires_at)
+
+    for expected in (QueueTaskStatus.PENDING, QueueTaskStatus.DEAD):
+        recovered = _run_child(database, root, "conflict-review")
+        assert recovered.returncode == 0, recovered.stderr
+        assert queue.load(_RUN_ID).status is expected
+        assert store.load_run(_RUN_ID).status is CodingRunStatus.NEEDS_REVIEW
+        operations = store.list_operations(_RUN_ID)
+        assert len(operations) == 1
+        assert operations[0].status is CodingOperationStatus.UNKNOWN
+        assert target.read_text(encoding="utf-8") == "external edit\n"
 
 
 def test_shutdown_drains_in_flight_sqlite_claim(tmp_path):
