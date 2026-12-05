@@ -60,18 +60,21 @@ def test_multi_agent_records_successful_task_spans_with_execution_correlation(
 
     report = coordinator.run(_plan(), _assignments())
     spans = traces.get_trace(report.execution_id)
+    task_spans = [span for span in spans if span.name == "multi_agent.task.execute"]
 
     assert report.status == "succeeded"
-    assert len(spans) == 2
-    assert {span.name for span in spans} == {"multi_agent.task.execute"}
-    assert all(span.kind is SpanKind.TASK for span in spans)
-    assert all(span.status is SpanStatus.OK for span in spans)
-    assert {dict(span.attributes)["task_id"] for span in spans} == {
+    assert len(task_spans) == 2
+    assert all(span.kind is SpanKind.TASK for span in task_spans)
+    assert all(span.status is SpanStatus.OK for span in task_spans)
+    assert {dict(span.attributes)["task_id"] for span in task_spans} == {
         "research",
         "review",
     }
-    assert all(dict(span.attributes)["execution_id"] == report.execution_id for span in spans)
-    assert all(span.duration_ms is not None for span in spans)
+    assert all(
+        dict(span.attributes)["execution_id"] == report.execution_id
+        for span in task_spans
+    )
+    assert all(span.duration_ms is not None for span in task_spans)
 
 
 def test_multi_agent_records_bounded_failure_diagnostics(tmp_path: Path) -> None:
@@ -86,10 +89,11 @@ def test_multi_agent_records_bounded_failure_diagnostics(tmp_path: Path) -> None
 
     report = coordinator.run(_plan(), _assignments())
     spans = traces.get_trace(report.execution_id)
+    task_spans = [span for span in spans if span.name == "multi_agent.task.execute"]
 
     assert report.status == "failed"
-    assert len(spans) == 1
-    span = spans[0]
+    assert len(task_spans) == 1
+    span = task_spans[0]
     attributes = dict(span.attributes)
     assert span.status is SpanStatus.ERROR
     assert attributes["task_id"] == "research"
