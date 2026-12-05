@@ -372,18 +372,79 @@ class MultiAgentCoordinator:
             ),
             lease_seconds=self.lease_seconds,
         )
+        def record_scheduler_span(
+            name: str,
+            *,
+            span_started_at: str,
+            span_started_clock: float,
+            attributes: Mapping[str, str | int | float | bool | None],
+            status: SpanStatus = SpanStatus.OK,
+        ) -> None:
+            if self.trace_store is None:
+                return
+            safe_attributes = {
+                key: value
+                for key, value in attributes.items()
+                if key not in {"task_description", "result", "error_message"}
+            }
+            safe_attributes["duration_ms"] = max(
+                0.0, (time.perf_counter() - span_started_clock) * 1000
+            )
+            try:
+                self.trace_store.append(
+                    TraceSpan.create(
+                        trace_id=execution_id,
+                        name=name,
+                        kind=SpanKind.INTERNAL,
+                        parent_span_id=parent_span_id,
+                        status=status,
+                        started_at=span_started_at,
+                        ended_at=datetime.now(UTC).isoformat(),
+                        attributes=safe_attributes,
+                    )
+                )
+            except Exception:
+                # Scheduler observability is best-effort and never controls dispatch.
+                return
+
         active: set[Future[TaskExecutionResult]] = set()
         try:
             with ThreadPoolExecutor(max_workers=self.max_parallel_tasks) as pool:
                 while True:
+                    dispatch_started_at = datetime.now(UTC).isoformat()
+                    dispatch_started_clock = time.perf_counter()
+                    claimed = 0
                     while len(active) < self.max_parallel_tasks:
                         claim = engine.claim_next(execution_id, self.owner_id)
                         if claim is None:
                             break
                         active.add(pool.submit(engine.execute_claim, claim))
+                        claimed += 1
+                    record_scheduler_span(
+                        "multi_agent.scheduler.dispatch",
+                        span_started_at=dispatch_started_at,
+                        span_started_clock=dispatch_started_clock,
+                        attributes={
+                            "claimed_tasks": claimed,
+                            "active_workers": len(active),
+                            "max_parallel_tasks": self.max_parallel_tasks,
+                        },
+                    )
                     if not active:
                         break
+                    wait_started_at = datetime.now(UTC).isoformat()
+                    wait_started_clock = time.perf_counter()
                     finished, active = wait(active, return_when=FIRST_COMPLETED)
+                    record_scheduler_span(
+                        "multi_agent.scheduler.wait",
+                        span_started_at=wait_started_at,
+                        span_started_clock=wait_started_clock,
+                        attributes={
+                            "completed_futures": len(finished),
+                            "remaining_workers": len(active),
+                            "max_parallel_tasks": self.max_parallel_tasks,
+                        },
+                    )
                     for future in finished:
                         future.result()
         except Exception as exc:
