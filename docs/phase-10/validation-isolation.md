@@ -46,7 +46,8 @@ Windows 使用 Docker Desktop 的 Linux 引擎。
 
 部署需要可信的本机 Docker 引擎和镜像，每次验证使用独立容器和输入副本。
 其他 Agent 工具沿用各自权限。容器共享宿主内核。宿主进程强制退出后，
-已启动的容器可能仍在运行，需要按审计信息核对。
+可使用已配置的独立回收服务停止遗留容器。
+[沙箱容器崩溃回收](sandbox-recovery.md)
 [Docker 运行参数](https://docs.docker.com/reference/cli/docker/container/run/) · [资源限制](https://docs.docker.com/engine/containers/resource_constraints/)
 
 ## 审计与恢复

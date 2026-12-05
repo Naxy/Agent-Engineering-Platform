@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import time
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,14 +21,16 @@ from agent_engineering.validation import (
     ValidationRunner,
 )
 
-_ENGINE_HOST = (
-    "npipe:////./pipe/dockerDesktopLinuxEngine"
-    if os.name == "nt" else "unix:///var/run/docker.sock"
-)
 _ENGINE_INFO = "{{.OSType}} {{.MemoryLimit}} {{.SwapLimit}} {{.CPUCfsQuota}} {{.PidsLimit}}"
 _CLEANUP_TIMEOUT = 5.0
 _CONTAINER_ID = re.compile(r"[a-f0-9]{64}")
 TOOL_ARGUMENTS_FILE = ".aep-tool-arguments.json"
+ENGINE_HOST = (
+    "npipe:////./pipe/dockerDesktopLinuxEngine"
+    if os.name == "nt" else "unix:///var/run/docker.sock"
+)
+SCOPE_LABEL = "aep.validation.recovery"
+ATTEMPT_LABEL = "aep.validation.attempt"
 
 
 def new_container_name() -> str:
@@ -58,7 +61,7 @@ def run_container_validation(
             False, len(message) > output_limit, command,
         )
 
-    with TemporaryDirectory(prefix="aep-validation-") as directory:
+    with TemporaryDirectory(prefix="aep-validation-") as directory, ExitStack() as ownership:
         root = Path(directory)
         snapshot = root / "workspace"
         snapshot.mkdir(mode=0o755)
@@ -71,7 +74,7 @@ def run_container_validation(
         if any(character in str(snapshot) for character in (',', '"', '\r', '\n')):
             return failure("sandbox temporary path is incompatible with Docker mount syntax")
 
-        docker = (policy.docker_executable, "--host", _ENGINE_HOST, "--config", str(config))
+        docker = (policy.docker_executable, "--host", ENGINE_HOST, "--config", str(config))
         environment = runner._build_environment({})
 
         def execute(*args: str, limit: int = 4096, cleanup: bool = False) -> ValidationResult:
@@ -94,11 +97,23 @@ def run_container_validation(
                            timed_out=image.status == "timed_out")
 
         container_id = None
-        owner_label = f"aep.validation.attempt={uuid4().hex}"
+        attempt = uuid4().hex
+        owner_label = f"{ATTEMPT_LABEL}={attempt}"
+        labels = ("--label", "aep.validation=true", "--label", owner_label)
+        if policy.recovery_directory is not None:
+            from agent_engineering.sandbox_recovery import SandboxRecovery
+
+            try:
+                recovery = SandboxRecovery(policy.recovery_directory)
+                if not ownership.enter_context(recovery.owner_lock(attempt)):
+                    return failure("sandbox recovery ownership unavailable")
+            except OSError:
+                return failure("sandbox recovery state unavailable")
+            labels += ("--label", f"{SCOPE_LABEL}={recovery.scope}")
         try:
             result = execute(
                 "container", "create", "--name", name,
-                "--label", "aep.validation=true", "--label", owner_label,
+                *labels,
                 "--pull=never", "--read-only",
                 "--network=none", "--ipc=none", "--cap-drop=ALL", "--user=65534:65534",
                 "--security-opt=no-new-privileges=true", "--security-opt=seccomp=builtin",

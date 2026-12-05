@@ -35,6 +35,8 @@ def _profile_fingerprint(runner: ValidationRunner, profile: ValidationProfile) -
     if profile.sandbox is None:
         # Preserve old fingerprints for durable local validation records.
         del profile_config["sandbox"]
+    elif profile.sandbox.recovery_directory is None:
+        del profile_config["sandbox"]["recovery_directory"]
     payload = {
         "workspace": str(runner.workspace.root),
         "profile": profile_config,

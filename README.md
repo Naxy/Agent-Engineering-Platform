@@ -131,6 +131,7 @@ agent-engineering-platform/
 - [Phase 10.1 · 验证命令隔离](docs/phase-10/validation-isolation.md)
 - [Phase 10.2 · 通用工具命令隔离](docs/phase-10/isolated-tools.md)
 - [Phase 10.3 · Spring 宿主租户权限与配额](docs/phase-10/tenant-governance.md)
+- [Phase 10.4 · 沙箱容器崩溃回收](docs/phase-10/sandbox-recovery.md)
 - [Phase 8.5.2 · Multi-Agent 调度 Trace](docs/phase-8/multi-agent-tracing.md)
 - [Phase 8.4 · Multi-Agent JSON 宿主接口](docs/phase-8/multi-agent-host-json.md)
 - [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)
