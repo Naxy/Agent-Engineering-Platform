@@ -8,6 +8,7 @@ from agent_engineering.resource_budget import (
     ResourceBudget,
     ResourceBudgetExceeded,
     ResourceBudgetPolicy,
+    ResourceBudgetRemaining,
     ResourceUsage,
 )
 
@@ -50,7 +51,7 @@ def test_settlement_replaces_estimate_with_actual_usage() -> None:
     )
     assert snapshot.usage == ResourceUsage(1, 350, 120, 0.08)
     assert snapshot.reserved == ResourceUsage()
-    assert snapshot.remaining == ResourceUsage(1, 650, 380, 0.17)
+    assert snapshot.remaining == ResourceBudgetRemaining(1, 650, 380, 0.17)
 
 
 def test_actual_provider_usage_is_recorded_even_when_it_exceeds_estimate() -> None:
@@ -125,3 +126,13 @@ def test_policy_rejects_non_finite_or_negative_cost() -> None:
     for value in (-0.1, float("inf"), float("nan"), True):
         with pytest.raises(ValueError):
             ResourceBudgetPolicy(max_cost_usd=value)  # type: ignore[arg-type]
+
+
+
+def test_unconfigured_budget_dimensions_are_reported_as_unbounded() -> None:
+    budget = ResourceBudget(ResourceBudgetPolicy(max_model_requests=3))
+    remaining = budget.snapshot().remaining
+    assert remaining.model_requests == 3
+    assert remaining.input_tokens is None
+    assert remaining.output_tokens is None
+    assert remaining.cost_usd is None
