@@ -15,7 +15,13 @@ from agent_engineering.coding_run_worker import (
     AsyncCodingRunWorker,
     CodingRunExecutionContext,
 )
-from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
+from agent_engineering.durable_coding import (
+    CodingOperationKind,
+    CodingOperationRecord,
+    CodingOperationStatus,
+    CodingRunRecord,
+    CodingRunStatus,
+)
 from agent_engineering.queue import InMemoryRunQueue, QueueTaskStatus, SQLiteRunQueue
 from agent_engineering.worker import (
     SQLiteWorkerLeaseStore,
@@ -196,16 +202,41 @@ def test_worker_cancellation_releases_run_lease(tmp_path):
     asyncio.run(scenario())
 
 
+async def persist_report(context, *, operation_id, sequence, result):
+    now = datetime.now(UTC)
+    intent = await context.create_operation(CodingOperationRecord(
+        operation_id=operation_id,
+        run_id=context.run_id,
+        task_id=None,
+        kind=CodingOperationKind.FINAL_REPORT,
+        sequence=sequence,
+        status=CodingOperationStatus.INTENT,
+        input_fingerprint="test-report",
+        result_json=None,
+        version=0,
+        created_at=now,
+        updated_at=now,
+    ))
+    started = await context.save_operation(
+        intent.transition(CodingOperationStatus.STARTED), expected_version=intent.version
+    )
+    return await context.save_operation(
+        started.transition(CodingOperationStatus.SUCCEEDED, result=result),
+        expected_version=started.version,
+    )
+
+
 def test_dispatcher_persists_run_before_queueing_and_completes_it(tmp_path):
     class Handler:
         async def execute(self, context):
             current = await context.load_run()
             assert current is not None
-            updated = current.transition(
-                CodingRunStatus.PREPARING, now=datetime.now(UTC)
+            updated = current.transition(CodingRunStatus.FAILED)
+            await persist_report(
+                context, operation_id="final", sequence=0, result={"reason": "preflight failure"}
             )
             await context.save_run(updated, expected_version=current.version)
-            return "prepared"
+            return "reported"
 
     async def scenario():
         database, store, _, worker = build_worker(tmp_path, Handler())
@@ -228,12 +259,42 @@ def test_dispatcher_persists_run_before_queueing_and_completes_it(tmp_path):
 
         assert outcome is not None
         assert outcome.task.status == QueueTaskStatus.COMPLETED
-        assert outcome.result == "prepared"
-        assert store.load_run(record.run_id).status == CodingRunStatus.PREPARING
+        assert outcome.result == "reported"
+        assert store.load_run(record.run_id).status == CodingRunStatus.FAILED
         reloaded_queue = SQLiteRunQueue(database)
         persisted_task = reloaded_queue.load(record.run_id)
         assert persisted_task is not None
         assert persisted_task.status == QueueTaskStatus.COMPLETED
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("missing", ["terminal run", "final report"])
+def test_dispatcher_retries_when_completion_evidence_is_missing(tmp_path, missing):
+    class Handler:
+        async def execute(self, context):
+            if missing == "terminal run":
+                await persist_report(
+                    context, operation_id="final", sequence=0, result={"premature": True}
+                )
+            else:
+                current = await context.load_run()
+                await context.save_run(
+                    current.transition(CodingRunStatus.FAILED), expected_version=current.version
+                )
+            return "returned"
+
+    async def scenario():
+        database, store, _, worker = build_worker(tmp_path, Handler())
+        dispatcher = DurableCodingRunDispatcher(
+            queue=SQLiteRunQueue(database), store=store, worker=worker,
+            owner_id="coding-dispatcher", retry_delay_seconds=0,
+        )
+        await dispatcher.submit(make_run())
+        result = await dispatcher.run_once()
+        assert result.task.status is QueueTaskStatus.PENDING
+        assert result.result is None
+        assert missing in result.error
 
     asyncio.run(scenario())
 
