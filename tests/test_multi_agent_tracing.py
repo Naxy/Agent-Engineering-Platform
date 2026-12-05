@@ -122,3 +122,47 @@ def test_trace_store_failure_never_changes_multi_agent_task_outcome(tmp_path: Pa
     report = coordinator.run(_plan(), _assignments())
 
     assert report.status == "succeeded"
+
+
+
+def test_multi_agent_parent_span_correlates_child_task_spans(tmp_path: Path) -> None:
+    traces = InMemoryTraceStore()
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "tasks.sqlite"),
+        {"researcher": _Role(), "reviewer": _Role()},
+        owner_id="worker",
+        trace_store=traces,
+    )
+
+    report = coordinator.run(_plan(), _assignments())
+    spans = traces.get_trace(report.execution_id)
+    parents = [span for span in spans if span.name == "multi_agent.execution.resume"]
+    children = [span for span in spans if span.name == "multi_agent.task.execute"]
+
+    assert report.status == "succeeded"
+    assert len(parents) == 1
+    assert parents[0].kind is SpanKind.AGENT
+    assert parents[0].status is SpanStatus.OK
+    assert parents[0].parent_span_id is None
+    assert len(children) == 2
+    assert all(span.parent_span_id == parents[0].span_id for span in children)
+    assert all(span.trace_id == parents[0].trace_id for span in children)
+
+
+def test_multi_agent_parent_span_reports_failed_execution(tmp_path: Path) -> None:
+    traces = InMemoryTraceStore()
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "tasks.sqlite"),
+        {"researcher": _Role(fail=True), "reviewer": _Role()},
+        owner_id="worker",
+        max_parallel_tasks=1,
+        trace_store=traces,
+    )
+
+    report = coordinator.run(_plan(), _assignments())
+    spans = traces.get_trace(report.execution_id)
+    parent = next(span for span in spans if span.name == "multi_agent.execution.resume")
+
+    assert report.status == "failed"
+    assert parent.status is SpanStatus.ERROR
+    assert dict(parent.attributes)["execution_status"] == "error"
