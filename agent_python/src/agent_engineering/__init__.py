@@ -31,6 +31,7 @@ from agent_engineering.coding_agent import (
     CodingRunReport,
     CodingTaskOutcome,
 )
+from agent_engineering.coding_host import CodingHostService, CodingHostStatus
 from agent_engineering.coding_plan import (
     ApprovalConflict,
     CodingPlanError,
@@ -425,6 +426,8 @@ __all__ = [
     "ApprovalConflict",
     "CodingAgentError",
     "CodingAgentOrchestrator",
+    "CodingHostService",
+    "CodingHostStatus",
     "CodingOperationKind",
     "CodingOperationRecord",
     "CodingOperationStatus",

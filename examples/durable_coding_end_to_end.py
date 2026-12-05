@@ -90,7 +90,11 @@ async def _run_demo(directory: Path, *, review: bool) -> int:
     target.write_text(_ORIGINAL, encoding="utf-8", newline="\n")
     workspace = ae.LocalRepositoryWorkspace(root)
     agent = _build_agent(workspace)
-    proposal = agent.prepare(ae.CodingTaskRequest(
+    database = directory / "coding.sqlite"
+    host = ae.CodingHostService(
+        database, agent, repository_id=_REPOSITORY_ID, owner_id="demo-host",
+    )
+    proposal = await host.submit(_RUN_ID, ae.CodingTaskRequest(
         repository_id=_REPOSITORY_ID,
         goal="End the greeting with an exclamation mark.",
         repository_context=workspace.read_file(_PATH),
@@ -110,24 +114,22 @@ async def _run_demo(directory: Path, *, review: bool) -> int:
         _emit("approval_declined")
         return 0
 
-    approval = ae.PlanApprovalService(ae.InMemoryPlanApprovalStore()).approve(
-        proposal,
+    submitted = await host.approve(
+        _RUN_ID, expected_fingerprint=proposal.fingerprint,
         approved_by="offline-demo-operator",
-        approved_write_scopes=(ae.TaskWriteScope("punctuate", (_PATH,)),),
-        approved_validation_profiles=(_PROFILE,),
+        write_scopes=(ae.TaskWriteScope("punctuate", (_PATH,)),),
+        validation_profiles=(_PROFILE,),
     )
-    database = directory / "coding.sqlite"
-    dispatcher = ae.create_sqlite_coding_dispatcher(
-        database, agent, repository_id=_REPOSITORY_ID, owner_id="demo-worker",
+    _emit(
+        "submitted", run_id=submitted.run_id,
+        queue_status=submitted.queue_status.value if submitted.queue_status else None,
     )
-    submitted = await dispatcher.submit_approved(_RUN_ID, proposal, approval)
-    _emit("submitted", run_id=submitted.run_id, queue_status=submitted.status.value)
-    dispatched = await dispatcher.run_once()
+    dispatched = await host.dispatcher.run_once()
     if dispatched is None or dispatched.task.status is not ae.QueueTaskStatus.COMPLETED:
         _emit("dispatch_incomplete", run_id=_RUN_ID, error=dispatched.error if dispatched else None)
         return 1
 
-    reader = ae.create_sqlite_coding_dispatcher(
+    reader = ae.CodingHostService(
         database, agent, repository_id=_REPOSITORY_ID, owner_id="demo-report-reader",
     )
     report = await reader.load_report(_RUN_ID)
