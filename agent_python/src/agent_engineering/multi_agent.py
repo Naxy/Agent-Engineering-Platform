@@ -214,7 +214,6 @@ class _RoleExecutor:
                 raise _RoleExecutionError("role result is not valid UTF-8 text") from exc
             if size > _MAX_RESULT_BYTES:
                 raise _RoleExecutionError("role result exceeds the byte limit")
-            context.ensure_current()
         except Exception as exc:
             self._record_attempt(
                 execution_id=context.plan_id,
@@ -228,6 +227,7 @@ class _RoleExecutor:
             if isinstance(exc, _RoleExecutionError):
                 raise
             raise _RoleExecutionError(f"role raised {type(exc).__name__[:100]}") from exc
+        context.ensure_current()
         self._record_attempt(
             execution_id=context.plan_id,
             task_id=task.task_id,
