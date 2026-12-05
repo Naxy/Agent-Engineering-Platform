@@ -24,7 +24,11 @@ class DurableCodingDispatchResult:
 
 
 class DurableCodingRunDispatcher:
-    """Submit durable coding runs and dispatch them with queue heartbeats."""
+    """Submit durable coding runs and dispatch them with queue heartbeats.
+
+    With SQLite backends, the run store, worker lease store, and queue must use
+    the same database file so run fencing and queue ownership share one host DB.
+    """
 
     def __init__(
         self,
