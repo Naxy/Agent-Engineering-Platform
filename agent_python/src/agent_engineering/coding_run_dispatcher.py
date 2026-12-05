@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from agent_engineering.coding_run_store import CodingRunStore
 from agent_engineering.coding_run_worker import AsyncCodingRunWorker
-from agent_engineering.durable_coding import CodingRunRecord
+from agent_engineering.durable_coding import (
+    CodingOperationKind,
+    CodingOperationStatus,
+    CodingRunRecord,
+    CodingRunStatus,
+)
 from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
-from agent_engineering.worker import WorkerLeaseLost, WorkerLeaseUnavailable
+from agent_engineering.worker import WorkerLeaseLost
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +33,7 @@ class DurableCodingDispatchResult:
 class DurableCodingRunDispatcher:
     """Submit durable coding runs and dispatch them with queue heartbeats.
 
+    Queue completion requires a terminal run and a committed final report.
     With SQLite backends, the run store, worker lease store, and queue must use
     the same database file so run fencing and queue ownership share one host DB.
     """
@@ -57,7 +65,7 @@ class DurableCodingRunDispatcher:
         self.retry_delay_seconds = retry_delay_seconds
         self.event_handler = event_handler
         self._stop = asyncio.Event()
-        self._active: set[asyncio.Task] = set()
+        self._active: dict[asyncio.Task, asyncio.Future[None]] = {}
 
     def _emit(self, event: str, run_id: str) -> None:
         if self.event_handler is None:
@@ -84,6 +92,18 @@ class DurableCodingRunDispatcher:
         """Claim one queue item, execute it, and finalize under the queue lease."""
         if self._stop.is_set():
             return None
+        current_task = asyncio.current_task()
+        finished = asyncio.get_running_loop().create_future()
+        if current_task is not None:
+            self._active[current_task] = finished
+        try:
+            return await self._dispatch_once()
+        finally:
+            if current_task is not None:
+                self._active.pop(current_task)
+            finished.set_result(None)
+
+    async def _dispatch_once(self) -> DurableCodingDispatchResult | None:
         task = await asyncio.to_thread(
             self.queue.claim, self.owner_id, self.queue_lease_seconds
         )
@@ -94,9 +114,6 @@ class DurableCodingRunDispatcher:
         claim_lock = asyncio.Lock()
         claim_lost = asyncio.Event()
         stop_heartbeat = asyncio.Event()
-        current_task = asyncio.current_task()
-        if current_task is not None:
-            self._active.add(current_task)
 
         async def heartbeat() -> None:
             interval = self.queue_lease_seconds / 3
@@ -135,9 +152,15 @@ class DurableCodingRunDispatcher:
         try:
             ensure_claim()
             try:
-                result = await self.worker.run(task.run_id, run_guard=ensure_claim)
-            except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
-                return await self._retry(current_claim, claim_lock, exc)
+                report = await asyncio.to_thread(self._completed_report, task.run_id)
+                if report is None:
+                    result = await self.worker.run(task.run_id, run_guard=ensure_claim)
+                    if await asyncio.to_thread(self._completed_report, task.run_id) is None:
+                        raise ValueError(
+                            "queue completion requires a terminal run and final report"
+                        )
+                else:
+                    result = report
             except Exception as exc:
                 return await self._retry(current_claim, claim_lock, exc)
 
@@ -156,11 +179,23 @@ class DurableCodingRunDispatcher:
             )
         finally:
             stop_heartbeat.set()
-            try:
-                await asyncio.shield(heartbeat_task)
-            finally:
-                if current_task is not None:
-                    self._active.discard(current_task)
+            await asyncio.shield(heartbeat_task)
+
+    def _completed_report(self, run_id: str) -> dict[str, Any] | None:
+        run = self.store.load_run(run_id)
+        if run is None or run.status not in {
+            CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED, CodingRunStatus.REJECTED,
+        }:
+            return None
+        # Both the terminal run and a successful report are immutable once committed.
+        for operation in reversed(self.store.list_operations(run_id)):
+            if (
+                operation.kind is CodingOperationKind.FINAL_REPORT
+                and operation.status is CodingOperationStatus.SUCCEEDED
+                and operation.result_json is not None
+            ):
+                return json.loads(operation.result_json)
+        return None
 
     async def _retry(
         self,
@@ -201,6 +236,7 @@ class DurableCodingRunDispatcher:
     async def shutdown(self) -> None:
         """Stop future claims and wait for currently executing dispatch calls."""
         self._stop.set()
-        active = [task for task in self._active if task is not asyncio.current_task()]
+        caller = asyncio.current_task()
+        active = [finished for task, finished in self._active.items() if task is not caller]
         if active:
-            await asyncio.gather(*(asyncio.shield(task) for task in active))
+            await asyncio.gather(*(asyncio.shield(finished) for finished in active))

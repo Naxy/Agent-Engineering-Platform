@@ -48,12 +48,30 @@ from agent_engineering.coding_run_dispatcher import (
     DurableCodingDispatchResult,
     DurableCodingRunDispatcher,
 )
+from agent_engineering.coding_run_patch_executor import (
+    DurablePatchExecution,
+    apply_patch_durably,
+    reconcile_interrupted_patch,
+    reconcile_interrupted_patch_in_workspace,
+)
+from agent_engineering.coding_run_reconciliation import (
+    PatchReconciliation,
+    PatchReconciliationState,
+    PatchRecoveryAction,
+    ValidationRecoveryAction,
+    decide_interrupted_validation_recovery,
+    reconcile_patch_hashes,
+)
 from agent_engineering.coding_run_store import (
     CodingRunLeaseRejected,
     CodingRunStore,
     CodingRunStoreConflict,
     CodingRunStoreError,
     SQLiteCodingRunStore,
+)
+from agent_engineering.coding_run_validation_executor import (
+    reconcile_interrupted_validation,
+    run_validation_durably,
 )
 from agent_engineering.coding_run_worker import (
     AsyncCodingRunWorker,
@@ -229,6 +247,7 @@ from agent_engineering.worker import (
     WorkerLeaseStore,
     WorkerLeaseUnavailable,
 )
+from agent_engineering.workspace_mutation import WorkspaceMutationBusy
 
 __all__ = [
     "Agent",
@@ -287,6 +306,18 @@ __all__ = [
     "CodingRunHandler",
     "DurableCodingDispatchResult",
     "DurableCodingRunDispatcher",
+    "DurablePatchExecution",
+    "apply_patch_durably",
+    "reconcile_interrupted_patch",
+    "reconcile_interrupted_patch_in_workspace",
+    "reconcile_interrupted_validation",
+    "run_validation_durably",
+    "PatchRecoveryAction",
+    "PatchReconciliation",
+    "PatchReconciliationState",
+    "ValidationRecoveryAction",
+    "decide_interrupted_validation_recovery",
+    "reconcile_patch_hashes",
     "AsyncDispatchResult",
     "AsyncRunDispatcher",
     "DispatchEvent",
@@ -364,6 +395,7 @@ __all__ = [
     "TraceConflict",
     "TraceSpan",
     "TraceStore",
+    "WorkspaceMutationBusy",
     "WorkerLease",
     "WorkerLeaseLost",
     "WorkerLeaseStore",
