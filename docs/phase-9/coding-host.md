@@ -16,6 +16,25 @@
 `host.dispatcher` 执行，沿用租约、补丁和验证边界。网络协议与 Java 接入属于
 后续的宿主适配工作。
 
+## JSON 宿主接口
+
+`CodingHostJsonAdapter.handle(message, principal)` 接收 UTF-8 请求并返回 JSON 字节。
+版本 1 提供 `submit`、`proposal`、`approve`、`status` 和 `report`。例如：
+
+```json
+{"version":1,"id":"lookup-1","method":"status","params":{"run_id":"run-123"}}
+```
+
+响应包含同一个请求 ID，以及 `result` 或稳定的 `error` 代码。审批请求发送
+`expected_fingerprint`，并可选择 `write_scopes` 和 `validation_profiles`。
+适配器从宿主传入的 `CodingHostPrincipal` 获取审批人和允许的方法。
+调用方的 JSON 字段不能更改身份、权限或仓库。宿主需要在调用前完成身份验证，
+并决定是否开放包含源码差异的 `report` 权限。
+
+`serve_json_lines(source, destination, principal)` 可接入宿主创建的二进制管道，
+每行一条请求和一条响应。请求上限为 64 KiB，超限会返回错误并结束该会话。
+宿主可将该接口作为今后 Java 进程的协议边界。
+
 提交在方案保存前中断时，可使用同一运行 ID 和请求重试。审批已保存而发布失败时，
 状态会显示已批准且没有队列项。以同一审批人、指纹、范围和验证配置重试
 `approve` 即可发布现有决定。待审批阶段不领取执行任务。

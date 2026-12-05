@@ -33,6 +33,10 @@ class CodingHostStatus:
     queue_status: QueueTaskStatus | None
 
 
+class CodingHostConflict(ValueError):
+    """The request conflicts with the durable review state."""
+
+
 class CodingHostService:
     """Expose submission, approval, and inspection for one host-bound repository."""
 
@@ -104,7 +108,7 @@ class CodingHostService:
             if run.repository_id != self.repository_id:
                 raise KeyError(run_id)
             if run.proposal is None or run.proposal.fingerprint != expected_fingerprint:
-                raise ValueError("approval must match the persisted proposal fingerprint")
+                raise CodingHostConflict("approval must match the persisted proposal fingerprint")
             return run.proposal
 
         async def persist(context: CodingRunExecutionContext) -> CodingRunRecord:
@@ -115,7 +119,7 @@ class CodingHostService:
             if run.approval is not None:
                 return run
             if run.status is not CodingRunStatus.AWAITING_APPROVAL:
-                raise ValueError("run is not awaiting approval")
+                raise CodingHostConflict("run is not awaiting approval")
             approval = PlanApprovalService(InMemoryPlanApprovalStore()).approve(
                 proposal, approved_by=actor, approved_write_scopes=write_scopes,
                 approved_validation_profiles=validation_profiles,
@@ -136,7 +140,7 @@ class CodingHostService:
             approval.approved_by != actor or approval.approved_write_scopes != write_scopes
             or approval.approved_validation_profiles != validation_profiles
         ):
-            raise ValueError("run already has a different approval decision")
+            raise CodingHostConflict("run already has a different approval decision")
         await self.dispatcher.submit_approved(run_id, proposal, approval)
         return await self.load_status(run_id)
 
