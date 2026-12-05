@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -220,5 +221,5 @@ def test_observe_sha256_uses_workspace_policy_and_handles_missing_file(tmp_path)
     expected = hashlib.sha256(target.read_bytes()).hexdigest()
     assert applier.observe_sha256("src/app.py") == expected
     assert applier.observe_sha256("src/missing.py") is None
-    with pytest.raises(Exception):
+    with pytest.raises(PatchApplicationError):
         applier.observe_sha256("../outside.py")
