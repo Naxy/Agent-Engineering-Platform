@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from agent_engineering.coding_plan import CodingTaskRequest
 from agent_engineering.coding_run_dispatcher import DurableCodingRunDispatcher
 from agent_engineering.coding_run_store import (
     CodingRunStoreConflict,
@@ -14,7 +15,6 @@ from agent_engineering.coding_run_worker import (
     AsyncCodingRunWorker,
     CodingRunExecutionContext,
 )
-from agent_engineering.coding_plan import CodingTaskRequest
 from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
 from agent_engineering.queue import InMemoryRunQueue, QueueTaskStatus
 from agent_engineering.worker import (
@@ -140,7 +140,7 @@ def test_dispatcher_persists_run_before_queueing_and_completes_it(tmp_path):
             return "prepared"
 
     async def scenario():
-        database, store, _, worker = build_worker(tmp_path, Handler())
+        _, store, _, worker = build_worker(tmp_path, Handler())
         queue = InMemoryRunQueue()
         dispatcher = DurableCodingRunDispatcher(
             queue=queue,
