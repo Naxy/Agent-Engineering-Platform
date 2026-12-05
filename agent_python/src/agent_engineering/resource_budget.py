@@ -6,10 +6,10 @@ process, but do not coordinate independent hosts or survive process restarts.
 
 from __future__ import annotations
 
-import math
-import threading
 from dataclasses import dataclass
 from decimal import Decimal
+import math
+import threading
 
 
 _DIMENSIONS = (
