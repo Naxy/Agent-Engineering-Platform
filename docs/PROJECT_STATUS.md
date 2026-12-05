@@ -27,10 +27,11 @@
 | 10.1 | Coding Agent 验证隔离、超时清理与操作审计，`container_validation.py`、`validation.py` 及对应测试 | `b968af7`，[#106](https://github.com/Naxy/Agent-Engineering-Platform/pull/106)，开放（草稿），基于 #105 |
 | 10.2 | 同步和异步工具的容器命令适配、JSON 输入及取消清理，`isolated_tools.py` 及对应测试 | `1e44888`，[#107](https://github.com/Naxy/Agent-Engineering-Platform/pull/107)，开放（草稿），基于 #106 |
 | 10.3 | 租户成员与角色、租户任务命名空间及原子准入配额，`TenantDirectory.java`、`run_host_json.py`、`queue.py` | `c1f8106`，[#108](https://github.com/Naxy/Agent-Engineering-Platform/pull/108)，开放（草稿），基于 #107 |
+| 10.4 | 崩溃后容器回收、活跃进程保护与 SQLite 审计，`sandbox_recovery.py` 和真实 Docker 测试 | `7cc0797`，[#109](https://github.com/Naxy/Agent-Engineering-Platform/pull/109)，开放（草稿），基于 #108 |
 
 ## 当前任务
 
-Phase 10.4 已通过本地验收。采用本机进程锁保护活跃容器，独立回收进程可按范围清理孤立容器，并把回收动作写入 SQLite。PR 待创建。
+Phase 10.4 已验收并提交审查。独立回收进程使用本机进程锁保护活跃容器，按范围清理孤立容器，并把回收动作写入 SQLite。HEAD 在验收提交 `7cc0797` 上追加本次状态更新。
 
 ## 测试基线
 
