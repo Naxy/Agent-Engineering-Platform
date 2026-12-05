@@ -59,12 +59,12 @@ def build_worker(tmp_path, handler, *, lease_seconds=1.0, heartbeat_interval=0.1
 def test_worker_persists_run_updates_with_current_fenced_lease(tmp_path):
     class Handler:
         async def execute(self, context: CodingRunExecutionContext):
-            current = context.load_run()
+            current = await context.load_run()
             assert current is not None
             updated = current.transition(
                 CodingRunStatus.PREPARING, now=datetime.now(UTC)
             )
-            return context.save_run(updated, expected_version=current.version)
+            return await await context.save_run(updated, expected_version=current.version)
 
     async def scenario():
         _, store, _, worker = build_worker(tmp_path, Handler())
