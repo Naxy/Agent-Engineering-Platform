@@ -64,7 +64,7 @@ def test_worker_persists_run_updates_with_current_fenced_lease(tmp_path):
             updated = current.transition(
                 CodingRunStatus.PREPARING, now=datetime.now(UTC)
             )
-            return await await context.save_run(updated, expected_version=current.version)
+            return await context.save_run(updated, expected_version=current.version)
 
     async def scenario():
         _, store, _, worker = build_worker(tmp_path, Handler())
@@ -84,12 +84,12 @@ def test_worker_heartbeats_during_long_handler_and_uses_renewed_lease(tmp_path):
     class Handler:
         async def execute(self, context: CodingRunExecutionContext):
             await asyncio.sleep(0.28)
-            current = context.load_run()
+            current = await context.load_run()
             assert current is not None
             updated = current.transition(
                 CodingRunStatus.PREPARING, now=datetime.now(UTC)
             )
-            return context.save_run(updated, expected_version=current.version)
+            return await context.save_run(updated, expected_version=current.version)
 
     async def scenario():
         _, store, leases, worker = build_worker(
@@ -136,7 +136,7 @@ def test_dispatcher_persists_run_before_queueing_and_completes_it(tmp_path):
             updated = current.transition(
                 CodingRunStatus.PREPARING, now=datetime.now(UTC)
             )
-            context.save_run(updated, expected_version=current.version)
+            await context.save_run(updated, expected_version=current.version)
             return "prepared"
 
     async def scenario():
