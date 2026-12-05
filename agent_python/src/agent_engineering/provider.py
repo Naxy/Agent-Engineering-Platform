@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from typing import Any, Protocol
 
 from agent_engineering.models import Message, ToolCall
+from agent_engineering.token_usage import normalize_openai_usage
 
 
 class LLMProvider(Protocol):
@@ -132,6 +133,7 @@ class OpenAIResponsesClient:
                 role="assistant",
                 content="".join(text_parts) or None,
                 tool_calls=tuple(tool_calls),
+                usage=normalize_openai_usage(body.get("usage")),
             )
         except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             raise ProviderError("OpenAI API returned an unsupported Responses API shape") from exc
@@ -262,6 +264,7 @@ class OpenAICompatibleChatClient:
                 role="assistant",
                 content=raw_message.get("content"),
                 tool_calls=tool_calls,
+                usage=normalize_openai_usage(body.get("usage"), chat_completions=True),
             )
         except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
             raise ProviderError("LLM provider returned an unsupported response shape") from exc

@@ -63,3 +63,6 @@ This adapter implements the Responses API only. It does not add streaming,
 automatic retries, background mode, or implicit retries after cancellation.
 The core package can still be installed and imported without `httpx`; the
 dependency is loaded lazily when the adapter creates its own HTTP client.
+
+Both asynchronous OpenAI clients expose response-level tokens via
+[`Message.usage`](../phase-8/provider-token-usage.md).

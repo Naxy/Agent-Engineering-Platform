@@ -13,6 +13,7 @@ from typing import Any
 
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.provider import ProviderError
+from agent_engineering.token_usage import normalize_openai_usage
 
 
 class AsyncOpenAIResponsesClient:
@@ -109,6 +110,7 @@ class AsyncOpenAIResponsesClient:
                 role="assistant",
                 content="".join(text_parts) or None,
                 tool_calls=tuple(tool_calls),
+                usage=normalize_openai_usage(body.get("usage")),
             )
         except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             raise ProviderError(
