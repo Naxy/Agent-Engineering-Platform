@@ -20,6 +20,8 @@ from agent_engineering import (
     SQLiteTaskExecutionStore,
     Task,
     TaskAssignment,
+    TaskLease,
+    TaskLeaseLost,
     TaskPlan,
     TaskPlanConflict,
     TaskStatus,
@@ -100,11 +102,12 @@ def test_failed_role_blocks_dependents_and_keeps_independent_result(tmp_path):
             raise RuntimeError("private provider error details")
         return "independent finding"
 
-    result = MultiAgentCoordinator(
+    coordinator = MultiAgentCoordinator(
         SQLiteTaskExecutionStore(tmp_path / "collaboration.sqlite"),
         {"researcher": _Agent(research), "reviewer": _Agent(lambda *_: pytest.fail("called"))},
         owner_id="worker", max_parallel_tasks=1,
-    ).run(_plan(), _assignments())
+    )
+    result = coordinator.run(_plan(), _assignments())
     assert result.status == "failed"
     assert result.blocked_task_ids == ("summary",)
     assert result.tasks[0].status is TaskStatus.FAILED
@@ -112,6 +115,8 @@ def test_failed_role_blocks_dependents_and_keeps_independent_result(tmp_path):
     assert "private" not in result.tasks[0].error
     assert result.tasks[1].result == "independent finding"
     assert result.tasks[2].status is TaskStatus.PENDING
+    status = coordinator.load_status(result.execution_id)
+    assert (status.completed, status.failed, status.blocked, status.waiting) == (1, 1, 1, 0)
 
 
 def test_invalid_role_configuration_is_rejected_and_role_change_gets_new_execution(tmp_path):
@@ -278,42 +283,51 @@ def test_model_role_uses_fresh_tool_free_messages_and_rejects_tool_calls():
         agent.execute(task, {})
 
 
-def _crash_with_claim(database, ready):
+def _hold_claim(database, ready):
     def research(task, dependencies):
         if task.task_id == "b":
-            Path(ready).write_text(execution_id, encoding="utf-8")
-            os._exit(92)
+            marker = Path(ready).with_suffix(".tmp")
+            marker.write_text(execution_id, encoding="utf-8")
+            marker.replace(ready)
+            threading.Event().wait(25)
+            raise RuntimeError("test worker outlived the takeover window")
         return "prior finding a"
 
     coordinator = MultiAgentCoordinator(
         SQLiteTaskExecutionStore(database),
         {"researcher": _Agent(research), "reviewer": _Agent(lambda *_: "summary")},
-        owner_id="abandoned", max_parallel_tasks=1, lease_seconds=3,
+        owner_id="abandoned", max_parallel_tasks=1, lease_seconds=5,
     )
     execution_id = coordinator.submit(_plan(), _assignments())
     coordinator.resume(execution_id)
 
 
-def test_replacement_process_recovers_expired_task_and_skips_committed_result(tmp_path):
+def test_competing_worker_respects_live_lease_and_recovers_after_process_loss(tmp_path):
     database = tmp_path / "collaboration.sqlite"
-    ready = tmp_path / "worker-exited"
+    ready = tmp_path / "worker-ready"
+    store = SQLiteTaskExecutionStore(database)
+    observer = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database, read_only=True), {}, owner_id="observer",
+    )
     tests = Path(__file__).resolve().parent
     source = tests.parent / "agent_python" / "src"
-    child = subprocess.run(
+    child = subprocess.Popen(
         [
             sys.executable, "-c",
-            "from test_multi_agent import _crash_with_claim;"
-            "import sys; _crash_with_claim(*sys.argv[1:])",
+            "from test_multi_agent import _hold_claim;"
+            "import sys; _hold_claim(*sys.argv[1:])",
             str(database), str(ready),
         ],
         env={**os.environ, "PYTHONPATH": os.pathsep.join((str(tests), str(source)))},
-        capture_output=True, text=True, check=False, timeout=15,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
-    assert child.returncode == 92, child.stderr
-    execution_id = ready.read_text(encoding="utf-8")
+    calls = []
 
     def research(task, dependencies):
         assert task.task_id == "b"
+        calls.append(task.task_id)
+        with pytest.raises(TaskLeaseLost):
+            store.finalize_task(stale, result="stale result", now=stale.expires_at - 0.01)
         return "replacement finding b"
 
     def review(task, dependencies):
@@ -323,20 +337,76 @@ def test_replacement_process_recovers_expired_task_and_skips_committed_result(tm
         return "recovered summary"
 
     coordinator = MultiAgentCoordinator(
-        SQLiteTaskExecutionStore(database),
+        store,
         {"researcher": _Agent(research), "reviewer": _Agent(review)},
         owner_id="replacement",
     )
-    deadline = time.monotonic() + 10
-    while True:
+    try:
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert child.poll() is None
+            assert time.monotonic() < deadline
+            time.sleep(0.025)
+        execution_id = ready.read_text(encoding="utf-8")
+        status = observer.load_status(execution_id)
+        assert (status.leased, status.reclaimable, status.waiting, status.completed) == (1, 0, 1, 1)
         report = coordinator.resume(execution_id)
-        if report.status != "in_progress":
-            break
-        assert report.tasks[0].status is TaskStatus.COMPLETED
-        assert report.tasks[1].status is TaskStatus.RUNNING
+        assert report.status == "in_progress"
+        assert not calls
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.communicate(timeout=10)
+
+    with closing(sqlite3.connect(database)) as connection:
+        stale = TaskLease(*connection.execute(
+            "SELECT plan_id, task_id, owner_id, expires_at, fencing_token "
+            "FROM task_leases WHERE plan_id=? AND task_id='b'",
+            (execution_id,),
+        ).fetchone())
+    deadline = time.monotonic() + 10
+    while observer.load_status(execution_id).leased:
         assert time.monotonic() < deadline
         time.sleep(0.05)
+    assert observer.load_status(execution_id).reclaimable == 1
+    report = coordinator.resume(execution_id)
     assert report.status == "succeeded"
+    assert calls == ["b"]
+    status = observer.load_status(execution_id)
+    assert (status.leased, status.reclaimable, status.completed) == (0, 0, 3)
     assert [task.result for task in report.tasks] == [
         "prior finding a", "replacement finding b", "recovered summary",
     ]
+
+
+def test_status_cli_uses_read_only_database_and_omits_payload(tmp_path):
+    database = tmp_path / "collaboration # sample.sqlite"
+    agent = _Agent(lambda *_: "private-result")
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), {"researcher": agent, "reviewer": agent},
+        owner_id="private-owner",
+    )
+    execution_id = coordinator.submit(_plan(), _assignments())
+    snapshot = coordinator.load_status(execution_id)
+    assert (snapshot.ready, snapshot.waiting, snapshot.completed) == (2, 1, 0)
+    assert coordinator.resume(execution_id).status == "succeeded"
+    before = database.read_bytes()
+    repo = Path(__file__).resolve().parents[1]
+    script = repo / "examples" / "multi_agent_status.py"
+    env = {**os.environ, "PYTHONPATH": str(repo / "agent_python" / "src")}
+    result = subprocess.run(
+        [sys.executable, str(script), str(database), execution_id],
+        env=env, capture_output=True, text=True, check=False, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["completed"] == 3
+    for value in ("private-result", "private-owner", "Inspect"):
+        assert value not in result.stdout
+    assert database.read_bytes() == before
+    nonexistent = tmp_path / "missing.sqlite"
+    failed = subprocess.run(
+        [sys.executable, str(script), str(nonexistent), execution_id],
+        env=env, capture_output=True, text=True, check=False, timeout=15,
+    )
+    assert failed.returncode == 2
+    assert not nonexistent.exists()

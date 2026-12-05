@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import time
 from collections.abc import Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
@@ -113,6 +114,21 @@ class MultiAgentReport:
     blocked_task_ids: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class MultiAgentStatus:
+    """Operational task counts without stored source, results, or lease owners."""
+
+    execution_id: str
+    status: Literal["succeeded", "failed", "in_progress"]
+    ready: int
+    waiting: int
+    leased: int
+    reclaimable: int
+    blocked: int
+    completed: int
+    failed: int
+
+
 class _RoleExecutionError(RuntimeError):
     """Record bounded diagnostics without copying provider exception bodies."""
 
@@ -216,6 +232,31 @@ class MultiAgentCoordinator:
         registered = self._load_registered(execution_id)
         return None if registered is None else self._report(*registered)
 
+    def load_status(self, execution_id: str) -> MultiAgentStatus | None:
+        """Inspect scheduling and takeover state without claiming work."""
+        registered = self.store.load_registered_plan_with_leases(execution_id)
+        if registered is None:
+            return None
+        plan, payload, expirations = registered
+        self._validate_registration(execution_id, plan, payload)
+        observed_at = time.time()
+        ready = len(plan.ready_tasks)
+        blocked = len(plan.blocked_tasks)
+        pending = sum(task.status is TaskStatus.PENDING for task in plan.tasks)
+        running = [task.task_id for task in plan.tasks if task.status is TaskStatus.RUNNING]
+        leased = sum(expirations.get(task_id, 0) > observed_at for task_id in running)
+        return MultiAgentStatus(
+            execution_id=execution_id,
+            status=self._status(plan),
+            ready=ready,
+            waiting=pending - ready - blocked,
+            leased=leased,
+            reclaimable=len(running) - leased,
+            blocked=blocked,
+            completed=sum(task.status is TaskStatus.COMPLETED for task in plan.tasks),
+            failed=sum(task.status is TaskStatus.FAILED for task in plan.tasks),
+        )
+
     def resume(self, execution_id: str) -> MultiAgentReport:
         """Claim available work using the committed inputs for this execution ID."""
         registered = self._load_registered(execution_id)
@@ -257,6 +298,10 @@ class MultiAgentCoordinator:
         if registered is None:
             return None
         plan, payload = registered
+        return plan, self._validate_registration(execution_id, plan, payload)
+
+    @staticmethod
+    def _validate_registration(execution_id: str, plan: TaskPlan, payload: str) -> dict[str, str]:
         if (
             len(payload.encode("utf-8")) > _MAX_PLAN_BYTES
             or _execution_id(payload) != execution_id
@@ -266,20 +311,23 @@ class MultiAgentCoordinator:
         template = replace(TaskPlan.from_dict(inputs["plan"]), plan_id=execution_id)
         if not plan.has_same_definition(template):
             raise TaskPlanConflict("stored DAG differs from the multi-agent plan")
-        return plan, inputs["roles"]
+        return inputs["roles"]
 
     @staticmethod
-    def _report(plan: TaskPlan, roles: Mapping[str, str]) -> MultiAgentReport:
-        status: Literal["succeeded", "failed", "in_progress"] = "in_progress"
+    def _status(plan: TaskPlan) -> Literal["succeeded", "failed", "in_progress"]:
         if plan.is_completed:
-            status = "succeeded"
-        elif plan.is_failed and all(
+            return "succeeded"
+        if plan.is_failed and all(
             task.status is not TaskStatus.RUNNING for task in plan.tasks
         ) and not plan.ready_tasks:
-            status = "failed"
+            return "failed"
+        return "in_progress"
+
+    @classmethod
+    def _report(cls, plan: TaskPlan, roles: Mapping[str, str]) -> MultiAgentReport:
         return MultiAgentReport(
             execution_id=plan.plan_id,
-            status=status,
+            status=cls._status(plan),
             tasks=tuple(
                 MultiAgentTaskOutcome(
                     task.task_id, roles[task.task_id], task.status, task.result, task.error
