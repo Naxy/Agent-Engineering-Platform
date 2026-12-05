@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from datetime import UTC, datetime
 
 import pytest
@@ -16,6 +15,7 @@ from agent_engineering.coding_plan import (
 from agent_engineering.coding_run_patch_executor import (
     apply_patch_durably,
     reconcile_interrupted_patch,
+    reconcile_interrupted_patch_in_workspace,
 )
 from agent_engineering.coding_run_reconciliation import PatchRecoveryAction
 from agent_engineering.durable_coding import (
@@ -156,9 +156,8 @@ def test_patch_applied_then_crash_is_reconciled_as_success(tmp_path, monkeypatch
 
     interrupted = context.operations[0]
     assert interrupted.status.value == "unknown"
-    observed = hashlib.sha256(target.read_bytes()).hexdigest()
-    recovered = asyncio.run(reconcile_interrupted_patch(
-        context, interrupted.operation_id, observed_sha256=observed
+    recovered = asyncio.run(reconcile_interrupted_patch_in_workspace(
+        context, applier, interrupted.operation_id
     ))
 
     assert recovered.operation.status.value == "succeeded"
@@ -180,9 +179,8 @@ def test_unapplied_interrupted_patch_requires_a_new_operation(tmp_path):
             task_id="implement", operation_id="patch-not-applied",
         ))
 
-    observed = hashlib.sha256(target.read_bytes()).hexdigest()
-    recovered = asyncio.run(reconcile_interrupted_patch(
-        context, "patch-not-applied", observed_sha256=observed
+    recovered = asyncio.run(reconcile_interrupted_patch_in_workspace(
+        context, applier, "patch-not-applied"
     ))
 
     assert recovered.operation.status.value == "unknown"
@@ -205,10 +203,19 @@ def test_conflicting_workspace_state_moves_run_to_needs_review(tmp_path):
         ))
 
     target.write_text("human edit\n", encoding="utf-8")
-    observed = hashlib.sha256(target.read_bytes()).hexdigest()
-    recovered = asyncio.run(reconcile_interrupted_patch(
-        context, "patch-conflict", observed_sha256=observed
+    recovered = asyncio.run(reconcile_interrupted_patch_in_workspace(
+        context, applier, "patch-conflict"
     ))
 
     assert recovered.recovery_action is PatchRecoveryAction.NEEDS_REVIEW
     assert context.run.status is CodingRunStatus.NEEDS_REVIEW
+
+
+
+def test_observe_sha256_uses_workspace_policy_and_handles_missing_file(tmp_path):
+    _, target, _, _, _, applier, _ = setup(tmp_path)
+    expected = __import__("hashlib").sha256(target.read_bytes()).hexdigest()
+    assert applier.observe_sha256("src/app.py") == expected
+    assert applier.observe_sha256("src/missing.py") is None
+    with pytest.raises(Exception):
+        applier.observe_sha256("../outside.py")
