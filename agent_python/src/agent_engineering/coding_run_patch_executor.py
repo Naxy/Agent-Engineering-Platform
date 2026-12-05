@@ -199,3 +199,22 @@ async def reconcile_interrupted_patch(
             await context.save_run(needs_review, expected_version=run.version)
 
     return DurablePatchExecution(operation, None, decision.action)
+
+
+async def reconcile_interrupted_patch_in_workspace(
+    context: CodingRunExecutionContext,
+    applier: ScopedPatchApplier,
+    operation_id: str,
+) -> DurablePatchExecution:
+    """Observe a journal-bound target through the applier's safe path resolver."""
+    operation = await context.load_operation(operation_id)
+    if operation is None or operation.kind is not CodingOperationKind.PATCH_APPLICATION:
+        raise ValueError("patch operation does not exist")
+    payload = json.loads(operation.result_json or "{}")
+    evidence = payload.get("intent")
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("path"), str):
+        raise ValueError("patch operation is missing persisted target-path evidence")
+    observed = applier.observe_sha256(evidence["path"])
+    return await reconcile_interrupted_patch(
+        context, operation_id, observed_sha256=observed
+    )
