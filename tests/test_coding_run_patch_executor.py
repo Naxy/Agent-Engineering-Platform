@@ -23,7 +23,11 @@ from agent_engineering.durable_coding import (
     CodingRunRecord,
     CodingRunStatus,
 )
-from agent_engineering.patch_application import (\n    FilePatch,\n    PatchApplicationError,\n    ScopedPatchApplier,\n)
+from agent_engineering.patch_application import (
+    FilePatch,
+    PatchApplicationError,
+    ScopedPatchApplier,
+)
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace, WorkspacePolicy
 from agent_engineering.task_planning import Task, TaskPlan
 
