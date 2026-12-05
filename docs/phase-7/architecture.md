@@ -204,7 +204,7 @@ Do not claim exactly-once file changes or validation commands. File writes shoul
 
 The current SQLite durability model remains single-host / multi-process. Multi-host workspaces, distributed filesystem locking, and remote execution are out of scope.
 
-Phase 5's graceful-shutdown confirmation and controlled abrupt-process-loss/reclaim exercise remain explicit outstanding operational acceptance items. They must be completed before Phase 7 claims durable coding-task crash recovery as operationally verified.
+The [SQLite operational acceptance report](durable-operational-acceptance.md) records Phase 7 graceful shutdown, abrupt process loss, lease reclaim, and coding-task recovery. The general-purpose Phase 5 worker has its own operational acceptance record.
 
 ## 7. Delivery slices
 
@@ -244,6 +244,7 @@ Phase 5's graceful-shutdown confirmation and controlled abrupt-process-loss/recl
 - Compose planner, workspace tools, approved edits, validation, review, and report.
 - Integrate durable run execution only with explicit recovery semantics.
 - Offline deterministic demo and acceptance suite.
+- See [Phase 7 offline acceptance](offline-acceptance.md) for the runnable demo and acceptance evidence.
 - Human-reviewed PR handoff; no automatic merge.
 
 Each slice is a small implementation PR. The Phase 7 architecture proposal is a major technical decision and requires owner review before implementation begins.

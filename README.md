@@ -24,14 +24,15 @@
 
 ## 当前阶段
 
-**Phase 7.2：Coding Plan Generation & Approval（进行中）；Phase 7.1：Repository Workspace（已完成）；Phase 6：Durable Execution Observability（6.1–6.5 已完成并合并）；Phase 5 优雅关闭与崩溃恢复演练待补**
+**Phase 7：Coding Agent 支持显式审批、持久化恢复与审阅交付，并提供离线验收示例。Phase 6.1–6.5 持久化执行可观测性已合并。**
 
 Phase 1–3 已完成技术验收。Phase 4 的原生异步 Agent、并发准入、优雅关闭和异步 Chat Completions Provider 已实现；智谱 BigModel 与阿里云 MaaS 兼容接口均已完成用户环境真实 API 端到端调用。Phase 5 已将 AsyncAgent 接入持久化 RunQueue、Worker Lease、Fenced Checkpoint 和执行账本。5.5 运维 CLI 的本机安装、提交、状态查询、死信查询及真实 Worker 完成路径已验证；优雅关闭后的状态确认与进程崩溃恢复演练仍列为待完成验收项。
 
 ## 已实现能力
 
 - Phase 7.1（已完成）：本地只读 Repository Workspace、WorkspacePolicy 路径边界/敏感路径排除/文件大小与搜索结果上限，以及 list/read/search 工具；本切片不提供文件写入或进程执行。Git status/diff 将在明确的受限 Git 读取适配器中实现，不通过通用 shell 暴露。
-- Phase 7.2（进行中）：复用 TaskPlan DAG 的 CodingPlanPlanner、host-owned write-path 与 validation-profile policy、plan fingerprint，以及只能缩小权限范围的显式人工审批记录；本切片不执行代码修改或验证命令。
+- Phase 7.2：复用 TaskPlan DAG 的 CodingPlanPlanner、host-owned write-path 与 validation-profile policy、plan fingerprint，以及只能缩小权限范围的显式人工审批记录；本切片不执行代码修改或验证命令。
+- Phase 7.3–7.5：审批范围内的补丁、命名验证配置、单机 SQLite 持久化执行与恢复，以及基于操作日志的有界审阅报告。
 
 - Python 3.11+ 工程骨架、pytest / Ruff 配置。
 - Provider-independent Message / ToolCall 与 LLMProvider Protocol。
@@ -116,6 +117,7 @@ agent-engineering-platform/
 
 ## 文档
 
+- [Phase 7 · 离线验收与可运行示例](docs/phase-7/offline-acceptance.md)
 - [Phase 7 · Coding Plan Generation and Approval](docs/phase-7/coding-plan.md)
 - [Phase 7 · Repository Workspace](docs/phase-7/workspace.md)
 
