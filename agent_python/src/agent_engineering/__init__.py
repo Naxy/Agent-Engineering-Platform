@@ -31,6 +31,7 @@ from agent_engineering.coding_agent import (
     CodingRunReport,
     CodingTaskOutcome,
 )
+from agent_engineering.coding_backup import backup_coding_database
 from agent_engineering.coding_host import CodingHostService, CodingHostStatus
 from agent_engineering.coding_host_json import CodingHostJsonAdapter, CodingHostPrincipal
 from agent_engineering.coding_operations import CodingRunInspection, inspect_coding_run
@@ -430,6 +431,7 @@ __all__ = [
     "CodingAgentOrchestrator",
     "CodingHostService",
     "CodingHostStatus",
+    "backup_coding_database",
     "CodingRunInspection",
     "inspect_coding_run",
     "CodingHostJsonAdapter",
