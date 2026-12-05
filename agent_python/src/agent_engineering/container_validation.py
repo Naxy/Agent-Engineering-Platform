@@ -27,6 +27,7 @@ _ENGINE_HOST = (
 _ENGINE_INFO = "{{.OSType}} {{.MemoryLimit}} {{.SwapLimit}} {{.CPUCfsQuota}} {{.PidsLimit}}"
 _CLEANUP_TIMEOUT = 5.0
 _CONTAINER_ID = re.compile(r"[a-f0-9]{64}")
+TOOL_ARGUMENTS_FILE = ".aep-tool-arguments.json"
 
 
 def new_container_name() -> str:
@@ -40,6 +41,8 @@ def run_container_validation(
     timeout: float,
     output_limit: int,
     name: str | None,
+    *,
+    tool_arguments: bytes | None = None,
 ) -> ValidationResult:
     name = new_container_name() if name is None else name
     if not re.fullmatch(r"aep-validation-[a-f0-9]{32}", name):
@@ -62,7 +65,7 @@ def run_container_validation(
         config = root / "docker-config"
         config.mkdir()
         try:
-            _stage_workspace(runner, policy, snapshot)
+            _stage_workspace(runner, policy, snapshot, tool_arguments)
         except (WorkspaceError, OSError, ValidationError):
             return failure("sandbox workspace snapshot rejected")
         if any(character in str(snapshot) for character in (',', '"', '\r', '\n')):
@@ -136,11 +139,21 @@ def run_container_validation(
 
 
 def _stage_workspace(
-    runner: ValidationRunner, policy: ContainerValidationPolicy, destination: Path
+    runner: ValidationRunner,
+    policy: ContainerValidationPolicy,
+    destination: Path,
+    tool_arguments: bytes | None,
 ) -> None:
     if len(policy.workspace_files) > runner.workspace.policy.max_list_entries:
         raise ValidationError("sandbox snapshot exceeds workspace file count")
     remaining = policy.max_snapshot_bytes
+    if tool_arguments is not None:
+        remaining -= len(tool_arguments)
+        if remaining < 0:
+            raise ValidationError("sandbox tool input exceeds snapshot byte limit")
+        arguments_file = destination / TOOL_ARGUMENTS_FILE
+        arguments_file.write_bytes(tool_arguments)
+        arguments_file.chmod(0o644)
     for name in policy.workspace_files:
         source = runner.workspace._resolve(name)
         source_stat = source.stat()

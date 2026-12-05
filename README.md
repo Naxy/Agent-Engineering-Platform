@@ -129,6 +129,7 @@ agent-engineering-platform/
 - [Phase 8.7 · Durable Run Intervention](docs/phase-8/run-intervention.md)
 - [Phase 9 · Spring Boot 宿主](docs/phase-9/spring-host.md)
 - [Phase 10.1 · 验证命令隔离](docs/phase-10/validation-isolation.md)
+- [Phase 10.2 · 通用工具命令隔离](docs/phase-10/isolated-tools.md)
 - [Phase 8.5.2 · Multi-Agent 调度 Trace](docs/phase-8/multi-agent-tracing.md)
 - [Phase 8.4 · Multi-Agent JSON 宿主接口](docs/phase-8/multi-agent-host-json.md)
 - [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)
