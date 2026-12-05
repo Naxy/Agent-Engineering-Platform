@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from datetime import UTC, datetime
 
 import pytest
@@ -23,7 +24,7 @@ from agent_engineering.durable_coding import (
     CodingRunRecord,
     CodingRunStatus,
 )
-from agent_engineering.patch_application import FilePatch, ScopedPatchApplier
+from agent_engineering.patch_application import (\n    FilePatch,\n    PatchApplicationError,\n    ScopedPatchApplier,\n)
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace, WorkspacePolicy
 from agent_engineering.task_planning import Task, TaskPlan
 
@@ -214,7 +215,7 @@ def test_conflicting_workspace_state_moves_run_to_needs_review(tmp_path):
 
 def test_observe_sha256_uses_workspace_policy_and_handles_missing_file(tmp_path):
     _, target, _, _, _, applier, _ = setup(tmp_path)
-    expected = __import__("hashlib").sha256(target.read_bytes()).hexdigest()
+    expected = hashlib.sha256(target.read_bytes()).hexdigest()
     assert applier.observe_sha256("src/app.py") == expected
     assert applier.observe_sha256("src/missing.py") is None
     with pytest.raises(Exception):
