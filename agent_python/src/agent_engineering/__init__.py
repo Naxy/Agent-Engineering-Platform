@@ -51,6 +51,15 @@ from agent_engineering.coding_run_store import (
     CodingRunStoreError,
     SQLiteCodingRunStore,
 )
+from agent_engineering.coding_run_dispatcher import (
+    DurableCodingDispatchResult,
+    DurableCodingRunDispatcher,
+)
+from agent_engineering.coding_run_worker import (
+    AsyncCodingRunWorker,
+    CodingRunExecutionContext,
+    CodingRunHandler,
+)
 from agent_engineering.context import (
     ContextBuildResult,
     ContextManager,
@@ -273,6 +282,11 @@ __all__ = [
     "ExactOutputEvaluator",
     "AgentWorker",
     "AsyncAgentWorker",
+    "AsyncCodingRunWorker",
+    "CodingRunExecutionContext",
+    "CodingRunHandler",
+    "DurableCodingDispatchResult",
+    "DurableCodingRunDispatcher",
     "AsyncDispatchResult",
     "AsyncRunDispatcher",
     "DispatchEvent",
