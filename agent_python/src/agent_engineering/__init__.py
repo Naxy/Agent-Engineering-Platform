@@ -152,6 +152,7 @@ from agent_engineering.multi_agent import (
     ModelRoleAgent,
     MultiAgentCoordinator,
     MultiAgentReport,
+    MultiAgentStatus,
     MultiAgentTaskOutcome,
     TaskAssignment,
 )
@@ -266,6 +267,7 @@ __all__ = [
     "ModelRoleAgent",
     "MultiAgentCoordinator",
     "MultiAgentReport",
+    "MultiAgentStatus",
     "MultiAgentTaskOutcome",
     "TaskAssignment",
     "Agent",

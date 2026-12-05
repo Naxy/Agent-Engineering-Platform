@@ -50,7 +50,35 @@ python -m pytest -q tests/test_multi_agent.py
 任务状态缺失时，协调器会拒绝恢复。数据库保存计划、角色名称和结果，宿主按
 任务数据的访问和保留要求管理存储。
 
+## 运维检查与接管
+
+使用同一数据库和提交时返回的执行 ID。状态查询从一个 SQLite 快照读取任务与
+租约，只输出执行状态和聚合计数。
+
+```powershell
+python examples/multi_agent_status.py path/to/collaboration.sqlite "multi-agent:v1:<execution-id>"
+```
+
+CLI 以只读方式打开现有数据库。执行 ID 未登记时退出码为 1，数据库无法读取时为 2。
+应用也可以通过 `load_status(execution_id)` 获取相同状态；详细结果通过
+`load_report(execution_id)` 单独读取。
+
+| 字段 | 含义 |
+| --- | --- |
+| `ready` | 依赖均已完成，可以领取。 |
+| `waiting` | 等待尚未完成的依赖。 |
+| `leased` | 正在执行且租约仍有效。 |
+| `reclaimable` | 原任务处于运行状态，但租约已经过期或缺失。 |
+| `blocked` | 至少一个上游任务已失败。 |
+| `completed` / `failed` | 已提交结果或失败诊断。 |
+
+进程退出后由替代 worker 使用同一个执行 ID 调用 `resume`。租约到期前可通过
+状态查询观察等待；到期后新 worker 持新 fencing token 重新领取任务。旧 token
+的提交会被拒绝，已完成的任务结果会被保留。
+
 ## 验收
 
 测试覆盖独立任务实际并行、按 DAG 交接、模型工具调用拒绝、结果和依赖字节限额、
-失败分支阻塞、原子提交回滚、按 ID 查询和接管、旧执行补登，以及任务定义不一致检测。
+失败分支阻塞、原子提交回滚、按 ID 查询、旧执行补登，以及任务定义不一致检测。
+进程级测试覆盖活租约竞争、进程终止、过期接管和旧 token 拒绝。CLI 测试覆盖只读打开、
+缺失数据库和诊断输出的数据边界。

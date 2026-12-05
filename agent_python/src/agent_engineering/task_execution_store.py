@@ -25,8 +25,11 @@ from agent_engineering.task_planning import (
 class SQLiteTaskExecutionStore:
     """Unified single-host store with atomic claim and fenced finalization."""
 
-    def __init__(self, database: str | Path) -> None:
+    def __init__(self, database: str | Path, *, read_only: bool = False) -> None:
         self.database = str(database)
+        self._read_only = read_only
+        if read_only:
+            return
         with self._connection() as connection:
             connection.execute(
                 """
@@ -80,7 +83,10 @@ class SQLiteTaskExecutionStore:
             )
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database, timeout=10.0)
+        database = self.database
+        if self._read_only:
+            database = f"{Path(database).resolve().as_uri()}?mode=ro"
+        connection = sqlite3.connect(database, timeout=10.0, uri=self._read_only)
         connection.row_factory = sqlite3.Row
         return connection
 
@@ -158,15 +164,35 @@ class SQLiteTaskExecutionStore:
     def load_registered_plan(self, plan_id: str) -> tuple[TaskPlan, str] | None:
         """Read the current execution state and its admission data in one snapshot."""
         with self._connection() as connection:
-            row = connection.execute(
-                """
-                SELECT task_plans.plan_json, task_plan_registrations.input_json
-                FROM task_plan_registrations
-                LEFT JOIN task_plans USING (plan_id)
-                WHERE task_plan_registrations.plan_id=?
-                """,
-                (plan_id,),
-            ).fetchone()
+            return self._registered_plan(connection, plan_id)
+
+    def load_registered_plan_with_leases(
+        self, plan_id: str
+    ) -> tuple[TaskPlan, str, dict[str, float]] | None:
+        """Read task progress and lease expirations from the same SQLite snapshot."""
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            registered = self._registered_plan(connection, plan_id)
+            if registered is None:
+                return None
+            rows = connection.execute(
+                "SELECT task_id, expires_at FROM task_leases WHERE plan_id=?", (plan_id,)
+            ).fetchall()
+        return (*registered, {row["task_id"]: float(row["expires_at"]) for row in rows})
+
+    @staticmethod
+    def _registered_plan(
+        connection: sqlite3.Connection, plan_id: str
+    ) -> tuple[TaskPlan, str] | None:
+        row = connection.execute(
+            """
+            SELECT task_plans.plan_json, task_plan_registrations.input_json
+            FROM task_plan_registrations
+            LEFT JOIN task_plans USING (plan_id)
+            WHERE task_plan_registrations.plan_id=?
+            """,
+            (plan_id,),
+        ).fetchone()
         if row is None:
             return None
         if row["plan_json"] is None:
