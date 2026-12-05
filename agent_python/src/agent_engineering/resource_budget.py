@@ -85,12 +85,22 @@ class ResourceUsage:
 
 
 @dataclass(frozen=True, slots=True)
+class ResourceBudgetRemaining:
+    """Remaining allowance; None means that dimension is unbounded."""
+
+    model_requests: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class ResourceBudgetSnapshot:
     """Immutable view of committed, reserved, remaining, and exceeded budget."""
 
     usage: ResourceUsage
     reserved: ResourceUsage
-    remaining: ResourceUsage
+    remaining: ResourceBudgetRemaining
     exceeded: tuple[str, ...]
 
 
@@ -137,16 +147,14 @@ class ResourceBudget:
     def snapshot(self) -> ResourceBudgetSnapshot:
         """Return an immutable, internally consistent budget view."""
         with self._lock:
-            remaining_values: dict[str, int | float] = {}
+            remaining_values: dict[str, int | float | None] = {}
             exceeded: list[str] = []
             for dimension in _DIMENSIONS:
                 limit = self._limit_for(dimension)
                 used = getattr(self._usage, dimension)
                 reserved = getattr(self._reserved, dimension)
                 if limit is None:
-                    remaining_values[dimension] = (
-                        float("inf") if dimension == "cost_usd" else 2**63 - 1
-                    )
+                    remaining_values[dimension] = None
                 else:
                     remaining_values[dimension] = max(0, limit - used - reserved)
                     if used > limit:
@@ -154,7 +162,7 @@ class ResourceBudget:
             return ResourceBudgetSnapshot(
                 usage=self._usage,
                 reserved=self._reserved,
-                remaining=ResourceUsage(**remaining_values),
+                remaining=ResourceBudgetRemaining(**remaining_values),
                 exceeded=tuple(exceeded),
             )
 
