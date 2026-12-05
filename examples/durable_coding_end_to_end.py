@@ -83,12 +83,33 @@ def _emit(event: str, **data: object) -> None:
     print(json.dumps({"event": event, **data}), flush=True)
 
 
-async def _run_demo(directory: Path, *, review: bool) -> int:
+def _workspace(directory: Path) -> ae.LocalRepositoryWorkspace:
     root = directory / "workspace"
     (root / "src").mkdir(parents=True)
-    target = root / _PATH
-    target.write_text(_ORIGINAL, encoding="utf-8", newline="\n")
-    workspace = ae.LocalRepositoryWorkspace(root)
+    (root / _PATH).write_text(_ORIGINAL, encoding="utf-8", newline="\n")
+    return ae.LocalRepositoryWorkspace(root)
+
+
+async def _serve_demo(directory: Path) -> int:
+    host = ae.CodingHostService(
+        directory / "coding.sqlite", _build_agent(_workspace(directory)),
+        repository_id=_REPOSITORY_ID, owner_id="demo-json-worker",
+    )
+    principal = ae.CodingHostPrincipal(
+        "offline-demo-operator", frozenset({"submit", "proposal", "approve", "status", "report"}),
+    )
+    adapter = ae.CodingHostJsonAdapter(host)
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(host.dispatcher.run_forever(poll_interval=0.05))
+        try:
+            await adapter.serve_json_lines(sys.stdin.buffer, sys.stdout.buffer, principal)
+        finally:
+            await host.dispatcher.shutdown()
+    return 0
+
+
+async def _run_demo(directory: Path, *, review: bool) -> int:
+    workspace = _workspace(directory)
     agent = _build_agent(workspace)
     database = directory / "coding.sqlite"
     host = ae.CodingHostService(
@@ -142,11 +163,17 @@ async def _run_demo(directory: Path, *, review: bool) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--review", action="store_true", help="review the displayed proposal and type approve",
+    )
+    modes.add_argument(
+        "--json-lines", action="store_true", help="serve JSON lines for the disposable workspace",
     )
     arguments = parser.parse_args()
     with TemporaryDirectory(prefix="durable-coding-demo-") as directory:
+        if arguments.json_lines:
+            return asyncio.run(_serve_demo(Path(directory)))
         return asyncio.run(_run_demo(Path(directory), review=arguments.review))
 
 
