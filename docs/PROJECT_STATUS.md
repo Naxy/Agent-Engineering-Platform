@@ -9,7 +9,7 @@
 
 2026-12-05 接手。接手分支 `feat/phase-8-6-2-async-agent-budget` 位于 `a976125`，工作区干净，保留了两条已有 stash。远程和本地 `main` 均位于 `afb2372`，接手分支领先 43 个提交、落后 0 个提交。8.6.1 和 8.6.2 都在待合入的分支上。
 
-当前阶段为 8.6.5，开发分支 `codex/phase-8-6-5-budget-governance` 基于 8.6.4 的 `23d2cbf`。
+8.6.3–8.6.5 已验收，等待堆叠 PR 审查。当前开发分支为 `codex/phase-8-6-5-budget-governance`，验收代码提交为 `be03a48`，基于 8.6.4 的 `23d2cbf`。当前 HEAD 在验收提交上追加本次状态更新，工作区无待提交的实现改动。
 
 ## 已实现阶段
 
@@ -21,10 +21,11 @@
 | 8.6.2 | 异步模型请求额度、异常和取消结算，`async_agent.py`、`test_async_agent.py` | `a976125`，[#100](https://github.com/Naxy/Agent-Engineering-Platform/pull/100)，开放，无冲突，基于 #99 |
 | 8.6.3 | 统一模型用量、未知用量和预算结算，`token_usage.py`、`test_token_usage.py` | `a9fbf6b`，[#101](https://github.com/Naxy/Agent-Engineering-Platform/pull/101)，开放（草稿），基于 #100 |
 | 8.6.4 | 模型计价、缓存折扣、运行与跨 Agent 汇总，`model_pricing.py`、`test_model_pricing.py` | `23d2cbf`，[#102](https://github.com/Naxy/Agent-Engineering-Platform/pull/102)，开放（草稿），基于 #101 |
+| 8.6.5 | 预算预警、超限阻断、低额度降级和审计，`resource_budget.py`、`async_agent.py`、`test_budget_governance.py` | `be03a48`，[#103](https://github.com/Naxy/Agent-Engineering-Platform/pull/103)，开放（草稿），基于 #102 |
 
 ## 当前任务
 
-8.6.5 已通过本地验收。共享预算支持预警、超限阻断与审计。输出或成本额度不足时，可配置较低输出上限作为降级策略。代码与验收记录一并提交，PR 待创建。
+8.6.5 已通过本地验收并提交审查。共享预算支持预警、超限阻断与审计。输出或成本额度不足时，可配置较低输出上限作为降级策略。下一开发阶段为 8.7。
 
 ## 测试基线
 
