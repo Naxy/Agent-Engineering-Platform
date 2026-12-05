@@ -16,7 +16,7 @@ from agent_engineering.coding_run_worker import (
     CodingRunExecutionContext,
 )
 from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
-from agent_engineering.queue import InMemoryRunQueue, QueueTaskStatus
+from agent_engineering.queue import InMemoryRunQueue, QueueTaskStatus, SQLiteRunQueue
 from agent_engineering.worker import (
     SQLiteWorkerLeaseStore,
     WorkerLeaseLost,
@@ -208,8 +208,8 @@ def test_dispatcher_persists_run_before_queueing_and_completes_it(tmp_path):
             return "prepared"
 
     async def scenario():
-        _, store, _, worker = build_worker(tmp_path, Handler())
-        queue = InMemoryRunQueue()
+        database, store, _, worker = build_worker(tmp_path, Handler())
+        queue = SQLiteRunQueue(database)
         dispatcher = DurableCodingRunDispatcher(
             queue=queue,
             store=store,
@@ -230,6 +230,10 @@ def test_dispatcher_persists_run_before_queueing_and_completes_it(tmp_path):
         assert outcome.task.status == QueueTaskStatus.COMPLETED
         assert outcome.result == "prepared"
         assert store.load_run(record.run_id).status == CodingRunStatus.PREPARING
+        reloaded_queue = SQLiteRunQueue(database)
+        persisted_task = reloaded_queue.load(record.run_id)
+        assert persisted_task is not None
+        assert persisted_task.status == QueueTaskStatus.COMPLETED
 
     asyncio.run(scenario())
 
