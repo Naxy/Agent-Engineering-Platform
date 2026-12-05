@@ -48,9 +48,9 @@ overruns. Hard provider-side token caps, where supported, should also be set.
 - Does not yet interrupt an in-flight model request.
 - Does not reserve tool execution, CPU, memory, or wall-clock time.
 
-These are intentional follow-up slices. Phase 8.6.2 will integrate shared
-budgets with Agent request execution; subsequent work will normalize provider
-usage and add price configuration.
+These are intentional follow-up slices. Phase 8.6.2 integrates request-count
+budgets with AsyncAgent. Phase 8.6.3 will normalize provider token usage and
+subsequent work will add price configuration.
 
 ## Verification
 
