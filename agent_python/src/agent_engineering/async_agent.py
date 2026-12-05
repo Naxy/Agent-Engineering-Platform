@@ -35,6 +35,7 @@ from agent_engineering.execution import (
 from agent_engineering.models import Message
 from agent_engineering.provider import AsyncLLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
+from agent_engineering.resource_budget import ResourceBudget, ResourceUsage
 from agent_engineering.runtime_control import (
     RunCancelledError,
     RunControl,
@@ -65,6 +66,7 @@ class AsyncAgent:
         checkpoint_store: CheckpointStore | None = None,
         execution_ledger: ExecutionLedger | None = None,
         admission_controller: AsyncAdmissionController | None = None,
+        resource_budget: ResourceBudget | None = None,
     ) -> None:
         if isinstance(max_turns, bool) or not isinstance(max_turns, int) or max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -77,6 +79,9 @@ class AsyncAgent:
         self.checkpoint_store = checkpoint_store
         self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
         self.admission_controller = admission_controller
+        if resource_budget is not None and not isinstance(resource_budget, ResourceBudget):
+            raise TypeError("resource_budget must be a ResourceBudget or None")
+        self.resource_budget = resource_budget
         self.tools.schemas(self.allowed_tools)
 
     async def run(
@@ -358,12 +363,27 @@ class AsyncAgent:
                     run_guard()
                 if run_control is not None:
                     run_control.check()
+                reservation = (
+                    self.resource_budget.reserve(ResourceUsage(model_requests=1))
+                    if self.resource_budget is not None
+                    else None
+                )
                 started_at = time.perf_counter()
                 self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
-                response = await self.provider.complete(
-                    messages,
-                    self.tools.schemas(self.allowed_tools),
-                )
+                try:
+                    response = await self.provider.complete(
+                        messages,
+                        self.tools.schemas(self.allowed_tools),
+                    )
+                except BaseException:
+                    # A failed or cancelled await may still have reached the provider.
+                    # Count the attempt conservatively rather than refunding it.
+                    if reservation is not None:
+                        reservation.settle(ResourceUsage(model_requests=1))
+                    raise
+                else:
+                    if reservation is not None:
+                        reservation.settle(ResourceUsage(model_requests=1))
                 if run_guard is not None:
                     run_guard()
                 if not isinstance(response, Message) or response.role != "assistant":
