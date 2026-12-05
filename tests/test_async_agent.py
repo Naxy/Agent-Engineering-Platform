@@ -20,6 +20,11 @@ from agent_engineering.execution import (
     ToolOutcomeUnknown,
 )
 from agent_engineering.models import Message, ToolCall
+from agent_engineering.resource_budget import (
+    ResourceBudget,
+    ResourceBudgetExceeded,
+    ResourceBudgetPolicy,
+)
 from agent_engineering.runtime_control import (
     CancellationToken,
     RunCancelledError,
@@ -476,3 +481,123 @@ def test_async_agent_resume_also_acquires_admission_capacity() -> None:
         assert controller.waiting == 0
 
     asyncio.run(run())
+
+
+
+def test_async_agent_reserves_and_settles_model_request_budget() -> None:
+    budget = ResourceBudget(ResourceBudgetPolicy(max_model_requests=1))
+    provider = SequenceProvider(Message(role="assistant", content="done"))
+    agent = AsyncAgent(
+        provider=provider,
+        tools=AsyncToolRegistry(),
+        resource_budget=budget,
+    )
+
+    assert asyncio.run(agent.run("hello")) == "done"
+    snapshot = budget.snapshot()
+    assert snapshot.usage.model_requests == 1
+    assert snapshot.reserved.model_requests == 0
+    assert snapshot.remaining.model_requests == 0
+
+
+def test_async_agent_budget_rejects_before_second_provider_request() -> None:
+    budget = ResourceBudget(ResourceBudgetPolicy(max_model_requests=1))
+    provider = SequenceProvider(
+        Message(role="assistant", content=None, tool_calls=(ToolCall("call-1", "missing", {}),)),
+        Message(role="assistant", content="should not be requested"),
+    )
+    agent = AsyncAgent(
+        provider=provider,
+        tools=AsyncToolRegistry(),
+        max_turns=2,
+        resource_budget=budget,
+    )
+
+    async def run() -> None:
+        with pytest.raises(ResourceBudgetExceeded, match="model_requests"):
+            await agent.run("hello")
+
+    asyncio.run(run())
+    assert provider.calls == 1
+    assert budget.snapshot().usage.model_requests == 1
+    assert budget.snapshot().reserved.model_requests == 0
+
+
+def test_async_agent_shared_budget_is_atomic_across_agent_instances() -> None:
+    budget = ResourceBudget(ResourceBudgetPolicy(max_model_requests=1))
+    first_provider = SequenceProvider(Message(role="assistant", content="first"))
+    second_provider = SequenceProvider(Message(role="assistant", content="second"))
+    first = AsyncAgent(
+        provider=first_provider,
+        tools=AsyncToolRegistry(),
+        resource_budget=budget,
+    )
+    second = AsyncAgent(
+        provider=second_provider,
+        tools=AsyncToolRegistry(),
+        resource_budget=budget,
+    )
+
+    async def run() -> list[object]:
+        return await asyncio.gather(
+            first.run("first"),
+            second.run("second"),
+            return_exceptions=True,
+        )
+
+    results = asyncio.run(run())
+    assert sum(isinstance(result, str) for result in results) == 1
+    assert sum(isinstance(result, ResourceBudgetExceeded) for result in results) == 1
+    assert first_provider.calls + second_provider.calls == 1
+    assert budget.snapshot().usage.model_requests == 1
+
+
+def test_async_agent_counts_provider_failure_conservatively() -> None:
+    class FailedProvider:
+        async def complete(self, messages, tools=()):
+            raise OSError("connection lost")
+
+    budget = ResourceBudget(ResourceBudgetPolicy(max_model_requests=2))
+    agent = AsyncAgent(
+        provider=FailedProvider(),
+        tools=AsyncToolRegistry(),
+        resource_budget=budget,
+    )
+
+    async def run() -> None:
+        with pytest.raises(OSError, match="connection lost"):
+            await agent.run("hello")
+
+    asyncio.run(run())
+    snapshot = budget.snapshot()
+    assert snapshot.usage.model_requests == 1
+    assert snapshot.reserved.model_requests == 0
+
+
+def test_async_agent_cancellation_settles_request_reservation() -> None:
+    entered = asyncio.Event()
+
+    class BlockingProvider:
+        async def complete(self, messages, tools=()):
+            entered.set()
+            await asyncio.Event().wait()
+            return Message(role="assistant", content="unreachable")
+
+    budget = ResourceBudget(ResourceBudgetPolicy(max_model_requests=2))
+    agent = AsyncAgent(
+        provider=BlockingProvider(),
+        tools=AsyncToolRegistry(),
+        resource_budget=budget,
+    )
+
+    async def run() -> None:
+        task = asyncio.create_task(agent.run("hello"))
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    snapshot = budget.snapshot()
+    assert snapshot.usage.model_requests == 1
+    assert snapshot.reserved.model_requests == 0
