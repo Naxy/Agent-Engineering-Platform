@@ -904,7 +904,7 @@ class SQLiteBudgetStore:
     def _reserve_once(
         self, request: _ReservationRequest,
     ) -> BudgetReservation | BudgetReservationRejected:
-        with self._connection(write=True, timeout=0.1) as connection:
+        with self._connection(write=True, timeout=0.5) as connection:
             path = self._account_path(connection, request)
             account_ids = tuple(account.account_id for account in path)
             fingerprint = BudgetReservation.request_fingerprint(
