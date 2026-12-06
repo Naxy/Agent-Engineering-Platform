@@ -14,6 +14,16 @@ from agent_engineering.async_chat_completions import AsyncOpenAICompatibleChatCl
 from agent_engineering.async_dispatcher import AsyncDispatchResult, AsyncRunDispatcher
 from agent_engineering.async_openai import AsyncOpenAIResponsesClient
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
+from agent_engineering.budget_models import (
+    BudgetAccount,
+    BudgetAmounts,
+    BudgetEvent,
+    BudgetReadScope,
+    BudgetReservation,
+    BudgetSettlement,
+    BudgetUsage,
+)
+from agent_engineering.budget_store import BudgetStore, SQLiteBudgetStore
 from agent_engineering.checkpoint import (
     AgentRunState,
     CheckpointConflict,
@@ -401,6 +411,15 @@ __all__ = [
     "ModelPrice",
     "TokenUsage",
     "OutputLimitedAsyncProvider",
+    "BudgetAccount",
+    "BudgetAmounts",
+    "BudgetEvent",
+    "BudgetReadScope",
+    "BudgetReservation",
+    "BudgetSettlement",
+    "BudgetStore",
+    "BudgetUsage",
+    "SQLiteBudgetStore",
     "BudgetAuditRecord",
     "BudgetAdmissionRejected",
     "BudgetRequestContext",
