@@ -215,6 +215,15 @@ python examples/durable_async_worker.py dead-letters --limit 20
 
 See [Durable Async Operations](docs/phase-5/operations.md) for restart recovery, competing workers, graceful drain, dead-letter inspection, and SQLite operational boundaries.
 
+## Phase 8.6 · Resource Budgets
+
+`AsyncAgent` can share a process-local `ResourceBudget` across Agent instances.
+Each provider call reserves one request unit before dispatch and settles it on
+success, failure, or cancellation. Budget exhaustion blocks the next provider
+call before it is sent. Token and USD cost settlement will be added after
+provider usage normalization in Phase 8.6.3. See
+[Resource Budget Foundation](docs/phase-8/resource-budgets.md).
+
 ## Native Async Runtime（Phase 4）
 
 Phase 4 provides native async Agent execution, process-local admission limits,

@@ -48,9 +48,9 @@ overruns. Hard provider-side token caps, where supported, should also be set.
 - Does not yet interrupt an in-flight model request.
 - Does not reserve tool execution, CPU, memory, or wall-clock time.
 
-These are intentional follow-up slices. Phase 8.6.2 will integrate shared
-budgets with Agent request execution; subsequent work will normalize provider
-usage and add price configuration.
+These are intentional follow-up slices. Phase 8.6.2 integrates request-count
+budgets with AsyncAgent. Phase 8.6.3 will normalize provider token usage and
+subsequent work will add price configuration.
 
 ## Verification
 
@@ -61,3 +61,25 @@ python -m pytest -q tests/test_resource_budget.py
 python -m pytest -q
 python -m ruff check .
 ```
+
+
+## Phase 8.6.2 · AsyncAgent request enforcement
+
+`AsyncAgent` accepts an optional shared `ResourceBudget`. When configured, it
+atomically reserves one model-request unit immediately before each provider
+call. If the request-count budget is exhausted, the provider is not invoked.
+
+After a provider call returns, the request unit is settled as consumed. If the
+provider raises or the coroutine is cancelled, the attempt is also counted
+conservatively: the caller cannot reliably know whether the remote gateway
+received or processed the request. Reservations are never left outstanding by
+these paths.
+
+Pass the same budget instance to multiple AsyncAgent instances to enforce one
+process-local shared request cap. Existing behavior is unchanged when no budget
+is configured.
+
+This slice enforces only request count. Input/output token and cost dimensions
+remain untouched until provider usage is normalized in Phase 8.6.3. The budget
+is still process-local; independent worker processes require a future shared
+atomic store.
