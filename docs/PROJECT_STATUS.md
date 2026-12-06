@@ -84,25 +84,28 @@ Phase 10.5 已通过独立 PR #110 合入 main，最新 SHA 为 f90e7a6404961875
 - #95 已于北京时间 2026-12-06 09:02:37 合入 main。原始 Head：1434f4437062350ac3c43ae15013e6117defc78c；合并：690e83dcf46f2b09ad663eeaeffc80e2caa8b794。Python 3.11：569 通过、3 环境跳过；Ruff 通过；合并后回归 13 通过。#96 前置已满足。
 - Jon 授权 Actions 计费受限期间逐个使用本地验收。Phase 10.5 安全分支保留。
 
-## Phase 10.5 历史验收
+## Phase 10.5 历史计划与验收
 
-Phase 10.4 已完成 V2.0 同步复验。#95–109 全部开放、未合并，均可与各自的当前 Base
-合并。#95 有历史失败检查并标记为 unstable，#99–109 为草稿。合并队列与逐项复验见
-[PR 合并计划](phase-10/v2-pr-merge-plan.md)。Phase 10.5 [技术方案](phase-10/phase-10-5-proposal.md)
-已获正式实施批准。当前实施分支为 `codex/phase-10-5-security-hardening`，基于 10.4
-和审查文档。先验收三个 P0，再实施沙箱生命周期。PR #95–109 继续冻结。
-[实施计划](phase-10/phase-10-5-security-plan.md) ·
-[安全验收报告](phase-10/phase-10-5-security-test-report.md)
+V2.0 复验期间，#95–109 尚未合并。#95 有历史失败检查，#99–109 为草稿。
+当时的计划是在 Jon 审批 PR 顺序、生产启用风险与 Actions 处置后逐个处理，
+先审查高严重度问题及共享租户、严格预算、有副作用任务的生产准入条件，
+再按正式任务书分段验收 10.5，并在完成后复核合并计划。
+实施时先在安全分支验收三个 P0，再实施沙箱生命周期，原 PR 队列在实施期间冻结。
+复核时 15 个 PR 的 Head、Base 和差异与当时计划一致。
+[历史计划与实际合并记录](phase-10/v2-pr-merge-plan.md) ·
+[技术方案](phase-10/phase-10-5-proposal.md) ·
+[实施计划](phase-10/phase-10-5-security-plan.md)
 
 P0.1 对象授权（`5e730c3`）和 P0.2 Worker 工具账本围栏（`1aff210`）已验收并推送。
 P0.3 严格预算（`6afb720`）专项 81、全量 684 通过，3 环境跳过，Ruff 通过。
-Phase 10.5 的三个 P0 和沙箱生命周期已完成本地验收，等待 Jon 和小G共同验收。
-最终安全专项 56 通过，Python 全量 691 通过、3 环境跳过、0 失败，Ruff 通过，
-Spring Boot Maven 5 通过，真实 Docker 和 Windows 故障注入通过。PR #95–109 保持冻结。
-最终受测实现 `9ecb0793047e420554f35f7394a9cbba6e32bda3` 已推送。远程复核显示
-15 个 PR 全部开放、未合并，Head/Base 及差异均与既有计划一致。当前审查入口为
-[`codex/phase-10-5-security-hardening`](https://github.com/Naxy/Agent-Engineering-Platform/tree/codex/phase-10-5-security-hardening)。
-最新合并状态见合并执行进度。
+最终受测实现 `9ecb0793047e420554f35f7394a9cbba6e32bda3` 的安全专项 56 通过，
+Python 全量 691 通过、3 环境跳过、0 失败，Ruff、Spring Boot Maven 5 项、
+真实 Docker 和 Windows 故障注入均通过。[安全验收报告](phase-10/phase-10-5-security-test-report.md)
+
+Phase 10.5 随 [PR #110](https://github.com/Naxy/Agent-Engineering-Platform/pull/110)
+合入 main。原 [安全分支](https://github.com/Naxy/Agent-Engineering-Platform/tree/codex/phase-10-5-security-hardening)
+保留在 `992f48f`。
+
 
 ## 历史测试基线
 
@@ -143,6 +146,6 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 
 ## 下一阶段
 
-1. Jon 审批 PR 顺序、生产启用风险及 Actions 处置后，按 #95 至 #109 逐个处理。
-2. 审查高严重度发现与修复次序。共享租户、严格预算和带副作用的任务上线前按审查结论设定准入条件。
-3. 按正式任务书推进 Phase 10.5 的分段验收。全部完成后再次核对并提交合并计划。
+- Phase 10.5 已通过 [PR #110](https://github.com/Naxy/Agent-Engineering-Platform/pull/110) 合入 main。
+- Phase 11.0 已完成[本地验收](phase-11/acceptance-baseline.md)。[PR #111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 已完成第一轮审查，等待第二轮审查和正式验收。
+- Phase 11.1 尚未启动。11.0 正式验收后，按 [Phase 11 路线](phase-11/README.md) 启动持久化预算治理。
