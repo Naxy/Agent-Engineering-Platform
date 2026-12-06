@@ -24,11 +24,11 @@
 
 ## 当前阶段
 
-**当前基线：Phase 10 · Coding Agent 运维检查、SQLite 在线备份与恢复。**
+**当前阶段：Phase 11.0 · 工程基线与 CI 治理。** 正式 main 已包含 Phase 10.5。
 
-Phase 7 已形成审批、持久化补丁/验证、崩溃恢复和 Review Handoff 的主要闭环；Phase 8 已实现持久化 Multi-Agent DAG 协作、按执行 ID 恢复、只读状态检查、竞争 Worker 接管验收及可选的任务执行、父子 Span 和调度过程 Trace；Phase 9 已提供 Coding Agent Python Host、版本化 JSON/JSON Lines 接口，以及 Java 17+ 进程管道接入；Phase 10 已提供只读运行检查和 SQLite 在线备份/恢复演练。
+Phase 10 已加入 Docker 验证与工具隔离、Spring 租户准入、崩溃回收及沙箱审计。Phase 10.5 补齐 Multi-Agent 对象授权、SQLite 工具账本租约围栏、严格预算和沙箱暂存生命周期。运行存储仍以单机 SQLite 为主，严格预算仍限于对应进程。跨 Worker 预算和生产部署验收见 Phase 11 路线。
 
-当前仍以单机 SQLite 和宿主进程隔离为边界，不应视为已经具备多主机生产级调度、网络认证或强制代码执行沙箱。
+[Phase 11 路线](docs/phase-11/README.md) · [本地验收基线](docs/phase-11/acceptance-baseline.md) · [项目状态](docs/PROJECT_STATUS.md)
 
 ## 已实现能力
 

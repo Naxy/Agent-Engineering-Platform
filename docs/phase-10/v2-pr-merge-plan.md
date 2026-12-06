@@ -99,3 +99,10 @@ Java 路径均已运行。#95 原历史记录 571/1，本次为 569/3，两次�
 | #107 | ba18ba2fee7aafc0fc480efb2410b7911d3aaeaf | edd5989ad10d0647540ea0f0ebbd50e037817cc5 | 2026-12-06 09:40:18 | Python 3.11 667 通过、3 环境跳过，Ruff 通过，真实 Docker 工具参数传递与取消单测通过，合并后回归 27 通过；#108 前置满足。 |
 | #108 | d7834032a85783abfda72138a1e908c27be2d3cb | d3f741b17a111f0796ef635e3e3651e273674fc7 | 2026-12-06 09:44:06 | Python 3.11 669 通过、3 环境跳过，Ruff 通过，Maven 5 通过，合并后回归 45 通过；#109 前置满足。 |
 | #109 | 800f33d1cec9738aab62626dabe801d46ddbf99e | f222e301d6bd42f9718afd2140e06b0f1ad36976 | 2026-12-06 11:39:06 | Python 3.11 671 通过、3 环境跳过，Ruff 通过，真实 Docker 崩溃恢复通过，合并后回归 29 通过；Phase 10.5 前置满足。 |
+
+## Phase 10.5 独立合并记录
+
+[PR #110](https://github.com/Naxy/Agent-Engineering-Platform/pull/110) 于北京时间 2026-12-06 11:58:51 合并。
+原始 Head 208bb05733d51d31a2026b5aa1b69ddd1a14138f，main 合并 SHA f90e7a6404961875e0a1ab4b4b56cb385c21f48c。
+GitHub Actions 因计费未启动，Jon 单独授权按本地验收合入。合并后专项 56 通过、Ruff 通过，
+真实 Docker 故障恢复通过，未发现带验证标签的残留容器。
