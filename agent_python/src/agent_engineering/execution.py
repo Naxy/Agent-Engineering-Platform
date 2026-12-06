@@ -270,6 +270,17 @@ class SQLiteExecutionLedger:
         verify_sqlite_worker_lease(connection, Path(self.database), run_id)
 
 
+def has_sqlite_worker_lease_context() -> bool:
+    return _worker_lease.get() is not None
+
+
+def require_sqlite_worker_lease(database: str) -> WorkerLease:
+    context = _worker_lease.get()
+    if context is None or context[0] != Path(database).resolve():
+        raise CheckpointLeaseRejected("a same-database SQLite Worker lease is required")
+    return context[1]
+
+
 def verify_sqlite_worker_lease(
     connection: sqlite3.Connection, path: Path, run_id: str | None,
 ) -> bool:

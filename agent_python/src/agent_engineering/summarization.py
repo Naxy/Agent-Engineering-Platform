@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from agent_engineering.context import ApproximateTokenCounter, TokenCounter
 from agent_engineering.models import Message
+from agent_engineering.persistent_budget import complete_summary
 from agent_engineering.provider import LLMProvider
 
 
@@ -114,7 +115,7 @@ class ProviderContextSummarizer:
         )
         input_tokens = self._count(prompt_messages)
         started = time.perf_counter()
-        response = self.provider.complete(prompt_messages, tools=())
+        response = complete_summary(self.provider, prompt_messages)
         duration_ms = (time.perf_counter() - started) * 1000
 
         if response.role != "assistant":

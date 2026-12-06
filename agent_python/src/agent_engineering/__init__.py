@@ -186,6 +186,10 @@ from agent_engineering.patch_application import (
     ScopedPatchApplier,
     StaleFileContent,
 )
+from agent_engineering.persistent_budget import (
+    PersistentBudgetOutcomeUnknown,
+    PersistentBudgetRuntime,
+)
 from agent_engineering.provider import AsyncLLMProvider, OutputLimitedAsyncProvider
 from agent_engineering.queue import (
     InMemoryRunQueue,
@@ -417,6 +421,8 @@ __all__ = [
     "BudgetReadScope",
     "BudgetReservation",
     "BudgetReservationRejected",
+    "PersistentBudgetOutcomeUnknown",
+    "PersistentBudgetRuntime",
     "BudgetSettlement",
     "BudgetStore",
     "BudgetUsage",
