@@ -147,5 +147,5 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 ## 下一阶段
 
 - Phase 10.5 已通过 [PR #110](https://github.com/Naxy/Agent-Engineering-Platform/pull/110) 合入 main。
-- Phase 11.0 已完成[本地验收](phase-11/acceptance-baseline.md)。[PR #111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 已完成第一轮审查，等待第二轮审查和正式验收。
-- Phase 11.1 尚未启动。11.0 正式验收后，按 [Phase 11 路线](phase-11/README.md) 启动持久化预算治理。
+- Phase 11.0 已完成[本地技术验收](phase-11/acceptance-baseline.md)，第二轮审查通过；[PR #111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 等待 Jon 最终验收及合并授权。GitHub Actions 因账户计费限制未实际执行，待计费恢复后补跑远程验证；本地结果不代表远程 CI 通过。
+- Phase 11.1 尚未启动。只有 Phase 11.0 正式验收并合入 main 后，才按 [Phase 11 路线](phase-11/README.md) 启动持久化预算治理。
