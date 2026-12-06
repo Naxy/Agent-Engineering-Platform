@@ -116,6 +116,18 @@ def test_compatible_gateway_usage(usage, expected) -> None:
     assert asyncio.run(provider.complete([])).usage == expected
 
 
+def test_chat_output_limit_rejects_incomplete_response_with_usage() -> None:
+    http = FakeAsyncHTTPClient(FakeResponse({
+        "choices": [{"finish_reason": "length", "message": {"content": "partial"}}],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 32},
+    }))
+    provider = AsyncOpenAICompatibleChatClient(api_key="key", model="model", http_client=http)
+    with pytest.raises(ProviderError, match="incomplete") as error:
+        asyncio.run(provider.complete_with_output_limit([], [], max_output_tokens=32))
+    assert http.calls[0]["json"]["max_completion_tokens"] == 32
+    assert error.value.usage == TokenUsage(7, 32)
+
+
 def test_async_chat_client_serializes_assistant_and_tool_messages() -> None:
     http = FakeAsyncHTTPClient()
     provider = AsyncOpenAICompatibleChatClient(

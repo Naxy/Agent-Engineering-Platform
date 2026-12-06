@@ -67,7 +67,11 @@ class AsyncOpenAICompatibleChatClient:
             raise ValueError("timeout must be positive")
 
     async def complete(
-        self, messages: Sequence[Message], tools: Sequence[dict[str, Any]] = ()
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[dict[str, Any]] = (),
+        *,
+        max_output_tokens: int | None = None,
     ) -> Message:
         """Send one Chat Completions request without blocking the event loop."""
         payload: dict[str, Any] = {
@@ -77,6 +81,10 @@ class AsyncOpenAICompatibleChatClient:
         if tools:
             payload["tools"] = list(tools)
             payload["tool_choice"] = "auto"
+        if max_output_tokens is not None:
+            if type(max_output_tokens) is not int or max_output_tokens < 1:
+                raise ValueError("max_output_tokens must be a positive integer")
+            payload["max_completion_tokens"] = max_output_tokens
 
         try:
             response = await self._get_client().post(
@@ -97,7 +105,11 @@ class AsyncOpenAICompatibleChatClient:
             raise ProviderError(f"Chat Completions request failed: {exc}") from exc
 
         try:
-            raw_message = body["choices"][0]["message"]
+            usage = normalize_openai_usage(body.get("usage"), chat_completions=True)
+            choice = body["choices"][0]
+            if max_output_tokens is not None and choice.get("finish_reason") == "length":
+                raise ProviderError("Chat Completions returned an incomplete response", usage=usage)
+            raw_message = choice["message"]
             tool_calls = tuple(
                 ToolCall(
                     id=item["id"],
@@ -119,12 +131,18 @@ class AsyncOpenAICompatibleChatClient:
                 role="assistant",
                 content=content,
                 tool_calls=tool_calls,
-                usage=normalize_openai_usage(body.get("usage"), chat_completions=True),
+                usage=usage,
             )
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             raise ProviderError(
                 "Chat Completions API returned an unsupported response shape"
             ) from exc
+
+    async def complete_with_output_limit(
+        self, messages: Sequence[Message], tools: Sequence[dict[str, Any]], *,
+        max_output_tokens: int,
+    ) -> Message:
+        return await self.complete(messages, tools, max_output_tokens=max_output_tokens)
 
     @staticmethod
     def _parse_arguments(value: str | dict[str, Any]) -> dict[str, Any]:

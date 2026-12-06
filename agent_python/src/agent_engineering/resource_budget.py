@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import math
 import threading
+from collections import deque
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 
 from agent_engineering.token_usage import TokenUsage
 
@@ -19,6 +21,7 @@ _DIMENSIONS = (
     "output_tokens",
     "cost_usd",
 )
+BudgetAuditAction = Literal["reserve", "reject", "settle", "release", "warning", "overrun"]
 
 
 def _validate_non_negative_int(name: str, value: int) -> None:
@@ -44,6 +47,8 @@ class ResourceBudgetPolicy:
     max_input_tokens: int | None = None
     max_output_tokens: int | None = None
     max_cost_usd: float | None = None
+    warning_fraction: float | None = None
+    audit_capacity: int = 0
 
     def __post_init__(self) -> None:
         for name in ("max_model_requests", "max_input_tokens", "max_output_tokens"):
@@ -52,6 +57,11 @@ class ResourceBudgetPolicy:
                 _validate_non_negative_int(name, value)
         if self.max_cost_usd is not None:
             _validate_non_negative_number("max_cost_usd", self.max_cost_usd)
+        if self.warning_fraction is not None:
+            _validate_non_negative_number("warning_fraction", self.warning_fraction)
+            if not 0 < self.warning_fraction <= 1:
+                raise ValueError("warning_fraction must be greater than 0 and at most 1")
+        _validate_non_negative_int("audit_capacity", self.audit_capacity)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +118,23 @@ class ResourceBudgetSnapshot:
     exceeded: tuple[str, ...]
     unknown_input_requests: int = 0
     unknown_output_requests: int = 0
+    warning_dimensions: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetRequestContext:
+    run_id: str
+    turn: int
+    fallback: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetAuditRecord:
+    sequence: int
+    action: BudgetAuditAction
+    usage: ResourceUsage
+    context: BudgetRequestContext | None = None
+    dimensions: tuple[str, ...] = ()
 
 
 class ResourceBudgetExceeded(RuntimeError):
@@ -141,16 +168,71 @@ class ResourceBudget:
         self._unknown_input_requests = 0
         self._unknown_output_requests = 0
         self._lock = threading.RLock()
+        self._audit: deque[BudgetAuditRecord] = deque(maxlen=policy.audit_capacity)
+        self._audit_sequence = 0
 
-    def reserve(self, estimated: ResourceUsage) -> ResourceReservation:
+    def reserve(
+        self, estimated: ResourceUsage, *, context: BudgetRequestContext | None = None
+    ) -> ResourceReservation:
         """Reserve estimated capacity before starting an external model request."""
         if not isinstance(estimated, ResourceUsage):
             raise TypeError("estimated must be a ResourceUsage")
         with self._lock:
-            attempted = self._usage._plus(self._reserved)._plus(estimated)
-            self._check_limits(attempted)
+            current = self._usage._plus(self._reserved)
+            attempted = current._plus(estimated)
+            try:
+                self._check_limits(attempted)
+            except ResourceBudgetExceeded as exc:
+                self._record("reject", estimated, context, (exc.dimension,))
+                raise
             self._reserved = self._reserved._plus(estimated)
-        return ResourceReservation(self, estimated)
+            self._record("reserve", estimated, context)
+            if self._audit.maxlen:
+                self._record_warnings(current, attempted, context)
+        return ResourceReservation(self, estimated, context=context)
+
+    def audit_records(self, *, after_sequence: int = 0) -> tuple[BudgetAuditRecord, ...]:
+        """Return retained events newer than the supplied sequence cursor."""
+        with self._lock:
+            return tuple(item for item in self._audit if item.sequence > after_sequence)
+
+    def _record(
+        self,
+        action: BudgetAuditAction,
+        usage: ResourceUsage,
+        context: BudgetRequestContext | None,
+        dimensions: tuple[str, ...] = (),
+    ) -> None:
+        if self._audit.maxlen:
+            self._audit_sequence += 1
+            self._audit.append(
+                BudgetAuditRecord(self._audit_sequence, action, usage, context, dimensions)
+            )
+
+    def _warning_dimensions(self, usage: ResourceUsage) -> tuple[str, ...]:
+        fraction = self.policy.warning_fraction
+        if fraction is None:
+            return ()
+        threshold = Decimal(str(fraction))
+        return tuple(
+            dimension
+            for dimension in _DIMENSIONS
+            if (limit := self._limit_for(dimension)) is not None
+            and Decimal(str(getattr(usage, dimension))) >= Decimal(str(limit)) * threshold
+        )
+
+    def _record_warnings(
+        self,
+        before: ResourceUsage,
+        after: ResourceUsage,
+        context: BudgetRequestContext | None,
+    ) -> None:
+        previous = self._warning_dimensions(before)
+        crossed = tuple(
+            dimension for dimension in self._warning_dimensions(after) if dimension not in previous
+        )
+        if crossed:
+            self._record("warning", after, context, crossed)
 
     def snapshot(self) -> ResourceBudgetSnapshot:
         """Return an immutable, internally consistent budget view."""
@@ -184,6 +266,7 @@ class ResourceBudget:
                 exceeded=tuple(exceeded),
                 unknown_input_requests=self._unknown_input_requests,
                 unknown_output_requests=self._unknown_output_requests,
+                warning_dimensions=self._warning_dimensions(self._usage._plus(self._reserved)),
             )
 
     def _limit_for(self, dimension: str) -> int | float | None:
@@ -203,23 +286,50 @@ class ResourceBudget:
         *,
         unknown_input: bool = False,
         unknown_output: bool = False,
+        context: BudgetRequestContext | None = None,
+        released: bool = False,
     ) -> None:
         with self._lock:
             # Actual usage is authoritative. It must be recorded even when the
             # provider consumed more than estimated and crossed a budget limit.
-            usage = self._usage._plus(actual)
+            before = self._usage
+            usage = before._plus(actual)
+            reserved_before = self._reserved
             self._reserved = self._reserved._minus(estimate)
             self._usage = usage
             self._unknown_input_requests += unknown_input
             self._unknown_output_requests += unknown_output
+            if released:
+                self._record("release", estimate, context)
+            else:
+                self._record("settle", actual, context)
+            if self._audit.maxlen:
+                exceeded = tuple(
+                    dimension
+                    for dimension in _DIMENSIONS
+                    if (limit := self._limit_for(dimension)) is not None
+                    and getattr(before, dimension) <= limit < getattr(usage, dimension)
+                )
+                if exceeded:
+                    self._record("overrun", usage, context, exceeded)
+                self._record_warnings(
+                    before._plus(reserved_before), usage._plus(self._reserved), context
+                )
 
 
 class ResourceReservation:
     """A one-shot reservation that is settled or released exactly once."""
 
-    def __init__(self, budget: ResourceBudget, estimate: ResourceUsage) -> None:
+    def __init__(
+        self,
+        budget: ResourceBudget,
+        estimate: ResourceUsage,
+        *,
+        context: BudgetRequestContext | None = None,
+    ) -> None:
         self._budget = budget
         self.estimate = estimate
+        self._context = context
         self._active = True
         self._lock = threading.Lock()
 
@@ -259,7 +369,11 @@ class ResourceReservation:
             if not self._active:
                 raise RuntimeError("resource reservation is no longer active")
             self._budget._settle(
-                self.estimate, actual, unknown_input=unknown_input, unknown_output=unknown_output
+                self.estimate,
+                actual,
+                unknown_input=unknown_input,
+                unknown_output=unknown_output,
+                context=self._context,
             )
             self._active = False
         return self._budget.snapshot()
@@ -270,4 +384,6 @@ class ResourceReservation:
             if not self._active:
                 return
             self._active = False
-            self._budget._settle(self.estimate, ResourceUsage())
+            self._budget._settle(
+                self.estimate, ResourceUsage(), context=self._context, released=True
+            )

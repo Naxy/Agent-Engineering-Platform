@@ -174,7 +174,7 @@ from agent_engineering.patch_application import (
     ScopedPatchApplier,
     StaleFileContent,
 )
-from agent_engineering.provider import AsyncLLMProvider
+from agent_engineering.provider import AsyncLLMProvider, OutputLimitedAsyncProvider
 from agent_engineering.queue import (
     InMemoryRunQueue,
     QueueLeaseLost,
@@ -197,6 +197,8 @@ from agent_engineering.repository_workspace import (
     register_repository_read_tools,
 )
 from agent_engineering.resource_budget import (
+    BudgetAuditRecord,
+    BudgetRequestContext,
     ResourceBudget,
     ResourceBudgetExceeded,
     ResourceBudgetPolicy,
@@ -390,6 +392,9 @@ __all__ = [
     "ModelCostRecord",
     "ModelPrice",
     "TokenUsage",
+    "OutputLimitedAsyncProvider",
+    "BudgetAuditRecord",
+    "BudgetRequestContext",
     "ProviderContextSummarizer",
     "ProviderTaskPlanner",
     "RunGuardRejected",

@@ -91,6 +91,17 @@ def test_async_openai_provider_posts_and_parses_function_call() -> None:
     )
 
 
+def test_responses_output_limit_rejects_incomplete_response_with_usage() -> None:
+    http = FakeAsyncHTTPClient(FakeResponse({
+        "status": "incomplete", "usage": {"input_tokens": 7, "output_tokens": 32}, "output": [],
+    }))
+    provider = AsyncOpenAIResponsesClient(api_key="key", model="model", http_client=http)
+    with pytest.raises(ProviderError, match="incomplete") as error:
+        asyncio.run(provider.complete_with_output_limit([], [], max_output_tokens=32))
+    assert http.calls[0]["json"]["max_output_tokens"] == 32
+    assert error.value.usage == TokenUsage(7, 32)
+
+
 def test_async_openai_provider_parses_text_and_closes_owned_client() -> None:
     http = FakeAsyncHTTPClient(
         FakeResponse(

@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from typing import Any, Protocol
 
 from agent_engineering.models import Message, ToolCall
-from agent_engineering.token_usage import normalize_openai_usage
+from agent_engineering.token_usage import TokenUsage, normalize_openai_usage
 
 
 class LLMProvider(Protocol):
@@ -31,8 +31,25 @@ class AsyncLLMProvider(Protocol):
         """Return the next assistant message without blocking the event loop."""
 
 
+class OutputLimitedAsyncProvider(AsyncLLMProvider, Protocol):
+    """Optional contract used when AsyncAgent is configured to limit output."""
+
+    async def complete_with_output_limit(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[dict[str, Any]],
+        *,
+        max_output_tokens: int,
+    ) -> Message:
+        """Request a provider-enforced limit for this completion."""
+
+
 class ProviderError(RuntimeError):
     """Raised when a provider request or response is invalid."""
+
+    def __init__(self, *args: object, usage: TokenUsage | None = None) -> None:
+        super().__init__(*args)
+        self.usage = usage
 
 
 class OpenAIResponsesClient:

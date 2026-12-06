@@ -11,7 +11,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Collection, Mapping
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from agent_engineering.admission import AdmissionPermit, AsyncAdmissionController
@@ -34,8 +34,14 @@ from agent_engineering.execution import (
 )
 from agent_engineering.model_pricing import ModelCostLedger, ModelCostRecord, ModelPrice
 from agent_engineering.models import Message
-from agent_engineering.provider import AsyncLLMProvider
-from agent_engineering.resource_budget import ResourceBudget, ResourceReservation, ResourceUsage
+from agent_engineering.provider import AsyncLLMProvider, OutputLimitedAsyncProvider, ProviderError
+from agent_engineering.resource_budget import (
+    BudgetRequestContext,
+    ResourceBudget,
+    ResourceBudgetExceeded,
+    ResourceReservation,
+    ResourceUsage,
+)
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
 from agent_engineering.runtime_control import (
     RunCancelledError,
@@ -74,6 +80,7 @@ class AsyncAgent:
         model_prices: Mapping[str, ModelPrice] | None = None,
         pricing_model: str | None = None,
         cost_ledger: ModelCostLedger | None = None,
+        fallback_output_token_limit: int | None = None,
     ) -> None:
         if isinstance(max_turns, bool) or not isinstance(max_turns, int) or max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -109,6 +116,17 @@ class AsyncAgent:
             input_tokens=input_token_estimate,
             output_tokens=output_token_estimate,
         )
+        if fallback_output_token_limit is not None:
+            if (
+                type(fallback_output_token_limit) is not int
+                or not 0 < fallback_output_token_limit < output_token_estimate
+            ):
+                raise ValueError("fallback output limit must be positive and below the estimate")
+            if resource_budget is None:
+                raise ValueError("fallback output limit requires a resource_budget")
+            if not callable(getattr(provider, "complete_with_output_limit", None)):
+                raise TypeError("fallback output limit requires an OutputLimitedAsyncProvider")
+        self._fallback_output_limit = fallback_output_token_limit
         self.tools.schemas(self.allowed_tools)
 
     def _resolve_model_price(self) -> tuple[str, ModelPrice] | None:
@@ -132,10 +150,13 @@ class AsyncAgent:
         try:
             if pricing is not None and self.cost_ledger is not None:
                 model, price = pricing
+                estimate = (
+                    reservation.estimate if reservation is not None else self._request_estimate
+                )
                 cost = price.calculate(
                     usage,
-                    input_estimate=self._request_estimate.input_tokens,
-                    output_estimate=self._request_estimate.output_tokens,
+                    input_estimate=estimate.input_tokens,
+                    output_estimate=estimate.output_tokens,
                 )
                 self.cost_ledger.record(ModelCostRecord(self.agent_id, run_id, turn, model, cost))
                 if reservation is not None:
@@ -143,6 +164,38 @@ class AsyncAgent:
         finally:
             if reservation is not None and reservation.active:
                 reservation.settle_model_request(usage)
+
+    def _estimate_attempt(
+        self, output_limit: int, pricing: tuple[str, ModelPrice] | None
+    ) -> ResourceUsage:
+        input_tokens = self._request_estimate.input_tokens
+        cost_usd = 0.0
+        if pricing is not None:
+            _, price = pricing
+            cost = price.calculate(None, input_estimate=input_tokens, output_estimate=output_limit)
+            cost_usd = float(cost.total_usd)
+        return ResourceUsage(1, input_tokens, output_limit, cost_usd)
+
+    def _reserve_model_attempt(
+        self, run_id: str, turn: int, pricing: tuple[str, ModelPrice] | None
+    ) -> ResourceReservation | None:
+        if self.resource_budget is None:
+            return None
+        estimate = self._estimate_attempt(self._request_estimate.output_tokens, pricing)
+        try:
+            return self.resource_budget.reserve(
+                estimate, context=BudgetRequestContext(run_id, turn)
+            )
+        except ResourceBudgetExceeded as exc:
+            if (
+                self._fallback_output_limit is None
+                or exc.dimension not in ("output_tokens", "cost_usd")
+            ):
+                raise
+            estimate = self._estimate_attempt(self._fallback_output_limit, pricing)
+            return self.resource_budget.reserve(
+                estimate, context=BudgetRequestContext(run_id, turn, fallback=True)
+            )
 
     async def run(
         self,
@@ -425,25 +478,7 @@ class AsyncAgent:
                     run_control.check()
                 schemas = self.tools.schemas(self.allowed_tools)
                 pricing = self._resolve_model_price()
-                estimate = self._request_estimate
-                if pricing is not None and self.resource_budget is not None:
-                    _, price = pricing
-                    cost = price.calculate(
-                        None,
-                        input_estimate=estimate.input_tokens,
-                        output_estimate=estimate.output_tokens,
-                    )
-                    estimate = ResourceUsage(
-                        model_requests=1,
-                        input_tokens=estimate.input_tokens,
-                        output_tokens=estimate.output_tokens,
-                        cost_usd=float(cost.total_usd),
-                    )
-                reservation = (
-                    self.resource_budget.reserve(estimate)
-                    if self.resource_budget is not None
-                    else None
-                )
+                reservation = self._reserve_model_attempt(run_id, turn, pricing)
                 started_at = time.perf_counter()
                 try:
                     self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
@@ -453,9 +488,19 @@ class AsyncAgent:
                     raise
                 usage = None
                 try:
-                    response = await self.provider.complete(messages, schemas)
+                    if self._fallback_output_limit is None:
+                        response = await self.provider.complete(messages, schemas)
+                    else:
+                        assert reservation is not None
+                        provider = cast(OutputLimitedAsyncProvider, self.provider)
+                        response = await provider.complete_with_output_limit(
+                            messages, schemas, max_output_tokens=reservation.estimate.output_tokens
+                        )
                     if isinstance(response, Message) and response.role == "assistant":
                         usage = response.usage
+                except ProviderError as exc:
+                    usage = exc.usage
+                    raise
                 finally:
                     # A failed or cancelled await may still have reached the provider.
                     self._settle_model_attempt(run_id, turn, usage, pricing, reservation)
