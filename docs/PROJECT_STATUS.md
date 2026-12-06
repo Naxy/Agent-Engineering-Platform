@@ -7,7 +7,7 @@
 
 ## 当前状态
 
-Phase 11.0 已完成本地验收，等待 Jon 和小G审查，开发分支为 codex/phase-11-production-readiness。
+Phase 11.0 已完成本地验收，草稿 [#111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 等待 Jon 和小G审查，开发分支为 codex/phase-11-production-readiness。
 正式 main 已合并 #95–110，基线 f90e7a6404961875e0a1ab4b4b56cb385c21f48c。
 Phase 10.5 原安全分支保留于 992f48f。Actions 计费仍阻止启动，采用本地验收；
 远程恢复需由 Jon 处理账户设置和重新核验工作流。
