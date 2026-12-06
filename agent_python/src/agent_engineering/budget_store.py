@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, fields, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol
@@ -319,14 +319,27 @@ class _LifecycleRequest:
     action: Literal["dispatch", "settle", "release"]
     actual: BudgetUsage | None = None
     source: SettlementSource | None = None
+    recovery_before: datetime | None = None
 
     @property
     def fingerprint(self) -> str:
+        recovery = (
+            {"recovery_before": self.recovery_before.isoformat()}
+            if self.recovery_before is not None else {}
+        )
         return _fingerprint(
             self.action, tenant_account_id=self.tenant, reservation_id=self.reservation_id,
             actual=self.actual.to_dict() if self.actual is not None else None,
-            source=self.source,
+            source=self.source, **recovery,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetRecoveryCandidate:
+    """A stale reservation and its disposition based on the discovery snapshot."""
+
+    reservation: BudgetReservation
+    can_release_unused: bool
 
 
 class BudgetStore(Protocol):
@@ -354,6 +367,16 @@ class BudgetStore(Protocol):
         self, scope: BudgetReadScope, reservation_id: str, actual: BudgetUsage, *,
         operation_id: str, source: SettlementSource = SettlementSource.PROVIDER,
     ) -> BudgetSettlement: ...
+
+    def list_recovery_candidates(
+        self, scope: BudgetReadScope, *, older_than: datetime,
+        after_id: str | None = None, limit: int = 50,
+    ) -> tuple[BudgetRecoveryCandidate, ...]: ...
+
+    def recover_unused(
+        self, scope: BudgetReadScope, reservation_id: str, *, operation_id: str,
+        older_than: datetime,
+    ) -> BudgetReservation: ...
 
     def get_account(self, scope: BudgetReadScope, account_id: str) -> BudgetAccount | None: ...
 
@@ -385,6 +408,20 @@ def _scope_id(scope: BudgetReadScope) -> str:
     if not isinstance(scope, BudgetReadScope):
         raise ValueError("an authorized budget read scope is required")
     return scope.tenant_account_id
+
+
+def _recovery_cutoff(value: datetime) -> datetime:
+    if not isinstance(value, datetime) or value.utcoffset() != timedelta(0):
+        raise ValueError("recovery cutoff must be a UTC datetime")
+    if value > datetime.now(UTC):
+        raise ValueError("recovery cutoff cannot be in the future")
+    return value.astimezone(UTC)
+
+
+def _has_worker_lease_registry(connection: sqlite3.Connection) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'worker_leases'",
+    ).fetchone() is not None
 
 
 def _page_limit(limit: int) -> None:
@@ -604,6 +641,20 @@ class SQLiteBudgetStore:
         assert isinstance(result, BudgetSettlement)
         return result
 
+    def recover_unused(
+        self, scope: BudgetReadScope, reservation_id: str, *, operation_id: str,
+        older_than: datetime,
+    ) -> BudgetReservation:
+        """Recover a stale unused hold after rechecking durable dispatch and lease evidence."""
+        result = self._lifecycle(
+            _LifecycleRequest(
+                _scope_id(scope), reservation_id, operation_id, "release",
+                recovery_before=_recovery_cutoff(older_than),
+            ),
+        )
+        assert isinstance(result, BudgetReservation)
+        return result
+
     def _lifecycle(
         self, request: _LifecycleRequest,
     ) -> BudgetReservation | BudgetSettlement | bool:
@@ -618,7 +669,9 @@ class SQLiteBudgetStore:
             if row is None:
                 raise BudgetConflictError("reservation unavailable")
             record = self._reservation(connection, row)
-            self._check_lifecycle_lease(connection, record, request.source)
+            self._check_lifecycle_lease(
+                connection, record, request.source, recovery=request.recovery_before is not None,
+            )
             prior = connection.execute(
                 "SELECT fingerprint FROM budget_lifecycle_operations WHERE operation_id = ?",
                 (request.operation_id,),
@@ -635,7 +688,10 @@ class SQLiteBudgetStore:
                     raise BudgetSchemaError("missing settlement evidence for operation")
                 return evidence
 
-            recorded_at = max(datetime.now(UTC), datetime.fromisoformat(record.updated_at))
+            last_update = datetime.fromisoformat(record.updated_at)
+            if request.recovery_before is not None and last_update >= request.recovery_before:
+                raise BudgetConflictError("reservation has not reached the recovery cutoff")
+            recorded_at = max(datetime.now(UTC), last_update)
             updated = self._apply_lifecycle(connection, row, record, request, recorded_at)
             connection.execute(
                 """INSERT INTO budget_lifecycle_operations
@@ -648,18 +704,17 @@ class SQLiteBudgetStore:
 
     def _check_lifecycle_lease(
         self, connection: sqlite3.Connection, record: BudgetReservation,
-        source: SettlementSource | None,
+        source: SettlementSource | None, *, recovery: bool = False,
     ) -> None:
+        if recovery and record.run_id is not None and not _has_worker_lease_registry(connection):
+            raise CheckpointLeaseRejected("recovery requires the same-database Worker lease store")
         if verify_sqlite_worker_lease(connection, self._path, record.run_id):
             return
         if record.run_id is None:
             return
-        if source is not SettlementSource.RECONCILIATION:
+        if not recovery and source is not SettlementSource.RECONCILIATION:
             raise CheckpointLeaseRejected("a current Worker lease is required")
-        leases = connection.execute(
-            "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'worker_leases'",
-        ).fetchone()
-        if leases and connection.execute(
+        if _has_worker_lease_registry(connection) and connection.execute(
             "SELECT 1 FROM worker_leases WHERE run_id = ? AND expires_at > ?",
             (record.run_id, time.time()),
         ).fetchone():
@@ -1097,6 +1152,39 @@ class SQLiteBudgetStore:
                 (tenant, after_id or "", limit),
             )
             return tuple(self._reservation(connection, row) for row in rows)
+
+    def list_recovery_candidates(
+        self, scope: BudgetReadScope, *, older_than: datetime,
+        after_id: str | None = None, limit: int = 50,
+    ) -> tuple[BudgetRecoveryCandidate, ...]:
+        tenant = _scope_id(scope)
+        cutoff = _recovery_cutoff(older_than)
+        if after_id is not None:
+            validate_id(after_id)
+        _page_limit(limit)
+        with self._connection() as connection:
+            lease_filter = "r.run_id IS NULL"
+            parameters = [tenant, after_id or "", cutoff.isoformat()]
+            if _has_worker_lease_registry(connection):
+                lease_filter = """NOT EXISTS (
+                    SELECT 1 FROM worker_leases w WHERE w.run_id = r.run_id AND w.expires_at > ?
+                )"""
+                parameters.append(time.time())
+            parameters.append(limit)
+            rows = connection.execute(
+                f"""SELECT r.* FROM budget_reservations r WHERE r.tenant_account_id = ?
+                    AND r.state IN ('reserved', 'outcome_unknown') AND r.reservation_id > ?
+                    AND julianday(r.updated_at) < julianday(?) AND ({lease_filter})
+                    ORDER BY r.reservation_id LIMIT ?""",
+                parameters,
+            )
+            return tuple(
+                BudgetRecoveryCandidate(
+                    self._reservation(connection, row),
+                    row["state"] == ReservationState.RESERVED and bool(row["dispatch_tracked"]),
+                )
+                for row in rows
+            )
 
     def list_events(
         self, scope: BudgetReadScope, *, after_sequence: int = 0, limit: int = 50,

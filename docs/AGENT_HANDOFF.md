@@ -65,11 +65,11 @@ Explicit Jon approval remains required before:
 - Preserve the original PRs unless Jon authorizes closing them.
 
 ### Current main snapshot
-The 11.1-C feature branch is based on main 94c7e493d854ccbfe5c8f12ac7ff0a70bee05bbc, which already includes the canonical handoff and 11.1-B acceptance. Recheck live GitHub state on startup.
+Phase 11.1-C merged via [#117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) at 4e73f83597217e81282de8c857d834c4a3586685. Post-merge verification passed: 110 focused, 759 full, 3 Windows permission skips and Ruff. [Acceptance PR #118](https://github.com/Naxy/Agent-Engineering-Platform/pull/118) records the result.
 
 ## Immediate next actions
 
-1. Review the [Phase 11.1-C Draft PR #117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) and its [design and local acceptance](phase-11/11.1-c-budget-lifecycle.md).
+1. Review [Phase 11.1-D budget crash recovery](phase-11/11.1-d-budget-recovery.md) on its feature branch.
 2. Address independent review findings on the feature branch and rerun local verification. Jon retains final merge authorization.
 3. Run post-merge regression before advancing the roadmap.
 
