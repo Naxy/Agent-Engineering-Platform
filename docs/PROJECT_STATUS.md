@@ -36,6 +36,12 @@
 
 ## 合并执行进度
 
+#95–99 已依序合入，main 为 7fade1d5480b1de65dc8fab0d85ca8e67f9df41c。队列暂停在 #100。
+其专项 31 通过，Python 3.11 全量 594 通过、3 环境跳过、1 失败。
+失败为 tests/test_dispatcher.py:279 的 test_dispatcher_stops_when_queue_claim_heartbeat_is_lost，
+等待 Provider 启动事件超时。#100 保持草稿，#101–109 尚未处理。
+Phase 10.5 安全分支保留在 992f48f。
+
 - #99 已于北京时间 2026-12-06 09:13:53 合入 main。原始 Head：ff271a97722d18c735cbfa7bdb41ffcc62d0254c；合并：7fade1d5480b1de65dc8fab0d85ca8e67f9df41c。Python 3.11 590 通过、3 环境跳过，Ruff 通过，合并后回归 15 通过。#100 前置已满足。
 
 - #98 已于北京时间 2026-12-06 09:11:27 合入 main。原始 Head：02abe16fbd0954daf93a53eedb3978d148ea07af；合并：a7ee117152893bf9386ef4cb2695f44a2210b662。Python 3.11 575 通过、3 环境跳过，Ruff 通过，合并后回归 19 通过。#99 前置已满足。
