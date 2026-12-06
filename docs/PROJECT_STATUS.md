@@ -34,6 +34,11 @@
 | 10.3 | 租户成员与角色、租户任务命名空间及原子准入配额，`TenantDirectory.java`、`run_host_json.py`、`queue.py` | `c1f8106`，[#108](https://github.com/Naxy/Agent-Engineering-Platform/pull/108)，开放（草稿），基于 #107 |
 | 10.4 | 崩溃后容器回收、活跃进程保护与 SQLite 审计，`sandbox_recovery.py` 和真实 Docker 测试 | `7cc0797`，[#109](https://github.com/Naxy/Agent-Engineering-Platform/pull/109)，开放（草稿），基于 #108 |
 
+## 合并执行进度
+
+- #95 已于北京时间 2026-12-06 09:02:37 合入 main。原始 Head：1434f4437062350ac3c43ae15013e6117defc78c；合并：690e83dcf46f2b09ad663eeaeffc80e2caa8b794。Python 3.11：569 通过、3 环境跳过；Ruff 通过；合并后回归 13 通过。#96 前置已满足。
+- Jon 授权 Actions 计费受限期间逐个使用本地验收。Phase 10.5 安全分支保留。
+
 ## 当前任务
 
 Phase 10.4 已完成 V2.0 同步复验。#95–109 全部开放、未合并，均可与各自的当前 Base
