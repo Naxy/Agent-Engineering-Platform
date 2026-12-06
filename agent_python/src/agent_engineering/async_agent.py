@@ -22,15 +22,18 @@ from agent_engineering.checkpoint import (
     CheckpointLeaseRejected,
     CheckpointStore,
     RunStatus,
+    SQLiteFencedCheckpointStore,
 )
 from agent_engineering.execution import (
     ExecutionLedger,
-    InMemoryExecutionLedger,
     ToolExecutionContext,
     ToolExecutionPreviouslyFailed,
     ToolExecutionRecord,
     ToolExecutionStatus,
     ToolOutcomeUnknown,
+    default_execution_ledger,
+    require_fenced_tool_ledger,
+    tool_ledger_worker_lease,
 )
 from agent_engineering.model_pricing import ModelCostLedger, ModelCostRecord, ModelPrice
 from agent_engineering.models import Message
@@ -75,8 +78,8 @@ class AsyncAgent:
         execution_ledger: ExecutionLedger | None = None,
         admission_controller: AsyncAdmissionController | None = None,
         resource_budget: ResourceBudget | None = None,
-        input_token_estimate: int = 0,
-        output_token_estimate: int = 0,
+        input_token_estimate: int | None = None,
+        output_token_estimate: int | None = None,
         model_prices: Mapping[str, ModelPrice] | None = None,
         pricing_model: str | None = None,
         cost_ledger: ModelCostLedger | None = None,
@@ -91,11 +94,15 @@ class AsyncAgent:
         self.event_handler = event_handler
         self.allowed_tools = None if allowed_tools is None else frozenset(allowed_tools)
         self.checkpoint_store = checkpoint_store
-        self.execution_ledger = execution_ledger or InMemoryExecutionLedger()
+        self.execution_ledger = (
+            execution_ledger if execution_ledger is not None
+            else default_execution_ledger(checkpoint_store)
+        )
         self.admission_controller = admission_controller
         if resource_budget is not None and not isinstance(resource_budget, ResourceBudget):
             raise TypeError("resource_budget must be a ResourceBudget or None")
         self.resource_budget = resource_budget
+        self._strict_budget = resource_budget is not None and resource_budget.policy.strict
         self.agent_id = str(uuid4())
         self._model_prices = None if model_prices is None else dict(model_prices)
         self._pricing_model = pricing_model
@@ -111,15 +118,18 @@ class AsyncAgent:
         if self._model_prices is not None:
             self.cost_ledger = cost_ledger if cost_ledger is not None else ModelCostLedger()
             self._resolve_model_price()
+        self._estimates_known = (
+            input_token_estimate is not None and output_token_estimate is not None
+        )
         self._request_estimate = ResourceUsage(
             model_requests=1,
-            input_tokens=input_token_estimate,
-            output_tokens=output_token_estimate,
+            input_tokens=0 if input_token_estimate is None else input_token_estimate,
+            output_tokens=0 if output_token_estimate is None else output_token_estimate,
         )
         if fallback_output_token_limit is not None:
             if (
                 type(fallback_output_token_limit) is not int
-                or not 0 < fallback_output_token_limit < output_token_estimate
+                or not 0 < fallback_output_token_limit < self._request_estimate.output_tokens
             ):
                 raise ValueError("fallback output limit must be positive and below the estimate")
             if resource_budget is None:
@@ -136,6 +146,8 @@ class AsyncAgent:
         if model is None:
             model = getattr(self.provider, "model", None)
         if not isinstance(model, str) or not model.strip() or model not in self._model_prices:
+            if self._strict_budget:
+                return None
             raise ValueError("the selected provider model requires a configured ModelPrice")
         return model, self._model_prices[model]
 
@@ -182,9 +194,13 @@ class AsyncAgent:
         if self.resource_budget is None:
             return None
         estimate = self._estimate_attempt(self._request_estimate.output_tokens, pricing)
+        options = (
+            {"estimates_known": self._estimates_known, "pricing_known": pricing is not None}
+            if self._strict_budget else {}
+        )
         try:
             return self.resource_budget.reserve(
-                estimate, context=BudgetRequestContext(run_id, turn)
+                estimate, context=BudgetRequestContext(run_id, turn), **options
             )
         except ResourceBudgetExceeded as exc:
             if (
@@ -194,7 +210,7 @@ class AsyncAgent:
                 raise
             estimate = self._estimate_attempt(self._fallback_output_limit, pricing)
             return self.resource_budget.reserve(
-                estimate, context=BudgetRequestContext(run_id, turn, fallback=True)
+                estimate, context=BudgetRequestContext(run_id, turn, fallback=True), **options
             )
 
     async def run(
@@ -316,12 +332,17 @@ class AsyncAgent:
         """Resume a RUNNING run, optionally fenced by a worker lease."""
         permit = await self._acquire_admission(admission_wait, admission_timeout)
         try:
-            return await self._resume_admitted(
-                run_id,
-                run_control=run_control,
-                run_guard=run_guard,
-                checkpoint_lease=checkpoint_lease,
+            database = (
+                self.checkpoint_store.database if checkpoint_lease is not None
+                and isinstance(self.checkpoint_store, SQLiteFencedCheckpointStore) else None
             )
+            with tool_ledger_worker_lease(database, checkpoint_lease):
+                return await self._resume_admitted(
+                    run_id,
+                    run_control=run_control,
+                    run_guard=run_guard,
+                    checkpoint_lease=checkpoint_lease,
+                )
         finally:
             if permit is not None:
                 await permit.release()
@@ -600,6 +621,7 @@ class AsyncAgent:
     async def _run_tool(
         self, run_id: str, tool_call_id: str, name: str, arguments: dict[str, Any]
     ) -> str:
+        require_fenced_tool_ledger(self.execution_ledger)
         context = ToolExecutionContext.create(run_id, tool_call_id)
         requested = ToolExecutionRecord(
             run_id=run_id,
@@ -642,6 +664,8 @@ class AsyncAgent:
                 duration_ms=(time.perf_counter() - started_at) * 1000,
             )
             return serialized
+        except CheckpointLeaseRejected:
+            raise
         except Exception as exc:
             self.execution_ledger.fail(context.idempotency_key, str(exc))
             self._emit(

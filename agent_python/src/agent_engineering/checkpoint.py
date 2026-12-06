@@ -337,16 +337,14 @@ class SQLiteFencedCheckpointStore:
         now: float | None = None,
     ) -> AgentRunState:
         """Commit a checkpoint only if lease owner/token are current and unexpired."""
-        timestamp = datetime.now(UTC).timestamp() if now is None else now
-        if not isinstance(timestamp, (int, float)):
-            raise ValueError("now must be a finite timestamp")
-        if not math.isfinite(timestamp):
+        if now is not None and (not isinstance(now, (int, float)) or not math.isfinite(now)):
             raise ValueError("now must be a finite timestamp")
         if lease.run_id != state.run_id:
             raise CheckpointLeaseRejected("lease run_id does not match checkpoint run_id")
 
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            timestamp = datetime.now(UTC).timestamp() if now is None else now
             current_lease = connection.execute(
                 """
                 SELECT owner_id, expires_at, fencing_token

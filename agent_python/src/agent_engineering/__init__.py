@@ -157,6 +157,7 @@ from agent_engineering.multi_agent import (
     DelegatedAgent,
     ModelRoleAgent,
     MultiAgentCoordinator,
+    MultiAgentExecutionScope,
     MultiAgentReport,
     MultiAgentStatus,
     MultiAgentTaskOutcome,
@@ -200,6 +201,7 @@ from agent_engineering.repository_workspace import (
     register_repository_read_tools,
 )
 from agent_engineering.resource_budget import (
+    BudgetAdmissionRejected,
     BudgetAuditRecord,
     BudgetRequestContext,
     ResourceBudget,
@@ -291,6 +293,7 @@ __all__ = [
     "DelegatedAgent",
     "ModelRoleAgent",
     "MultiAgentCoordinator",
+    "MultiAgentExecutionScope",
     "MultiAgentReport",
     "MultiAgentStatus",
     "MultiAgentTaskOutcome",
@@ -399,6 +402,7 @@ __all__ = [
     "TokenUsage",
     "OutputLimitedAsyncProvider",
     "BudgetAuditRecord",
+    "BudgetAdmissionRejected",
     "BudgetRequestContext",
     "ProviderContextSummarizer",
     "ProviderTaskPlanner",
