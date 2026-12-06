@@ -267,21 +267,29 @@ class SQLiteExecutionLedger:
             return _from_row(row)
 
     def _check_worker_lease(self, connection: sqlite3.Connection, run_id: str) -> None:
-        context = _worker_lease.get()
-        if context is None:
-            return
-        database, lease = context
-        if database != Path(self.database).resolve() or lease.run_id != run_id:
-            raise CheckpointLeaseRejected("tool ledger does not match the worker lease")
-        current = connection.execute(
-            """
-            SELECT 1 FROM worker_leases
-            WHERE run_id = ? AND owner_id = ? AND fencing_token = ? AND expires_at > ?
-            """,
-            (run_id, lease.owner_id, lease.fencing_token, time.time()),
-        ).fetchone()
-        if current is None:
-            raise CheckpointLeaseRejected(f"worker lease rejected for tool ledger run: {run_id}")
+        verify_sqlite_worker_lease(connection, Path(self.database), run_id)
+
+
+def verify_sqlite_worker_lease(
+    connection: sqlite3.Connection, path: Path, run_id: str | None,
+) -> bool:
+    """Check the existing worker context inside the caller's SQLite write transaction."""
+    context = _worker_lease.get()
+    if context is None:
+        return False
+    database, lease = context
+    if database != path.resolve() or lease.run_id != run_id:
+        raise CheckpointLeaseRejected("SQLite store does not match the worker lease")
+    current = connection.execute(
+        """
+        SELECT 1 FROM worker_leases
+        WHERE run_id = ? AND owner_id = ? AND fencing_token = ? AND expires_at > ?
+        """,
+        (run_id, lease.owner_id, lease.fencing_token, time.time()),
+    ).fetchone()
+    if current is None:
+        raise CheckpointLeaseRejected("worker lease is stale")
+    return True
 
 
 def _validate_identity(existing: ToolExecutionRecord, requested: ToolExecutionRecord) -> None:

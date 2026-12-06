@@ -61,23 +61,19 @@ Explicit Jon approval remains required before:
 - GitHub Actions did not execute test steps due to account billing restrictions. Remote CI is **not verified** and must not be described as passing.
 
 ### Documentation PRs needing reconciliation
-- PR #113: autonomous collaboration protocol; Open/Draft, mergeable=false when last checked. Its document is not yet on main.
-- PR #115: 11.1-B post-merge acceptance docs; Open/Draft, mergeable=true when last checked. Its docs are not yet on main.
-- This handoff branch consolidates the required docs on top of current main to avoid stale branch bases. Recheck these PRs live before deciding whether to close them. Do not close them without Jon authorization.
+- PR #113 and PR #115 are open drafts. Their needed content was consolidated on main at 94c7e493d854ccbfe5c8f12ac7ff0a70bee05bbc.
+- Preserve the original PRs unless Jon authorizes closing them.
 
 ### Current main snapshot
-At last verified check, `main` contained the pre-11.1-B project status text, so its top-level status is stale. The 11.1-B merge SHA above is verified from the PR record and Jon's post-merge acceptance report. This documentation PR updates the canonical status and handoff. Before further implementation, Codex must verify the current remote main SHA and ensure the docs PR is merged.
+The 11.1-C feature branch is based on main 94c7e493d854ccbfe5c8f12ac7ff0a70bee05bbc, which already includes the canonical handoff and 11.1-B acceptance. Recheck live GitHub state on startup.
 
 ## Immediate next actions
 
-1. Complete review of this documentation-only PR. Verify Markdown links, dates, PR references, phase status and exact SHAs.
-2. Do not merge this PR without Jon's explicit authorization.
-3. Once Jon authorizes and this PR is merged, sync local `main` with `git pull --ff-only origin main`; verify the resulting SHA.
-4. Re-read this handoff and project status from main.
-5. Start Phase 11.1-C design and implementation on a new feature branch based on the verified latest main. Do not implement 11.1-C on a stale branch.
-6. Keep 11.1-C within its defined scope and deliver a Draft PR for 小G independent review. Jon retains final merge authorization.
+1. Review the [Phase 11.1-C Draft PR #117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) and its [design and local acceptance](phase-11/11.1-c-budget-lifecycle.md).
+2. Address independent review findings on the feature branch and rerun local verification. Jon retains final merge authorization.
+3. Run post-merge regression before advancing the roadmap.
 
-## Phase 11.1-C — planned scope, not yet implemented
+## Phase 11.1-C — scope and review checklist
 
 **Name:** Budget Settlement, Release & Lifecycle Management.
 

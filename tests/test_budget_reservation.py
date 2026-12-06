@@ -16,6 +16,7 @@ from agent_engineering.budget_models import (
     BudgetUsage,
 )
 from agent_engineering.budget_store import (
+    SCHEMA_VERSION,
     BudgetConflictError,
     BudgetReservationRejected,
     SQLiteBudgetStore,
@@ -236,7 +237,7 @@ def test_v2_migration_rollback_keeps_existing_budget_objects(tmp_path, monkeypat
         assert db.execute(
             "SELECT name FROM sqlite_schema WHERE name = 'budget_reservation_rejections'",
         ).fetchone() is None
-    assert SQLiteBudgetStore(path).initialize() == 3
+    assert SQLiteBudgetStore(path).initialize() == SCHEMA_VERSION
 
 
 
