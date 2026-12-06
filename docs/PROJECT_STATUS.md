@@ -37,7 +37,7 @@
 ## 合并执行进度
 
 #95–109 全部依序合并。远程 main 为 f222e301d6bd42f9718afd2140e06b0f1ad36976。
-Phase 10.5 从该提交建立独立审查分支，原分支仍为 992f48f。
+Phase 10.5 已从该提交建立独立草稿 [#110](https://github.com/Naxy/Agent-Engineering-Platform/pull/110)，等待安全审查，原分支仍为 992f48f。
 [逐项合并记录](phase-10/v2-pr-merge-plan.md)
 
 - #109 已于北京时间 2026-12-06 11:39:06 合入 main。原始 Head：800f33d1cec9738aab62626dabe801d46ddbf99e；合并：f222e301d6bd42f9718afd2140e06b0f1ad36976。Python 3.11 671 通过、3 环境跳过，Ruff 通过，真实 Docker 崩溃恢复通过，合并后回归 29 通过。Phase 10.5 前置已满足。
