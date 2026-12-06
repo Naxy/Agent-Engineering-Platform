@@ -267,6 +267,7 @@ from agent_engineering.tracing import (
     TraceStore,
 )
 from agent_engineering.validation import (
+    ContainerValidationPolicy,
     ValidationError,
     ValidationPolicy,
     ValidationProfile,
@@ -519,6 +520,7 @@ __all__ = [
     "StaleFileContent",
     "ValidationError",
     "ValidationPolicy",
+    "ContainerValidationPolicy",
     "ValidationProfile",
     "ValidationResult",
     "ValidationRunner",

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 import sys
 import time
 from dataclasses import replace
@@ -15,6 +18,7 @@ from agent_engineering.coding_plan import (
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
 from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.validation import (
+    ContainerValidationPolicy,
     ValidationError,
     ValidationPolicy,
     ValidationProfile,
@@ -72,6 +76,111 @@ def test_runs_registered_profile_and_captures_success(tmp_path):
     assert "warning" in result.stderr
     assert result.duration_seconds >= 0
     assert result.command[0] == sys.executable
+
+
+_IMAGE_ID = "sha256:" + "a" * 64
+
+
+def isolated_runner(runner, *, docker, image, args, files=(), timeout=10):
+    profile = ValidationProfile(
+        "pytest", "/bin/sh", args=args, timeout_seconds=timeout,
+        sandbox=ContainerValidationPolicy(docker, image, workspace_files=files),
+    )
+    return ValidationRunner(
+        runner.workspace,
+        ValidationPolicy((profile,), max_timeout_seconds=timeout, require_isolation=True),
+    )
+
+
+def test_isolation_required_does_not_run_a_local_profile(tmp_path):
+    _, proposal, approval, runner = make_runner(tmp_path, args=("-c", "pass"))
+    runner = ValidationRunner(runner.workspace, replace(runner.policy, require_isolation=True))
+    with pytest.raises(ValidationError, match="requires an isolated profile"):
+        runner.run("pytest", proposal=proposal, approval=approval)
+
+
+@pytest.mark.parametrize("path", [".env", "nested/.git/config", "secret.pem"])
+def test_snapshot_policy_refuses_denied_paths_before_start(tmp_path, monkeypatch, path):
+    root, proposal, approval, runner = make_runner(tmp_path, args=())
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("secret", encoding="utf-8")
+    runner = isolated_runner(runner, docker=sys.executable, image=_IMAGE_ID, args=(), files=(path,))
+
+    def unexpected(*args):
+        pytest.fail("the engine should not be called for an unauthorized snapshot")
+
+    monkeypatch.setattr(runner, "_execute", unexpected)
+    result = runner.run("pytest", proposal=proposal, approval=approval)
+    assert result.status == "failed"
+    assert result.stderr == "sandbox workspace snapshot rejected"
+
+
+def test_missing_engine_fails_closed(tmp_path):
+    _, proposal, approval, runner = make_runner(tmp_path, args=())
+    isolated = isolated_runner(
+        runner, docker=str(tmp_path / "missing-docker"), image=_IMAGE_ID, args=(),
+    )
+    result = isolated.run("pytest", proposal=proposal, approval=approval)
+    assert result.status == "failed"
+    assert "engine with resource limits unavailable" in result.stderr
+    assert result.command == ("/bin/sh",)
+
+
+@pytest.mark.parametrize("image", ["alpine:latest", "--privileged", "sha256:" + "X" * 64])
+def test_sandbox_requires_pinned_image(image):
+    with pytest.raises(ValueError, match="pinned"):
+        ContainerValidationPolicy(sys.executable, image)
+
+
+def docker_test_settings():
+    docker = shutil.which("docker")
+    image = os.environ.get("AEP_VALIDATION_DOCKER_IMAGE")
+    if docker is None or image is None:
+        pytest.skip("set AEP_VALIDATION_DOCKER_IMAGE to a preloaded Alpine image digest or ID")
+    return docker, image
+
+
+def test_real_docker_sandbox_isolates_files_identity_network_and_exit(tmp_path):
+    docker, image = docker_test_settings()
+    root, proposal, approval, runner = make_runner(tmp_path, args=())
+    (root / "visible.txt").write_text("included", encoding="utf-8")
+    (root / "private.txt").write_text("never staged", encoding="utf-8")
+    code = (
+        'test "$(id -u)" = 65534 && test "$(cat visible.txt)" = included '
+        '&& test ! -e private.txt && test "$(ls /sys/class/net)" = lo '
+        "&& grep -q ' /workspace ro' /proc/self/mountinfo "
+        "&& touch /tmp/scratch && ! touch /workspace/forbidden "
+        '&& (test ! -e /sys/fs/cgroup/memory.max || '
+        'test "$(cat /sys/fs/cgroup/memory.max)" = 268435456) '
+        '&& (test ! -e /sys/fs/cgroup/pids.max || test "$(cat /sys/fs/cgroup/pids.max)" = 64) '
+        "&& echo isolated && exit 7"
+    )
+    runner = isolated_runner(
+        runner, docker=docker, image=image, args=("-c", code), files=("visible.txt",),
+    )
+    result = runner.run("pytest", proposal=proposal, approval=approval)
+    assert (result.status, result.exit_code, result.stdout.strip()) == ("failed", 7, "isolated"), (
+        result.stderr
+    )
+    assert not (root / "forbidden").exists()
+
+
+def test_real_docker_timeout_removes_container(tmp_path):
+    docker, image = docker_test_settings()
+    _, proposal, approval, runner = make_runner(tmp_path, args=())
+    sandbox_name = "aep-validation-" + "a" * 32
+    runner = isolated_runner(
+        runner, docker=docker, image=image, args=("-c", "echo started; sleep 30"), timeout=5,
+    )
+    result = runner.run("pytest", proposal=proposal, approval=approval, sandbox_name=sandbox_name)
+    assert result.status == "timed_out", result.stderr
+    assert result.stdout.strip() == "started"
+    remaining = subprocess.run(
+        [docker, "container", "ls", "--all", "--filter", f"name=^{sandbox_name}$", "-q"],
+        capture_output=True, text=True, check=True, timeout=5,
+    )
+    assert not remaining.stdout.strip()
 
 
 def test_nonzero_exit_is_a_failed_result_not_an_exception(tmp_path):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 from threading import RLock
 
 import pytest
-from test_validation import make_runner
+from test_validation import docker_test_settings, isolated_runner, make_runner
 
 from agent_engineering.coding_run_reconciliation import ValidationRecoveryAction
 from agent_engineering.coding_run_store import SQLiteCodingRunStore
@@ -75,6 +76,36 @@ def _prepare_validation(tmp_path):
         )
     assert leases.release(lease)
     return root, database
+
+
+def test_isolated_validation_persists_execution_identity_and_replays_result(tmp_path):
+    docker, image = docker_test_settings()
+    root, database = _prepare_validation(tmp_path)
+    store = SQLiteCodingRunStore(database)
+    context, _, _ = _context(database, store, "isolated-worker")
+    runner = isolated_runner(
+        _runner(root), docker=docker, image=image, args=("-c", "echo checked"),
+    )
+
+    async def execute():
+        op_id = "sandbox-test"
+        first = await run_validation_durably(context, runner, "pytest", operation_id=op_id)
+        assert first.status == "passed", first.stderr
+        assert first.stdout.strip() == "checked"
+        operation = await context.load_operation(op_id)
+        isolation = json.loads(operation.result_json)["isolation"]
+        assert isolation["backend"] == "docker"
+        assert isolation["image"] == image
+        assert isolation["container_name"].startswith("aep-validation-")
+        replay = await run_validation_durably(context, runner, "pytest", operation_id=op_id)
+        assert first == replay
+        changed = replace(runner.policy.profiles[0].sandbox, max_processes=10)
+        new_profile = replace(runner.policy.profiles[0], sandbox=changed)
+        changed_runner = ValidationRunner(runner.workspace, ValidationPolicy((new_profile,)))
+        with pytest.raises(ValueError, match="operation ID"):
+            await run_validation_durably(context, changed_runner, "pytest", operation_id=op_id)
+
+    asyncio.run(execute())
 
 
 class _ExitBeforeResultCommit(SQLiteCodingRunStore):
