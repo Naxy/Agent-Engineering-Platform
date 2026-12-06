@@ -138,6 +138,7 @@ from agent_engineering.execution import (
     ToolExecutionStatus,
     ToolOutcomeUnknown,
 )
+from agent_engineering.isolated_tools import IsolatedCommandTool
 from agent_engineering.llm_patch_generator import (
     CodingPatchGenerationError,
     CodingPatchGenerationPolicy,
@@ -382,6 +383,7 @@ __all__ = [
     "ContextSummarizationError",
     "ExecutionLedger",
     "FunctionTool",
+    "IsolatedCommandTool",
     "InMemoryExecutionLedger",
     "InMemoryWorkerLeaseStore",
     "InMemoryCheckpointStore",
