@@ -14,7 +14,7 @@
 `7cc0797` 与状态更新。远程 `main` 为 `afb237289813ddf57ec9bd6e4ec04f54868b8926`。
 两条既有 stash 保留。当前交付分支 `codex/v2-handoff-review` 在该基线上追加审查文档。
 
-## 已实现阶段
+## 已实现阶段与原始交付状态
 
 | 阶段 | 内容、关键模块和测试 | 分支提交及 PR |
 | --- | --- | --- |
@@ -34,7 +34,46 @@
 | 10.3 | 租户成员与角色、租户任务命名空间及原子准入配额，`TenantDirectory.java`、`run_host_json.py`、`queue.py` | `c1f8106`，[#108](https://github.com/Naxy/Agent-Engineering-Platform/pull/108)，开放（草稿），基于 #107 |
 | 10.4 | 崩溃后容器回收、活跃进程保护与 SQLite 审计，`sandbox_recovery.py` 和真实 Docker 测试 | `7cc0797`，[#109](https://github.com/Naxy/Agent-Engineering-Platform/pull/109)，开放（草稿），基于 #108 |
 
-## 当前任务
+## 合并执行进度
+
+#95–109 全部依序合并。远程 main 为 f222e301d6bd42f9718afd2140e06b0f1ad36976。
+Phase 10.5 从该提交建立独立审查分支，原分支仍为 992f48f。
+[逐项合并记录](phase-10/v2-pr-merge-plan.md)
+
+- #109 已于北京时间 2026-12-06 11:39:06 合入 main。原始 Head：800f33d1cec9738aab62626dabe801d46ddbf99e；合并：f222e301d6bd42f9718afd2140e06b0f1ad36976。Python 3.11 671 通过、3 环境跳过，Ruff 通过，真实 Docker 崩溃恢复通过，合并后回归 29 通过。Phase 10.5 前置已满足。
+
+- #108 已于北京时间 2026-12-06 09:44:06 合入 main。原始 Head：d7834032a85783abfda72138a1e908c27be2d3cb；合并：d3f741b17a111f0796ef635e3e3651e273674fc7。Python 3.11 669 通过、3 环境跳过，Ruff 通过，Maven 5 通过，合并后回归 45 通过。#109 前置已满足。
+
+- #107 已于北京时间 2026-12-06 09:40:18 合入 main。原始 Head：ba18ba2fee7aafc0fc480efb2410b7911d3aaeaf；合并：edd5989ad10d0647540ea0f0ebbd50e037817cc5。Python 3.11 667 通过、3 环境跳过，Ruff 通过，真实 Docker 工具参数传递与取消单测通过，合并后回归 27 通过。#108 前置已满足。
+
+- #106 已于北京时间 2026-12-06 09:37:10 合入 main。原始 Head：851c57be228960355443456f65eae8df8750040b；合并：2955af23d4da51580fec8e66120a90e254b7c8a0。Python 3.11 662 通过、3 环境跳过，Ruff 通过，真实 Docker 隔离及清理通过，合并后回归 26 通过。#107 前置已满足。
+
+- #105 已于北京时间 2026-12-06 09:34:08 合入 main。原始 Head：8a1764b25d2eaabbbce968c840469bd8120fdc32；合并：13271327eb5f228a962d0bca9d746652a88d1bd3。Python 3.11 651 通过、3 环境跳过，Ruff 通过，Maven 4 通过，合并后回归 43 通过。#106 前置已满足。
+
+- #104 已于北京时间 2026-12-06 09:30:32 合入 main。原始 Head：39b8fa7ee512ed214105c9e390100004308e30ad；合并：560a7b1494bd0ae3316785c4811571c33c85c515。Python 3.11 647 通过、3 环境跳过，Ruff 通过，合并后回归 53 通过。#105 前置已满足。
+
+- #103 已于北京时间 2026-12-06 09:27:58 合入 main。原始 Head：17c4e3638dff16ec8b28ce2a7606dbb8dd674842；合并：57dd9b2650addd005eabdbbec51f9442301227cb。Python 3.11 641 通过、3 环境跳过，Ruff 通过，合并后回归 75 通过。#104 前置已满足。
+
+- #102 已于北京时间 2026-12-06 09:25:38 合入 main。原始 Head：23d2cbf056191d344f4c4e921833f21ba443f357；合并：695820a4f02594de96e1beac2a4ff89b489b67ac。Python 3.11 624 通过、3 环境跳过，Ruff 通过，合并后回归 58 通过。#103 前置已满足。
+
+- #101 已于北京时间 2026-12-06 09:23:15 合入 main。原始 Head：a9fbf6b983d13c5289c55df36aaafd12fdf543e4；合并：f3c509a7957cd2c25d33dc5b46a8de6cb981cd11。Python 3.11 612 通过、3 环境跳过，Ruff 通过，合并后回归 61 通过。#102 前置已满足。
+
+- #100 已于北京时间 2026-12-06 09:20:49 合入 main。原始 Head：a976125467bba15c7151e581fcdc34a1a3ea75ed；合并：330afe365a61326093437d0a377be1d535a2c218。首次计时失败已单独及全量复验，Python 3.11 595 通过、3 环境跳过，Ruff 通过，合并后回归 39 通过。#101 前置已满足。
+
+原 #100 时序失败在原用例、Dispatcher 专项及完整复验中未重现。同步 Dispatcher 路径未随 #100 修改。Phase 10.5 安全分支保留在 992f48f。
+
+- #99 已于北京时间 2026-12-06 09:13:53 合入 main。原始 Head：ff271a97722d18c735cbfa7bdb41ffcc62d0254c；合并：7fade1d5480b1de65dc8fab0d85ca8e67f9df41c。Python 3.11 590 通过、3 环境跳过，Ruff 通过，合并后回归 15 通过。#100 前置已满足。
+
+- #98 已于北京时间 2026-12-06 09:11:27 合入 main。原始 Head：02abe16fbd0954daf93a53eedb3978d148ea07af；合并：a7ee117152893bf9386ef4cb2695f44a2210b662。Python 3.11 575 通过、3 环境跳过，Ruff 通过，合并后回归 19 通过。#99 前置已满足。
+
+- #97 已于北京时间 2026-12-06 09:08:48 合入 main。原始 Head：014b2dd5f9863022fa79dce8d0d87c8306bf3f06；合并：28c4b3328fefb66a43ba80a9198dc72dfe7081d0。Python 3.11 574 通过、3 环境跳过，Ruff 通过，合并后回归 18 通过。#98 前置已满足。
+
+- #96 已于北京时间 2026-12-06 09:06:04 合入 main。原始 Head：7028464c9823108025f98d1613d525863e4fe093；合并：e335d82009f9338406cfb6819ca8fd4f03d7c298。Python 3.11 572 通过、3 环境跳过，Ruff 通过，合并后回归 16 通过。#97 前置已满足。
+
+- #95 已于北京时间 2026-12-06 09:02:37 合入 main。原始 Head：1434f4437062350ac3c43ae15013e6117defc78c；合并：690e83dcf46f2b09ad663eeaeffc80e2caa8b794。Python 3.11：569 通过、3 环境跳过；Ruff 通过；合并后回归 13 通过。#96 前置已满足。
+- Jon 授权 Actions 计费受限期间逐个使用本地验收。Phase 10.5 安全分支保留。
+
+## Phase 10.5 历史验收
 
 Phase 10.4 已完成 V2.0 同步复验。#95–109 全部开放、未合并，均可与各自的当前 Base
 合并。#95 有历史失败检查并标记为 unstable，#99–109 为草稿。合并队列与逐项复验见
@@ -52,7 +91,7 @@ Spring Boot Maven 5 通过，真实 Docker 和 Windows 故障注入通过。PR #
 最终受测实现 `9ecb0793047e420554f35f7394a9cbba6e32bda3` 已推送。远程复核显示
 15 个 PR 全部开放、未合并，Head/Base 及差异均与既有计划一致。当前审查入口为
 [`codex/phase-10-5-security-hardening`](https://github.com/Naxy/Agent-Engineering-Platform/tree/codex/phase-10-5-security-hardening)。
-下一步由 Jon 和小G共同验收并批准合并计划。
+最新合并状态见合并执行进度。
 
 ## 测试基线
 
