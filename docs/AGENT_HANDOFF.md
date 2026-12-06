@@ -69,7 +69,7 @@ The 11.1-C feature branch is based on main 94c7e493d854ccbfe5c8f12ac7ff0a70bee05
 
 ## Immediate next actions
 
-1. Review the Phase 11.1-C Draft PR and its [design and local acceptance](phase-11/11.1-c-budget-lifecycle.md).
+1. Review the [Phase 11.1-C Draft PR #117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) and its [design and local acceptance](phase-11/11.1-c-budget-lifecycle.md).
 2. Address independent review findings on the feature branch and rerun local verification. Jon retains final merge authorization.
 3. Run post-merge regression before advancing the roadmap.
 

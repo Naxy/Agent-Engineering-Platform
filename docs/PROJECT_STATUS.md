@@ -12,7 +12,7 @@ Phase 11.1-A 已通过 [PR #112](https://github.com/Naxy/Agent-Engineering-Platf
 
 Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platform/pull/114) 合入 main，合并提交 `eaefa84bdbc9bfcf3e84177aac1c3b4c64e91019`。合并后预算专项 96 通过、全量 749 通过、3 环境跳过、0 失败，Ruff 通过。Schema v3 升级、失败回滚、数据库重开、审计保留，以及 ResourceBudget、严格预算和 Runtime 兼容性均通过。3 项跳过受 Windows 符号链接权限限制。GitHub Actions 因账户计费限制未实际执行测试，远程 CI 尚未验证。
 
-**Phase 11.1-C：预算结算、释放与生命周期管理**已在 `codex/phase-11-1-c-budget-lifecycle` 实施，基于 main `94c7e49`，等待小G独立审查。 [设计与验收](phase-11/11.1-c-budget-lifecycle.md)
+**Phase 11.1-C：预算结算、释放与生命周期管理**已在 `codex/phase-11-1-c-budget-lifecycle` 实施，基于 main `94c7e49`，草稿 [#117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) 等待小G独立审查。 [设计与验收](phase-11/11.1-c-budget-lifecycle.md)
 
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
