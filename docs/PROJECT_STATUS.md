@@ -8,7 +8,7 @@
 ## 当前状态
 
 Phase 11.0 已通过 PR #111 正式合入 main，合并提交 `24e2ac7c2cbfa5cfe2996da0b3c12d0f0c35a5b1`。本地验收为 Python 691 通过、3 环境跳过，Ruff、Maven 5 项和真实 Docker 沙箱专项 36 项通过。GitHub Actions 因计费限制未实际执行，恢复后补跑远程验证。
-Phase 11.1 已启动，开发分支 `codex/phase-11-1-persistent-budget`，当前批次 11.1-A：预算数据模型与持久化存储接口。
+Phase 11.1 已启动，开发分支 `codex/phase-11-1-persistent-budget`，11.1-A 数据模型与存储接口已完成本地验收，等待独立审查。实现提交 553fe94。专项 56 通过；Python 全量 709 通过、3 环境跳过、0 失败；Ruff 通过。 [设计与验收](phase-11/11.1-a-budget-data-model.md)
 [路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md)
 
 ## 历史接手记录
@@ -143,6 +143,6 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 
 ## 下一阶段
 
-- Phase 10.5 已通过 [PR #110](https://github.com/Naxy/Agent-Engineering-Platform/pull/110) 合入 main。
-- Phase 11.0 已完成[本地技术验收](phase-11/acceptance-baseline.md)，第二轮审查通过；[PR #111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 等待 Jon 最终验收及合并授权。GitHub Actions 因账户计费限制未实际执行，待计费恢复后补跑远程验证；本地结果不代表远程 CI 通过。
-- Phase 11.1 尚未启动。只有 Phase 11.0 正式验收并合入 main 后，才按 [Phase 11 路线](phase-11/README.md) 启动持久化预算治理。
+- Phase 11.0 已通过 [PR #111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 合入 main。
+- Phase 11.1-A 已完成本地验收，交小G独立审查。
+- Phase 11.1-B 尚未启动。先验收 11.1-A，再按路线实现多层级原子预留。
