@@ -12,7 +12,8 @@ Phase 11.1-A 已通过 [PR #112](https://github.com/Naxy/Agent-Engineering-Platf
 
 Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platform/pull/114) 合入 main，合并提交 `eaefa84bdbc9bfcf3e84177aac1c3b4c64e91019`。合并后预算专项 96 通过、全量 749 通过、3 环境跳过、0 失败，Ruff 通过。Schema v3 升级、失败回滚、数据库重开、审计保留，以及 ResourceBudget、严格预算和 Runtime 兼容性均通过。3 项跳过受 Windows 符号链接权限限制。GitHub Actions 因账户计费限制未实际执行测试，远程 CI 尚未验证。
 
-**Phase 11.1-C：预算结算、释放与生命周期管理**已在 `codex/phase-11-1-c-budget-lifecycle` 实施，基于 main `94c7e49`，草稿 [#117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) 等待小G独立审查。 [设计与验收](phase-11/11.1-c-budget-lifecycle.md)
+**Phase 11.1-C：预算结算、释放与生命周期管理**已通过 [PR #117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) 合入 main，合并提交 4e73f83597217e81282de8c857d834c4a3586685。合并后专项 110 通过、全量 759 通过、3 项 Windows 符号链接权限跳过、0 失败，Ruff 通过。 [设计与验收](phase-11/11.1-c-budget-lifecycle.md#post-merge-acceptance)
+
 
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
@@ -159,4 +160,4 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 - Phase 11.0 已通过 [PR #111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 合入 main。
 - Phase 11.1-A 已合并，合并后回归已通过。
 - Phase 11.1-B 已合并并通过合并后验收。
-- Phase 11.1-C 等待独立审查、Jon 合并授权与合并后回归。
+- Phase 11.1-C 已合并并通过合并后回归。后续批次尚未启动。
