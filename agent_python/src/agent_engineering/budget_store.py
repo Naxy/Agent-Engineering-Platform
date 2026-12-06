@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -282,6 +283,21 @@ def _verify_catalog(
     if actual.keys() - expected.keys():
         raise BudgetSchemaError("unexpected object attached to a budget table")
 
+
+
+_task_budget_guard: ContextVar[tuple[Path, Callable[[], None]] | None] = ContextVar(
+    "task_budget_guard", default=None,
+)
+
+
+@contextmanager
+def task_budget_lease(database: str | Path, ensure_current: Callable[[], None]) -> Iterator[None]:
+    """Bind the existing task lease check to budget transactions on its database."""
+    token = _task_budget_guard.set((Path(database).resolve(), ensure_current))
+    try:
+        yield
+    finally:
+        _task_budget_guard.reset(token)
 
 
 class BudgetSchemaError(RuntimeError):
@@ -706,6 +722,7 @@ class SQLiteBudgetStore:
         self, connection: sqlite3.Connection, record: BudgetReservation,
         source: SettlementSource | None, *, recovery: bool = False,
     ) -> None:
+        self._check_task_budget_lease()
         if recovery and record.run_id is not None and not _has_worker_lease_registry(connection):
             raise CheckpointLeaseRejected("recovery requires the same-database Worker lease store")
         if verify_sqlite_worker_lease(connection, self._path, record.run_id):
@@ -901,10 +918,20 @@ class SQLiteBudgetStore:
              before, after, timestamp),
         )
 
+    def _check_task_budget_lease(self) -> None:
+        guard = _task_budget_guard.get()
+        if guard is not None:
+            path, ensure_current = guard
+            if path != self._path:
+                raise CheckpointLeaseRejected("task and budget leases require the same database")
+            ensure_current()
+
     def _reserve_once(
         self, request: _ReservationRequest,
     ) -> BudgetReservation | BudgetReservationRejected:
         with self._connection(write=True, timeout=0.5) as connection:
+            self._check_task_budget_lease()
+            verify_sqlite_worker_lease(connection, self._path, request.run_id)
             path = self._account_path(connection, request)
             account_ids = tuple(account.account_id for account in path)
             fingerprint = BudgetReservation.request_fingerprint(

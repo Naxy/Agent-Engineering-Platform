@@ -14,6 +14,7 @@ from agent_engineering.checkpoint import (
     CheckpointLeaseRejected,
     CheckpointStore,
     RunStatus,
+    SQLiteFencedCheckpointStore,
 )
 from agent_engineering.context import ContextManager, ContextSummary
 from agent_engineering.execution import (
@@ -25,13 +26,16 @@ from agent_engineering.execution import (
     ToolOutcomeUnknown,
     default_execution_ledger,
     require_fenced_tool_ledger,
+    require_sqlite_worker_lease,
 )
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
 from agent_engineering.models import Message
+from agent_engineering.persistent_budget import PersistentBudgetRuntime, context_summary_budget
 from agent_engineering.provider import LLMProvider
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
 from agent_engineering.runtime_control import RunCancelledError, RunControl
 from agent_engineering.structured_logging import log_event
+from agent_engineering.summarization import ProviderContextSummarizer
 from agent_engineering.tools import ToolRegistry
 from agent_engineering.tracing import AgentTraceRecorder, TraceStore
 
@@ -58,6 +62,8 @@ class Agent:
         context_manager: ContextManager | None = None,
         trace_store: TraceStore | None = None,
         metrics_recorder: MetricsRecorder | None = None,
+        persistent_budget: PersistentBudgetRuntime | None = None,
+        summary_budget: PersistentBudgetRuntime | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -73,6 +79,8 @@ class Agent:
             else default_execution_ledger(checkpoint_store)
         )
         self.context_manager = context_manager
+        self.persistent_budget = persistent_budget
+        self.summary_budget = summary_budget
         self.trace_recorder = AgentTraceRecorder(trace_store) if trace_store is not None else None
         self.metrics_recorder = metrics_recorder
         # Validate the policy at construction time, not after a model requests a tool.
@@ -131,9 +139,8 @@ class Agent:
                     )
                 if run_control is not None:
                     run_control.check()
-                response = self.provider.complete(
-                    provider_messages,
-                    self.tools.schemas(self.allowed_tools),
+                response = self._complete_model(
+                    provider_messages, run_id=run_id, turn=turn, run_control=run_control,
                 )
                 model_duration = (time.perf_counter() - started_at) * 1000
                 self._emit(
@@ -333,6 +340,10 @@ class Agent:
         """
         if self.checkpoint_store is None:
             raise RuntimeError("resume requires a configured checkpoint_store")
+        if self.persistent_budget is not None and run_guard is not None:
+            if not isinstance(self.checkpoint_store, SQLiteFencedCheckpointStore):
+                raise CheckpointLeaseRejected("budget requires fenced worker checkpoints")
+            require_sqlite_worker_lease(self.checkpoint_store.database)
         state = self.checkpoint_store.load(run_id)
         if state is None:
             raise LookupError(f"checkpoint not found: {run_id}")
@@ -488,6 +499,7 @@ class Agent:
                     run_id=run_id,
                     turn=turn,
                     summary=context_summary,
+                    require_worker=run_guard is not None,
                 )
                 if context_summary != checkpoint.context_summary:
                     checkpoint = self._save_checkpoint(
@@ -502,9 +514,9 @@ class Agent:
                     )
                 if run_control is not None:
                     run_control.check()
-                response = self.provider.complete(
-                    provider_messages,
-                    self.tools.schemas(self.allowed_tools),
+                response = self._complete_model(
+                    provider_messages, run_id=run_id, turn=turn,
+                    run_guard=run_guard, run_control=run_control,
                 )
                 self._emit(
                     run_id,
@@ -641,6 +653,18 @@ class Agent:
             )
             raise
 
+    def _complete_model(
+        self, messages: list[Message], *, run_id: str, turn: int,
+        run_guard: Callable[[], None] | None = None, run_control: RunControl | None = None,
+    ) -> Message:
+        tools = self.tools.schemas(self.allowed_tools)
+        if self.persistent_budget is None:
+            return self.provider.complete(messages, tools)
+        return self.persistent_budget.complete(
+            self.provider, messages, tools, run_id=run_id, route="agent", turn=turn,
+            require_worker=run_guard is not None, guard=run_guard, run_control=run_control,
+        )
+
     def _provider_messages(
         self,
         messages: list[Message],
@@ -648,11 +672,23 @@ class Agent:
         run_id: str,
         turn: int,
         summary: ContextSummary | None = None,
+        require_worker: bool = False,
     ) -> tuple[list[Message], ContextSummary | None]:
         """Build a bounded provider view and return updated durable summary state."""
         if self.context_manager is None:
             return messages, summary
-        result = self.context_manager.build(messages, summary=summary)
+        if self.persistent_budget is not None and type(self.context_manager) is not ContextManager:
+            raise ValueError("persistent budget requires the built-in context manager")
+        if self.persistent_budget is not None and self.context_manager.summarizer is not None:
+            if (
+                type(self.context_manager.summarizer) is not ProviderContextSummarizer
+                or self.summary_budget is None
+                or self.summary_budget.scope != self.persistent_budget.scope
+                or self.summary_budget.store is not self.persistent_budget.store
+            ):
+                raise ValueError("persistent budget requires an authorized provider summary budget")
+        with context_summary_budget(self.summary_budget, run_id, turn, require_worker):
+            result = self.context_manager.build(messages, summary=summary)
         self._emit(
             run_id,
             AgentEventType.CONTEXT_BUILT,
@@ -744,6 +780,11 @@ class Agent:
         )
         if run_guard is not None:
             run_guard()
+            if self.persistent_budget is not None and isinstance(
+                self.checkpoint_store, SQLiteFencedCheckpointStore,
+            ):
+                lease = require_sqlite_worker_lease(self.checkpoint_store.database)
+                return self.checkpoint_store.save_fenced(state, lease)
         return self.checkpoint_store.save(state)
 
     def _export_provider_state(self) -> dict[str, Any]:

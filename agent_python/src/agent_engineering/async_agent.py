@@ -37,6 +37,7 @@ from agent_engineering.execution import (
 )
 from agent_engineering.model_pricing import ModelCostLedger, ModelCostRecord, ModelPrice
 from agent_engineering.models import Message
+from agent_engineering.persistent_budget import PersistentBudgetRuntime
 from agent_engineering.provider import AsyncLLMProvider, OutputLimitedAsyncProvider, ProviderError
 from agent_engineering.resource_budget import (
     BudgetRequestContext,
@@ -78,6 +79,7 @@ class AsyncAgent:
         execution_ledger: ExecutionLedger | None = None,
         admission_controller: AsyncAdmissionController | None = None,
         resource_budget: ResourceBudget | None = None,
+        persistent_budget: PersistentBudgetRuntime | None = None,
         input_token_estimate: int | None = None,
         output_token_estimate: int | None = None,
         model_prices: Mapping[str, ModelPrice] | None = None,
@@ -101,7 +103,10 @@ class AsyncAgent:
         self.admission_controller = admission_controller
         if resource_budget is not None and not isinstance(resource_budget, ResourceBudget):
             raise TypeError("resource_budget must be a ResourceBudget or None")
+        if persistent_budget is not None and resource_budget is not None:
+            raise ValueError("configure one model budget admission policy")
         self.resource_budget = resource_budget
+        self.persistent_budget = persistent_budget
         self._strict_budget = resource_budget is not None and resource_budget.policy.strict
         self.agent_id = str(uuid4())
         self._model_prices = None if model_prices is None else dict(model_prices)
@@ -509,7 +514,13 @@ class AsyncAgent:
                     raise
                 usage = None
                 try:
-                    if self._fallback_output_limit is None:
+                    if self.persistent_budget is not None:
+                        response = await self.persistent_budget.complete_async(
+                            self.provider, messages, schemas, run_id=run_id, turn=turn,
+                            require_worker=run_guard is not None or checkpoint_lease is not None,
+                            guard=run_guard, run_control=run_control,
+                        )
+                    elif self._fallback_output_limit is None:
                         response = await self.provider.complete(messages, schemas)
                     else:
                         assert reservation is not None

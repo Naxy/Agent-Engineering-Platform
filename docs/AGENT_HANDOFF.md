@@ -69,7 +69,7 @@ Phase 11.1-C merged via [#117](https://github.com/Naxy/Agent-Engineering-Platfor
 
 ## Immediate next actions
 
-1. Review [Phase 11.1-D budget crash recovery](phase-11/11.1-d-budget-recovery.md) on its feature branch.
+1. Phase 11.1-D merged via [#119](https://github.com/Naxy/Agent-Engineering-Platform/pull/119) at aa2b7925bf77404e742b71a7c6374ced501d6cb8. Review [11.1-E Runtime integration](phase-11/11.1-e-budget-runtime.md) on its feature branch.
 2. Address independent review findings on the feature branch and rerun local verification. Jon retains final merge authorization.
 3. Run post-merge regression before advancing the roadmap.
 
