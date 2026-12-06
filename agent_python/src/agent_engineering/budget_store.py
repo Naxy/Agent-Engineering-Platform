@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import fields
+from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 
@@ -21,7 +22,7 @@ from agent_engineering.budget_models import (
     validate_id,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_PAGE_SIZE = 200
 _DIMENSIONS = tuple(field.name for field in fields(BudgetAmounts))
 _TABLES = {
@@ -159,6 +160,51 @@ _SCHEMA = (
 )
 
 
+_KNOWN_DIMENSIONS = " + ".join(f"(actual_{dimension} IS NOT NULL)" for dimension in _DIMENSIONS)
+_SETTLEMENT_MIGRATION = f"""ALTER TABLE budget_settlements
+    ADD COLUMN actual_known_dimensions INTEGER
+    GENERATED ALWAYS AS ({_KNOWN_DIMENSIONS}) VIRTUAL
+    CHECK (
+        (status = 'unknown' AND actual_known_dimensions = 0)
+        OR (status = 'partial' AND actual_known_dimensions BETWEEN 1 AND {len(_DIMENSIONS) - 1})
+        OR (status IN ('complete', 'overrun') AND actual_known_dimensions = {len(_DIMENSIONS)})
+    )"""
+
+
+def _catalog(connection: sqlite3.Connection) -> dict[tuple[str, str], str | None]:
+    placeholders = ", ".join("?" for _ in _TABLES)
+    return {
+        (kind, name): definition
+        for kind, name, definition in connection.execute(
+            f"SELECT type, name, sql FROM main.sqlite_schema WHERE tbl_name IN ({placeholders})",
+            sorted(_TABLES),
+        )
+    }
+
+
+@lru_cache(maxsize=2)
+def _expected_catalog(version: int) -> dict[tuple[str, str], str | None]:
+    # Derive the manifest using SQLite so ALTER TABLE formatting and implicit indexes match.
+    with closing(sqlite3.connect(":memory:")) as reference:
+        for statement in _SCHEMA:
+            reference.execute(statement)
+        if version == SCHEMA_VERSION:
+            reference.execute(_SETTLEMENT_MIGRATION)
+        return _catalog(reference)
+
+
+def _verify_catalog(
+    actual: dict[tuple[str, str], str | None],
+    expected: dict[tuple[str, str], str | None],
+) -> None:
+    for key, definition in expected.items():
+        if key not in actual or actual[key] != definition:
+            raise BudgetSchemaError(f"budget schema does not match expected {key[0]} {key[1]}")
+    if actual.keys() - expected.keys():
+        raise BudgetSchemaError("unexpected object attached to a budget table")
+
+
+
 class BudgetSchemaError(RuntimeError):
     """The database needs a supported, explicit schema migration."""
 
@@ -253,26 +299,34 @@ class SQLiteBudgetStore:
         if sqlite3.sqlite_version_info < (3, 37, 0):
             raise BudgetSchemaError("persistent budget requires SQLite 3.37+")
         with self._connection(write=True) as connection:
-            names = {
-                row[0] for row in connection.execute(
-                    "SELECT name FROM sqlite_schema WHERE type = 'table'"
-                )
-            }
-            if "budget_schema" not in names:
-                if names & _TABLES:
+            actual = _catalog(connection)
+            metadata = ("table", "budget_schema")
+            if metadata not in actual:
+                if actual:
                     raise BudgetSchemaError("unversioned budget tables require explicit migration")
                 for statement in _SCHEMA:
                     connection.execute(statement)
-                connection.execute("INSERT INTO budget_schema VALUES (1, ?)", (SCHEMA_VERSION,))
+                connection.execute("INSERT INTO budget_schema VALUES (1, 1)")
+                version = 1
             else:
-                version = connection.execute(
-                    "SELECT version FROM budget_schema WHERE singleton = 1"
-                ).fetchone()
-                if version is None or version[0] != SCHEMA_VERSION:
+                if actual[metadata] != _expected_catalog(1)[metadata]:
+                    raise BudgetSchemaError("invalid budget_schema table definition")
+                row = connection.execute("SELECT singleton, version FROM budget_schema").fetchall()
+                if len(row) != 1 or row[0][0] != 1 or row[0][1] not in (1, SCHEMA_VERSION):
                     raise BudgetSchemaError("unsupported budget schema version")
-                if not _TABLES <= names:
-                    raise BudgetSchemaError("incomplete budget schema")
+                version = row[0][1]
+                _verify_catalog(actual, _expected_catalog(version))
+            if version == 1:
+                try:
+                    connection.execute(_SETTLEMENT_MIGRATION)
+                except sqlite3.OperationalError as error:
+                    if "CHECK constraint failed" not in str(error):
+                        raise
+                    raise BudgetSchemaError("invalid settlement evidence") from error
+                _verify_catalog(_catalog(connection), _expected_catalog(SCHEMA_VERSION))
+                connection.execute("UPDATE budget_schema SET version = ?", (SCHEMA_VERSION,))
         return SCHEMA_VERSION
+
 
     def create_account(
         self, scope: BudgetReadScope, account: BudgetAccount, *, operation_id: str,

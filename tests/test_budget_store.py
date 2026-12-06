@@ -183,10 +183,10 @@ def test_schema_version_namespace_and_rejected_migrations(tmp_path):
     with closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA user_version = 8")
         db.execute("CREATE TABLE other_module (id INTEGER)")
-    assert SQLiteBudgetStore(path).initialize() == 1
+    assert SQLiteBudgetStore(path).initialize() == SCHEMA_VERSION
     with closing(sqlite3.connect(path)) as db, db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 8
-        db.execute("UPDATE budget_schema SET version = 2")
+        db.execute("UPDATE budget_schema SET version = 99")
     with pytest.raises(BudgetSchemaError, match="version"):
         SQLiteBudgetStore(path)
     unversioned = tmp_path / "unversioned.sqlite"
@@ -227,3 +227,128 @@ def test_failed_initial_migration_rolls_back_and_can_be_retried(tmp_path, monkey
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT name FROM sqlite_schema").fetchall() == []
     assert SQLiteBudgetStore(path).initialize() == SCHEMA_VERSION
+
+
+@pytest.mark.parametrize(("object_name", "fragment", "replacement"), [
+    ("budget_events_no_update", None, "DROP TRIGGER budget_events_no_update"),
+    ("budget_events_cursor", None, "DROP INDEX budget_events_cursor"),
+    ("budget_accounts", "updated_at TEXT NOT NULL", "changed_at TEXT NOT NULL"),
+    ("budget_accounts", "updated_at TEXT NOT NULL", "updated_at INTEGER NOT NULL"),
+    ("budget_settlements", """,
+        FOREIGN KEY (tenant_account_id, reservation_id)
+            REFERENCES budget_reservations (tenant_account_id, reservation_id)""", ""),
+    ("budget_events", "event_id TEXT NOT NULL UNIQUE", "event_id TEXT COLLATE NOCASE UNIQUE"),
+    ("budget_settlements", "TEXT PRIMARY KEY", "TEXT NOT NULL UNIQUE"),
+    ("budget_accounts", "CHECK (scale = 1000000)", ""),
+])
+def test_reopen_rejects_schema_drift_without_repair(tmp_path, object_name, fragment, replacement):
+    path = tmp_path / "budget.sqlite"
+    store = SQLiteBudgetStore(path)
+    store.create_account(TENANT, account(), operation_id="opening")
+    with closing(sqlite3.connect(path)) as db, db:
+        if fragment is None:
+            db.execute(replacement)
+        else:
+            original, = db.execute(
+                "SELECT sql FROM sqlite_schema WHERE name = ?", (object_name,),
+            ).fetchone()
+            assert fragment in original
+            db.execute("PRAGMA writable_schema = ON")
+            db.execute(
+                "UPDATE sqlite_schema SET sql = ? WHERE name = ?",
+                (original.replace(fragment, replacement), object_name),
+            )
+            db.execute("PRAGMA writable_schema = OFF")
+    with pytest.raises(BudgetSchemaError, match=object_name):
+        SQLiteBudgetStore(path)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT event_id FROM budget_events").fetchone() == ("opening",)
+
+
+def _seed_settlement_reservation(db):
+    db.execute(
+        """INSERT INTO budget_reservations
+           (reservation_id, tenant_account_id, fingerprint, state, amount_model_requests,
+            amount_input_tokens, amount_output_tokens, amount_cost_units, version,
+            created_at, updated_at)
+           VALUES ('r', 't', ?, 'reserved', 1, 1, 1, 1, 1, ?, ?)""",
+        ("a" * 64, NOW, NOW),
+    )
+
+
+def _insert_settlement(db, status, amounts):
+    db.execute(
+        """INSERT INTO budget_settlements
+           (settlement_id, tenant_account_id, reservation_id, fingerprint, status, source,
+            actual_model_requests, actual_input_tokens, actual_output_tokens, actual_cost_units,
+            recorded_at) VALUES ('s', 't', 'r', ?, ?, 'provider', ?, ?, ?, ?, ?)""",
+        ("a" * 64, status, *amounts, NOW),
+    )
+
+
+@pytest.mark.parametrize("status", ["unknown", "partial", "complete", "overrun"])
+@pytest.mark.parametrize("amounts,allowed", [
+    ((None, None, None, None), {"unknown"}),
+    ((None, None, None, 0), {"partial"}),
+    ((1, 0, 0, None), {"partial"}),
+    ((1, 0, 0, 0), {"complete", "overrun"}),
+])
+def test_settlement_sql_status_matches_nullable_usage(tmp_path, status, amounts, allowed):
+    store = SQLiteBudgetStore(tmp_path / "budget.sqlite")
+    store.create_account(TENANT, account(), operation_id="opening")
+    with store._connection(write=True) as db:
+        _seed_settlement_reservation(db)
+        if status not in allowed:
+            with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+                _insert_settlement(db, status, amounts)
+        else:
+            _insert_settlement(db, status, amounts)
+            row = db.execute(
+                "SELECT actual_model_requests, actual_input_tokens, actual_output_tokens,"
+                " actual_cost_units FROM budget_settlements",
+            ).fetchone()
+            assert tuple(row) == amounts
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_v1_migration_preserves_evidence_or_rolls_back(tmp_path, valid):
+    from agent_engineering import budget_store
+
+    path = tmp_path / "budget.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA foreign_keys = ON")
+        for statement in budget_store._SCHEMA:
+            db.execute(statement)
+        db.execute("INSERT INTO budget_schema VALUES (1, 1)")
+        db.execute(
+            """INSERT INTO budget_accounts (
+                   account_id, tenant_account_id, kind, subject_id, currency, scale,
+                   committed_model_requests, committed_input_tokens, committed_output_tokens,
+                   committed_cost_units, reserved_model_requests, reserved_input_tokens,
+                   reserved_output_tokens, reserved_cost_units, version, created_at, updated_at
+               ) VALUES ('t','t','tenant','subject','USD',1000000,0,0,0,0,0,0,0,0,1,?,?)""",
+            (NOW, NOW),
+        )
+        _seed_settlement_reservation(db)
+        _insert_settlement(db, "partial" if valid else "unknown", (None, None, None, 0))
+        old_schema, = db.execute(
+            "SELECT sql FROM sqlite_schema WHERE name = 'budget_settlements'",
+        ).fetchone()
+    if valid:
+        assert SQLiteBudgetStore(path).initialize() == SCHEMA_VERSION
+        assert SQLiteBudgetStore(path).get_account(TENANT, "t") is not None
+    else:
+        with pytest.raises(BudgetSchemaError, match="invalid settlement evidence"):
+            SQLiteBudgetStore(path)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version FROM budget_schema").fetchone() == (
+            SCHEMA_VERSION if valid else 1,
+        )
+        assert db.execute("SELECT actual_cost_units FROM budget_settlements").fetchone() == (0,)
+        new_schema, = db.execute(
+            "SELECT sql FROM sqlite_schema WHERE name = 'budget_settlements'",
+        ).fetchone()
+        if valid:
+            assert "actual_known_dimensions" in new_schema
+        else:
+            assert new_schema == old_schema
