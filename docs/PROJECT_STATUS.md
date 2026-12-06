@@ -14,7 +14,7 @@
 `7cc0797` 与状态更新。远程 `main` 为 `afb237289813ddf57ec9bd6e4ec04f54868b8926`。
 两条既有 stash 保留。当前交付分支 `codex/v2-handoff-review` 在该基线上追加审查文档。
 
-## 已实现阶段
+## 已实现阶段与原始交付状态
 
 | 阶段 | 内容、关键模块和测试 | 分支提交及 PR |
 | --- | --- | --- |
@@ -36,11 +36,15 @@
 
 ## 合并执行进度
 
+#95–109 全部依序合并。远程 main 为 f222e301d6bd42f9718afd2140e06b0f1ad36976。
+Phase 10.5 从该提交建立独立审查分支，原分支仍为 992f48f。
+[逐项合并记录](phase-10/v2-pr-merge-plan.md)
+
 - #109 已于北京时间 2026-12-06 11:39:06 合入 main。原始 Head：800f33d1cec9738aab62626dabe801d46ddbf99e；合并：f222e301d6bd42f9718afd2140e06b0f1ad36976。Python 3.11 671 通过、3 环境跳过，Ruff 通过，真实 Docker 崩溃恢复通过，合并后回归 29 通过。Phase 10.5 前置已满足。
 
 - #108 已于北京时间 2026-12-06 09:44:06 合入 main。原始 Head：d7834032a85783abfda72138a1e908c27be2d3cb；合并：d3f741b17a111f0796ef635e3e3651e273674fc7。Python 3.11 669 通过、3 环境跳过，Ruff 通过，Maven 5 通过，合并后回归 45 通过。#109 前置已满足。
 
-- #107 已于北京时间 2026-12-06 09:40:18 合入 main。原始 Head：ba18ba2fee7aafc0fc480efb2410b7911d3aaeaf；合并：edd5989ad10d0647540ea0f0ebbd50e037817cc5。Python 3.11 667 通过、3 环境跳过，Ruff 通过，真实 Docker 工具隔离和取消通过，合并后回归 27 通过。#108 前置已满足。
+- #107 已于北京时间 2026-12-06 09:40:18 合入 main。原始 Head：ba18ba2fee7aafc0fc480efb2410b7911d3aaeaf；合并：edd5989ad10d0647540ea0f0ebbd50e037817cc5。Python 3.11 667 通过、3 环境跳过，Ruff 通过，真实 Docker 工具参数传递与取消单测通过，合并后回归 27 通过。#108 前置已满足。
 
 - #106 已于北京时间 2026-12-06 09:37:10 合入 main。原始 Head：851c57be228960355443456f65eae8df8750040b；合并：2955af23d4da51580fec8e66120a90e254b7c8a0。Python 3.11 662 通过、3 环境跳过，Ruff 通过，真实 Docker 隔离及清理通过，合并后回归 26 通过。#107 前置已满足。
 
@@ -69,7 +73,7 @@
 - #95 已于北京时间 2026-12-06 09:02:37 合入 main。原始 Head：1434f4437062350ac3c43ae15013e6117defc78c；合并：690e83dcf46f2b09ad663eeaeffc80e2caa8b794。Python 3.11：569 通过、3 环境跳过；Ruff 通过；合并后回归 13 通过。#96 前置已满足。
 - Jon 授权 Actions 计费受限期间逐个使用本地验收。Phase 10.5 安全分支保留。
 
-## 当前任务
+## Phase 10.5 历史验收
 
 Phase 10.4 已完成 V2.0 同步复验。#95–109 全部开放、未合并，均可与各自的当前 Base
 合并。#95 有历史失败检查并标记为 unstable，#99–109 为草稿。合并队列与逐项复验见
@@ -87,7 +91,7 @@ Spring Boot Maven 5 通过，真实 Docker 和 Windows 故障注入通过。PR #
 最终受测实现 `9ecb0793047e420554f35f7394a9cbba6e32bda3` 已推送。远程复核显示
 15 个 PR 全部开放、未合并，Head/Base 及差异均与既有计划一致。当前审查入口为
 [`codex/phase-10-5-security-hardening`](https://github.com/Naxy/Agent-Engineering-Platform/tree/codex/phase-10-5-security-hardening)。
-下一步由 Jon 和小G共同验收并批准合并计划。
+最新合并状态见合并执行进度。
 
 ## 测试基线
 
