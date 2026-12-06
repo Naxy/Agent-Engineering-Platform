@@ -7,10 +7,22 @@
 
 ## 当前状态
 
-Phase 11.0 已通过 PR #111 正式合入 main，合并提交 `24e2ac7c2cbfa5cfe2996da0b3c12d0f0c35a5b1`。本地验收为 Python 691 通过、3 环境跳过，Ruff、Maven 5 项和真实 Docker 沙箱专项 36 项通过。GitHub Actions 因计费限制未实际执行，恢复后补跑远程验证。
-Phase 11.1-A 已通过 [PR #112](https://github.com/Naxy/Agent-Engineering-Platform/pull/112) 合入 main，合并提交 cdbbe4e67906e3fd00c95305013f168a255997f0。合并后预算专项 82 通过、全量 735 通过、3 环境跳过、0 失败，Ruff 通过。远程 Job 因计费未执行测试。
-Phase 11.1-B 开发分支为 codex/phase-11-1-b-atomic-budget-reservation。本地专项 96 通过、全量 749 通过、3 环境跳过、0 失败，Ruff 通过，草稿 [#114](https://github.com/Naxy/Agent-Engineering-Platform/pull/114) 待小G独立审查。 [原子预算预留设计](phase-11/11.1-b-atomic-budget-reservation.md)
-[路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md)
+Phase 11.0 已通过 [PR #111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 合入 main。
+Phase 11.1-A 已通过 [PR #112](https://github.com/Naxy/Agent-Engineering-Platform/pull/112) 合入 main，合并提交 `cdbbe4e67906e3fd00c95305013f168a255997f0`。合并后预算专项 82 通过、全量 735 通过、3 环境跳过、0 失败，Ruff 通过。
+
+Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platform/pull/114) 合入 main，合并提交 `eaefa84bdbc9bfcf3e84177aac1c3b4c64e91019`。合并后预算专项 96 通过、全量 749 通过、3 环境跳过、0 失败，Ruff 通过。Schema v3 升级、失败回滚、数据库重开、审计保留，以及 ResourceBudget、严格预算和 Runtime 兼容性均通过。3 项跳过受 Windows 符号链接权限限制。GitHub Actions 因账户计费限制未实际执行测试，远程 CI 尚未验证。
+
+当前下一阶段为 **Phase 11.1-C：预算结算、释放与生命周期管理**，尚未开始实现。开始前须先完成设计、状态机、并发/崩溃恢复与迁移方案，并基于最新 main 创建独立分支。
+
+自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
+
+[Phase 11 路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md) · [11.1-B 原子预算预留设计与合并后验收](phase-11/11.1-b-atomic-budget-reservation.md)
+
+## 文档 PR 状态
+
+- [PR #113](https://github.com/Naxy/Agent-Engineering-Platform/pull/113)：早期自主协作规范草稿，未合入 main；当前规范已在本 PR 重新基于最新 main 整理。
+- [PR #115](https://github.com/Naxy/Agent-Engineering-Platform/pull/115)：11.1-B 合并后验收文档草稿，未合入 main；其验收内容已在本 PR 同步到项目状态和阶段验收文档。
+- 本 PR 仅包含文档，不修改运行时代码、测试或依赖。旧 PR 的关闭与否待本 PR 合入并核对后再处理，不擅自关闭。
 
 ## 历史接手记录
 
