@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from agent_engineering import (
     AsyncAgent,
@@ -13,13 +14,15 @@ from agent_engineering import (
 from agent_engineering.run_host_json import RunHostJsonAdapter
 
 
-def call(adapter, method, *, actor="alice", permissions=None, **params):
+def call(adapter, method, *, actor="alice", permissions=None, tenant=None, **params):
     frame = {
         "principal": {
             "actor": actor, "permissions": [method] if permissions is None else permissions,
         },
         "request": {"version": 1, "id": "call", "method": method, "params": params},
     }
+    if tenant is not None:
+        frame["principal"]["tenant"] = tenant
     return json.loads(adapter.handle(json.dumps(frame).encode()))
 
 
@@ -103,3 +106,39 @@ def test_worker_reclaim_finalizes_expired_cancellation(tmp_path):
     assert call(host, "cancel", run_id="abandoned")["result"]["status"] == "cancelling"
     assert host.queue.claim("second", 5, now=lease.lease_expires_at + 1) is None
     assert call(host, "status", run_id="abandoned")["result"]["status"] == "cancelled"
+
+
+def test_tenant_quota_is_atomic_across_hosts_and_keeps_idempotency(tmp_path):
+    database = tmp_path / "tenants.db"
+    hosts = [RunHostJsonAdapter(database), RunHostJsonAdapter(database)]
+    team = {"id": "team-a", "max_outstanding": 1}
+
+    def submit(index):
+        return call(hosts[index], "submit", tenant=team, run_id=f"run-{index}", input="a")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(submit, range(2)))
+    assert sum(result.get("error") == "tenant_quota_exceeded" for result in results) == 1
+    accepted = next(result["result"]["run_id"] for result in results if "result" in result)
+    host = hosts[0]
+    other = {"id": "team-b", "max_outstanding": 1}
+    assert call(host, "status", tenant=other, run_id=accepted)["error"] == "not_found"
+    assert call(host, "cancel", tenant=other, run_id=accepted)["error"] == "not_found"
+    assert call(host, "status", run_id=accepted)["error"] == "not_found"
+    assert call(host, "submit", tenant=other, run_id=accepted, input="b")["result"]
+    assert call(host, "submit", actor="peer", tenant=team, run_id=accepted, input="a")["result"]
+    assert call(host, "submit", actor="peer", tenant=team, run_id=accepted, input="b")[
+        "error"
+    ] == "conflict"
+    assert call(host, "cancel", actor="peer", tenant=team, run_id=accepted)["result"]["status"] == (
+        "cancelled"
+    )
+    assert call(host, "submit", tenant=team, run_id="after-cancel", input="a")["result"]
+
+
+def test_legacy_run_namespace_remains_separate_from_enabled_tenants(tmp_path):
+    host = RunHostJsonAdapter(tmp_path / "tenants.db")
+    assert call(host, "submit", run_id="same", input="legacy")["result"]
+    tenant = {"id": "alice", "max_outstanding": 1}
+    assert call(host, "status", tenant=tenant, run_id="same")["error"] == "not_found"
+    assert call(host, "submit", tenant=tenant, run_id="same", input="tenant")["result"]

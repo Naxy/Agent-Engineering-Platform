@@ -106,10 +106,11 @@ class SpringHostTest {
     }
 
     @Test
-    void timesOutAnUnresponsivePipe() {
+    void timesOutAnUnresponsivePipe() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         PythonRunHost host = new PythonRunHost(
-                mapper, PYTHON, database().toString(), Duration.ofMillis(1), 1);
+                mapper, new TenantDirectory(mapper, ""), PYTHON,
+                database().toString(), Duration.ofMillis(1), 1);
         var response = host.exchange("lookup", "alice", "status", mapper.createObjectNode().put("run_id", "missing"));
         assertThat(response.path("error").asText()).isEqualTo("host_timeout");
     }

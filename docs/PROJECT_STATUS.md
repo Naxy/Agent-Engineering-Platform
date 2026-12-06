@@ -9,7 +9,7 @@
 
 2026-12-05 接手。接手分支 `feat/phase-8-6-2-async-agent-budget` 位于 `a976125`，工作区干净，保留了两条已有 stash。远程和本地 `main` 均位于 `afb2372`，接手分支领先 43 个提交、落后 0 个提交。8.6.1 和 8.6.2 都在待合入的分支上。
 
-已验收至 10.2。当前分支为 `codex/phase-10-2-isolated-tools`，基于 #106 的 `851c57b`。远程 `main` 仍在 `afb2372`。
+已验收至 10.3。当前分支为 `codex/phase-10-3-tenant-governance`，基于 #107 的 `ba18ba2`。远程 `main` 仍在 `afb2372`。
 
 ## 已实现阶段
 
@@ -26,10 +26,11 @@
 | 9 | Spring Boot 宿主、身份隔离、异步提交、结果和取消，`integrations/spring-host/`、`run_host_json.py` 及对应测试 | `34fb5ab`，[#105](https://github.com/Naxy/Agent-Engineering-Platform/pull/105)，开放（草稿），基于 #104 |
 | 10.1 | Coding Agent 验证隔离、超时清理与操作审计，`container_validation.py`、`validation.py` 及对应测试 | `b968af7`，[#106](https://github.com/Naxy/Agent-Engineering-Platform/pull/106)，开放（草稿），基于 #105 |
 | 10.2 | 同步和异步工具的容器命令适配、JSON 输入及取消清理，`isolated_tools.py` 及对应测试 | `1e44888`，[#107](https://github.com/Naxy/Agent-Engineering-Platform/pull/107)，开放（草稿），基于 #106 |
+| 10.3 | 租户成员与角色、租户任务命名空间及原子准入配额，`TenantDirectory.java`、`run_host_json.py`、`queue.py` | `c1f8106`，[#108](https://github.com/Naxy/Agent-Engineering-Platform/pull/108)，开放（草稿），基于 #107 |
 
 ## 当前任务
 
-Phase 10.2 已通过验收并提交审查。同步和异步工具注册表可接入隔离命令，模型参数以有界 JSON 交付，沿用运行级工具权限和执行账本。当前 HEAD 在验收提交 `1e44888` 上追加本次状态更新。
+Phase 10.3 已验收并提交审查。Spring 从认证账号映射租户，按角色授权。SQLite 在同一事务中检查租户未完成任务配额并入队。HEAD 在验收提交 `c1f8106` 上追加本次状态更新。
 
 ## 测试基线
 
@@ -49,6 +50,8 @@ Phase 10.1 于 2026-12-05 验收，专项 26 通过，全量 662 通过、3 跳�
 
 Phase 10.2 于 2026-12-06 验收。专项 31 通过，全量 667 通过、3 跳过，耗时 116.77 秒。真实 Docker 和原有 Java 管道均启用，跳过项为符号链接权限限制。Ruff 和 Spring Boot Maven verify 通过，Spring Boot 4 项通过。
 
+Phase 10.3 于 2026-12-06 验收，专项 45 通过，Python 全量 669 通过、3 跳过，耗时 108.01 秒。真实 Docker 和 Java 管道已启用，跳过项为符号链接权限限制。Ruff 和 Spring Boot Maven verify 通过，Spring Boot 5 项通过。
+
 ## 已知限制
 
 - 共享预算当前限于单进程，预算本身随进程退出丢失。
@@ -65,4 +68,5 @@ Phase 10.2 于 2026-12-06 验收。专项 31 通过，全量 667 通过、3 跳�
 3. 审查 Phase 9 的 Spring Boot HTTP 宿主与 8.7 工作进程集成。
 4. 10.1 审查 Coding Agent 验证隔离。
 5. 10.2 审查同步和异步命令工具、模型参数隔离和取消清理。
-6. Phase 10 后续推进跨租户权限及配额、宿主崩溃后的自动容器清理和审计。
+6. 10.3 审查 Spring 宿主租户权限和未完成任务准入配额。
+7. Phase 10 后续推进宿主崩溃后的自动容器清理和审计。
