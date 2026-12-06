@@ -9,7 +9,7 @@
 
 Phase 11.0 已通过 PR #111 正式合入 main，合并提交 `24e2ac7c2cbfa5cfe2996da0b3c12d0f0c35a5b1`。本地验收为 Python 691 通过、3 环境跳过，Ruff、Maven 5 项和真实 Docker 沙箱专项 36 项通过。GitHub Actions 因计费限制未实际执行，恢复后补跑远程验证。
 Phase 11.1-A 已通过 [PR #112](https://github.com/Naxy/Agent-Engineering-Platform/pull/112) 合入 main，合并提交 cdbbe4e67906e3fd00c95305013f168a255997f0。合并后预算专项 82 通过、全量 735 通过、3 环境跳过、0 失败，Ruff 通过。远程 Job 因计费未执行测试。
-Phase 11.1-B 开发分支为 codex/phase-11-1-b-atomic-budget-reservation。本地专项 96 通过、全量 749 通过、3 环境跳过、0 失败，Ruff 通过，草稿 [#114](https://github.com/Naxy/Agent-Engineering-Platform/pull/114) 待小G独立审查。 [原子预算预留设计](phase-11/11.1-b-atomic-budget-reservation.md)
+Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platform/pull/114) 合入 main，合并提交 eaefa84bdbc9bfcf3e84177aac1c3b4c64e91019。合并后专项 96 通过、全量 749 通过、3 环境跳过、0 失败，Ruff 通过。Schema v3 迁移、失败回滚、重开和现有 ResourceBudget / Runtime 兼容性均通过。GitHub CI 仍因计费未执行测试。 [合并后验收](phase-11/11.1-b-atomic-budget-reservation.md#post-merge-acceptance)
 [路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md)
 
 ## 历史接手记录
@@ -146,4 +146,4 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 
 - Phase 11.0 已通过 [PR #111](https://github.com/Naxy/Agent-Engineering-Platform/pull/111) 合入 main。
 - Phase 11.1-A 已合并，合并后回归已通过。
-- Phase 11.1-B 实施原子预留，独立审查和合并后再推进 11.1-C。
+- Phase 11.1-B 已合并且完成合并后验收。下一阶段为 Phase 11.1-C 预算结算、释放与生命周期管理。
