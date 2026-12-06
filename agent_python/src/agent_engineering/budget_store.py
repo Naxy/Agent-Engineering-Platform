@@ -2,32 +2,39 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import fields
+from dataclasses import dataclass, fields, replace
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 
 from agent_engineering.budget_models import (
+    MAX_BUDGET_INTEGER,
     BudgetAccount,
     BudgetAmounts,
     BudgetEvent,
     BudgetEventType,
     BudgetReadScope,
+    BudgetReason,
     BudgetReservation,
     BudgetSettlement,
+    ReservationState,
     validate_count,
     validate_id,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_PAGE_SIZE = 200
 _DIMENSIONS = tuple(field.name for field in fields(BudgetAmounts))
 _TABLES = {
     "budget_schema", "budget_accounts", "budget_reservations",
     "budget_reservation_accounts", "budget_settlements", "budget_events",
+    "budget_reservation_rejections",
 }
 
 
@@ -171,6 +178,35 @@ _SETTLEMENT_MIGRATION = f"""ALTER TABLE budget_settlements
     )"""
 
 
+_RESERVATION_MIGRATION = (
+    """ALTER TABLE budget_accounts ADD COLUMN concurrent_limit INTEGER
+       CHECK (concurrent_limit >= 0)""",
+    """CREATE INDEX budget_reservation_account_lookup
+       ON budget_reservation_accounts (tenant_account_id, account_id, reservation_id)""",
+    """CREATE TABLE budget_reservation_rejections (
+        reservation_id TEXT PRIMARY KEY,
+        tenant_account_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL CHECK (
+            length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'
+        ),
+        dimension TEXT NOT NULL CHECK (
+            dimension IN ('model_requests', 'input_tokens', 'output_tokens', 'cost_units',
+                          'concurrent')
+        ),
+        FOREIGN KEY (tenant_account_id, account_id)
+            REFERENCES budget_accounts (tenant_account_id, account_id)
+    ) STRICT""",
+    *(
+        f"""CREATE TRIGGER budget_reservation_rejections_no_{action.lower()}
+            BEFORE {action} ON budget_reservation_rejections
+            BEGIN SELECT RAISE(ABORT, 'immutable budget evidence'); END"""
+        for action in ("UPDATE", "DELETE")
+    ),
+)
+_MIGRATIONS = {1: (_SETTLEMENT_MIGRATION,), 2: _RESERVATION_MIGRATION}
+
+
 def _catalog(connection: sqlite3.Connection) -> dict[tuple[str, str], str | None]:
     placeholders = ", ".join("?" for _ in _TABLES)
     return {
@@ -182,14 +218,15 @@ def _catalog(connection: sqlite3.Connection) -> dict[tuple[str, str], str | None
     }
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _expected_catalog(version: int) -> dict[tuple[str, str], str | None]:
     # Derive the manifest using SQLite so ALTER TABLE formatting and implicit indexes match.
     with closing(sqlite3.connect(":memory:")) as reference:
         for statement in _SCHEMA:
             reference.execute(statement)
-        if version == SCHEMA_VERSION:
-            reference.execute(_SETTLEMENT_MIGRATION)
+        for step in range(1, version):
+            for statement in _MIGRATIONS[step]:
+                reference.execute(statement)
         return _catalog(reference)
 
 
@@ -213,12 +250,37 @@ class BudgetConflictError(ValueError):
     """A budget operation conflicts with persisted identity or evidence."""
 
 
+class BudgetReservationRejected(ValueError):
+    """A persisted admission decision denied capacity at one authorized account."""
+
+    def __init__(self, account_id: str, dimension: str) -> None:
+        self.account_id = account_id
+        self.dimension = dimension
+        super().__init__(f"budget limit exceeded: {dimension}")
+
+
+@dataclass(frozen=True, slots=True)
+class _ReservationRequest:
+    tenant: str
+    reservation_id: str
+    leaf_account_id: str
+    amounts: BudgetAmounts
+    run_id: str | None
+    provider_attempt_id: str | None
+
+
 class BudgetStore(Protocol):
     def initialize(self) -> int: ...
 
     def create_account(
         self, scope: BudgetReadScope, account: BudgetAccount, *, operation_id: str,
     ) -> BudgetAccount: ...
+
+    def reserve(
+        self, scope: BudgetReadScope, reservation_id: str, leaf_account_id: str,
+        amounts: BudgetAmounts, *, run_id: str | None = None,
+        provider_attempt_id: str | None = None,
+    ) -> BudgetReservation: ...
 
     def get_account(self, scope: BudgetReadScope, account_id: str) -> BudgetAccount | None: ...
 
@@ -260,7 +322,7 @@ def _amounts(row: sqlite3.Row, prefix: str) -> dict:
 def _account(row: sqlite3.Row) -> BudgetAccount:
     metadata = (
         "account_id", "tenant_account_id", "kind", "subject_id", "parent_account_id",
-        "currency", "scale", "version", "created_at", "updated_at",
+        "currency", "scale", "version", "created_at", "updated_at", "concurrent_limit",
     )
     return BudgetAccount.from_dict({
         **{name: row[name] for name in metadata},
@@ -280,10 +342,12 @@ class SQLiteBudgetStore:
         self.initialize()
 
     @contextmanager
-    def _connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+    def _connection(
+        self, *, write: bool = False, timeout: float = 2.0,
+    ) -> Iterator[sqlite3.Connection]:
         mode = "rwc" if write else "ro"
         with closing(sqlite3.connect(
-            f"{self._path.as_uri()}?mode={mode}", uri=True, timeout=2.0, isolation_level=None,
+            f"{self._path.as_uri()}?mode={mode}", uri=True, timeout=timeout, isolation_level=None,
         )) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
@@ -312,19 +376,20 @@ class SQLiteBudgetStore:
                 if actual[metadata] != _expected_catalog(1)[metadata]:
                     raise BudgetSchemaError("invalid budget_schema table definition")
                 row = connection.execute("SELECT singleton, version FROM budget_schema").fetchall()
-                if len(row) != 1 or row[0][0] != 1 or row[0][1] not in (1, SCHEMA_VERSION):
+                if len(row) != 1 or row[0][0] != 1 or not 1 <= row[0][1] <= SCHEMA_VERSION:
                     raise BudgetSchemaError("unsupported budget schema version")
                 version = row[0][1]
                 _verify_catalog(actual, _expected_catalog(version))
-            if version == 1:
-                try:
-                    connection.execute(_SETTLEMENT_MIGRATION)
-                except sqlite3.OperationalError as error:
-                    if "CHECK constraint failed" not in str(error):
-                        raise
-                    raise BudgetSchemaError("invalid settlement evidence") from error
-                _verify_catalog(_catalog(connection), _expected_catalog(SCHEMA_VERSION))
-                connection.execute("UPDATE budget_schema SET version = ?", (SCHEMA_VERSION,))
+            for step in range(version, SCHEMA_VERSION):
+                for statement in _MIGRATIONS[step]:
+                    try:
+                        connection.execute(statement)
+                    except sqlite3.OperationalError as error:
+                        if step != 1 or "CHECK constraint failed" not in str(error):
+                            raise
+                        raise BudgetSchemaError("invalid settlement evidence") from error
+                _verify_catalog(_catalog(connection), _expected_catalog(step + 1))
+                connection.execute("UPDATE budget_schema SET version = ?", (step + 1,))
         return SCHEMA_VERSION
 
 
@@ -356,9 +421,15 @@ class SQLiteBudgetStore:
                 ).fetchone()
                 if event is not None:
                     existing = self._get_account(connection, tenant, account.account_id)
-                    if event[0] == account.account_id and event[1] == "configure":
-                        if existing == account:
-                            return account
+                    if (
+                        event[0] == account.account_id and event[1] == "configure"
+                        and existing is not None
+                        and replace(
+                            existing, committed=BudgetAmounts(), reserved=BudgetAmounts(),
+                            version=1, updated_at=existing.created_at,
+                        ) == account
+                    ):
+                        return existing
                     raise BudgetConflictError("account operation conflicts with existing evidence")
                 connection.execute(
                     f"INSERT INTO budget_accounts ({columns}) VALUES ({placeholders})", values,
@@ -374,6 +445,183 @@ class SQLiteBudgetStore:
         except sqlite3.IntegrityError as error:
             raise BudgetConflictError("account identity or operation conflict") from error
         return account
+
+    def reserve(
+        self, scope: BudgetReadScope, reservation_id: str, leaf_account_id: str,
+        amounts: BudgetAmounts, *, run_id: str | None = None,
+        provider_attempt_id: str | None = None,
+    ) -> BudgetReservation:
+        tenant = _scope_id(scope)
+        for identifier in (reservation_id, leaf_account_id):
+            validate_id(identifier)
+        for identifier in (run_id, provider_attempt_id):
+            if identifier is not None:
+                validate_id(identifier)
+        if not isinstance(amounts, BudgetAmounts) or amounts.model_requests != 1:
+            raise ValueError("a reservation represents exactly one model request")
+        request = _ReservationRequest(
+            tenant, reservation_id, leaf_account_id, amounts, run_id, provider_attempt_id,
+        )
+        for attempt in range(3):
+            try:
+                outcome = self._reserve_once(request)
+            except sqlite3.OperationalError as error:
+                code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+                if attempt == 2 or code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise
+                time.sleep(0.02 * (attempt + 1))
+            else:
+                if isinstance(outcome, BudgetReservationRejected):
+                    raise outcome
+                return outcome
+        raise AssertionError("reservation retry loop exhausted")
+
+    def _account_path(
+        self, connection: sqlite3.Connection, request: _ReservationRequest,
+    ) -> tuple[BudgetAccount, ...]:
+        leaf = self._get_account(connection, request.tenant, request.leaf_account_id)
+        if leaf is None or (
+            request.run_id is not None
+            and (leaf.kind != "run" or leaf.subject_id != request.run_id)
+        ):
+            raise BudgetConflictError("invalid reservation scope")
+        path = [leaf]
+        while path[-1].parent_account_id is not None:
+            parent = self._get_account(connection, request.tenant, path[-1].parent_account_id)
+            if parent is None or len(path) == 4:
+                raise BudgetSchemaError("invalid stored account hierarchy")
+            path.append(parent)
+        return tuple(reversed(path))
+
+    def _reserve_once(
+        self, request: _ReservationRequest,
+    ) -> BudgetReservation | BudgetReservationRejected:
+        with self._connection(write=True, timeout=0.1) as connection:
+            path = self._account_path(connection, request)
+            account_ids = tuple(account.account_id for account in path)
+            fingerprint = BudgetReservation.request_fingerprint(
+                tenant_account_id=request.tenant, account_ids=account_ids, amounts=request.amounts,
+                run_id=request.run_id, provider_attempt_id=request.provider_attempt_id,
+            )
+            existing = connection.execute(
+                "SELECT * FROM budget_reservations WHERE reservation_id = ?",
+                (request.reservation_id,),
+            ).fetchone()
+            rejected = connection.execute(
+                "SELECT * FROM budget_reservation_rejections WHERE reservation_id = ?",
+                (request.reservation_id,),
+            ).fetchone()
+            if existing is not None and rejected is not None:
+                raise BudgetSchemaError("conflicting stored reservation evidence")
+            evidence = existing if existing is not None else rejected
+            if evidence is not None:
+                if evidence["tenant_account_id"] != request.tenant or (
+                    evidence["fingerprint"] != fingerprint
+                ):
+                    raise BudgetConflictError("reservation ID conflicts with existing evidence")
+                if existing is not None:
+                    return self._reservation(connection, existing)
+                return BudgetReservationRejected(evidence["account_id"], evidence["dimension"])
+
+            recorded_at = datetime.now(UTC)
+            for account in path:
+                dimension = self._rejection_dimension(connection, account, request.amounts)
+                if dimension is not None:
+                    connection.execute(
+                        """INSERT INTO budget_reservation_rejections
+                           (reservation_id, tenant_account_id, account_id, fingerprint, dimension)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (request.reservation_id, request.tenant, account.account_id,
+                         fingerprint, dimension),
+                    )
+                    self._reservation_event(
+                        connection, request, account, recorded_at.isoformat(), rejected=True,
+                    )
+                    return BudgetReservationRejected(account.account_id, dimension)
+
+            timestamp = recorded_at.isoformat()
+            record = BudgetReservation(
+                request.reservation_id, request.tenant, account_ids, request.amounts, fingerprint,
+                ReservationState.RESERVED, timestamp, timestamp, run_id=request.run_id,
+                provider_attempt_id=request.provider_attempt_id,
+            )
+            self._insert_reservation(connection, request, record, path, recorded_at)
+            return record
+
+    @staticmethod
+    def _rejection_dimension(
+        connection: sqlite3.Connection, account: BudgetAccount, amounts: BudgetAmounts,
+    ) -> str | None:
+        for dimension in _DIMENSIONS:
+            total = (
+                getattr(account.committed, dimension) + getattr(account.reserved, dimension)
+                + getattr(amounts, dimension)
+            )
+            limit = getattr(account.limits, dimension)
+            if total > (MAX_BUDGET_INTEGER if limit is None else limit):
+                return dimension
+        if account.concurrent_limit is not None:
+            in_use = connection.execute(
+                """SELECT COUNT(*) FROM budget_reservation_accounts a
+                   JOIN budget_reservations r ON r.tenant_account_id = a.tenant_account_id
+                    AND r.reservation_id = a.reservation_id
+                   WHERE a.tenant_account_id = ? AND a.account_id = ?
+                     AND r.state IN ('reserved', 'outcome_unknown')""",
+                (account.tenant_account_id, account.account_id),
+            ).fetchone()[0]
+            if in_use >= account.concurrent_limit:
+                return "concurrent"
+        return None
+
+    @staticmethod
+    def _reservation_event(
+        connection: sqlite3.Connection, request: _ReservationRequest, account: BudgetAccount,
+        timestamp: str, *, rejected: bool,
+    ) -> None:
+        kind = BudgetEventType.REJECT if rejected else BudgetEventType.RESERVE
+        key = f"budget:{kind}\0{request.reservation_id}\0{account.account_id}"
+        event_id = "budget:" + hashlib.sha256(key.encode()).hexdigest()
+        connection.execute(
+            """INSERT INTO budget_events
+               (event_id, tenant_account_id, account_id, reservation_id, event_type,
+                reason, before_version, after_version, recorded_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (event_id, request.tenant, account.account_id,
+             None if rejected else request.reservation_id, kind,
+             BudgetReason.LIMIT_EXCEEDED if rejected else None,
+             account.version, account.version + (not rejected), timestamp),
+        )
+
+    def _insert_reservation(
+        self, connection: sqlite3.Connection, request: _ReservationRequest,
+        record: BudgetReservation, path: tuple[BudgetAccount, ...], recorded_at: datetime,
+    ) -> None:
+        amounts = tuple(getattr(record.amounts, name) for name in _DIMENSIONS)
+        connection.execute(
+            """INSERT INTO budget_reservations (
+                   reservation_id, tenant_account_id, run_id, provider_attempt_id, fingerprint,
+                   state, amount_model_requests, amount_input_tokens, amount_output_tokens,
+                   amount_cost_units, version, created_at, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (record.reservation_id, record.tenant_account_id, record.run_id,
+             record.provider_attempt_id, record.fingerprint, record.state,
+             *amounts, record.version, record.created_at, record.updated_at),
+        )
+        increments = ", ".join(f"reserved_{name} = reserved_{name} + ?" for name in _DIMENSIONS)
+        for position, account in enumerate(path):
+            validate_count(account.version + 1, minimum=1)
+            updated_at = max(recorded_at, datetime.fromisoformat(account.updated_at)).isoformat()
+            connection.execute(
+                """INSERT INTO budget_reservation_accounts
+                   (tenant_account_id, reservation_id, position, account_id) VALUES (?, ?, ?, ?)""",
+                (request.tenant, request.reservation_id, position, account.account_id),
+            )
+            connection.execute(
+                f"""UPDATE budget_accounts SET {increments}, version = version + 1, updated_at = ?
+                    WHERE tenant_account_id = ? AND account_id = ?""",
+                (*amounts, updated_at, request.tenant, account.account_id),
+            )
+            self._reservation_event(connection, request, account, updated_at, rejected=False)
 
     @staticmethod
     def _get_account(
