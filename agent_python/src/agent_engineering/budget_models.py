@@ -175,6 +175,7 @@ class BudgetAccount(_Record):
     version: int = 1
     currency: str = "USD"
     scale: int = USD_SCALE
+    concurrent_limit: int | None = None
 
     def __post_init__(self) -> None:
         for value in (self.account_id, self.tenant_account_id, self.subject_id):
@@ -194,6 +195,8 @@ class BudgetAccount(_Record):
             isinstance(value, BudgetAmounts) for value in (self.committed, self.reserved)
         ):
             raise ValueError("invalid account amounts")
+        if self.concurrent_limit is not None:
+            validate_count(self.concurrent_limit)
         _versioned(self.created_at, self.updated_at, self.version)
 
     @classmethod

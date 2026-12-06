@@ -23,7 +23,7 @@ from agent_engineering.budget_models import (
     BudgetSettlement,
     BudgetUsage,
 )
-from agent_engineering.budget_store import BudgetStore, SQLiteBudgetStore
+from agent_engineering.budget_store import BudgetReservationRejected, BudgetStore, SQLiteBudgetStore
 from agent_engineering.checkpoint import (
     AgentRunState,
     CheckpointConflict,
@@ -416,6 +416,7 @@ __all__ = [
     "BudgetEvent",
     "BudgetReadScope",
     "BudgetReservation",
+    "BudgetReservationRejected",
     "BudgetSettlement",
     "BudgetStore",
     "BudgetUsage",
