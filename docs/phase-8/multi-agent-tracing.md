@@ -31,7 +31,9 @@ retention and operational ownership.
 ## Span contract
 
 Each resume cycle creates one parent span named `multi_agent.execution.resume`.
-Each role attempt creates one child span named `multi_agent.task.execute`:
+Role attempts create child spans named `multi_agent.task.execute`. The scheduler also
+records `multi_agent.scheduler.dispatch` and `multi_agent.scheduler.wait` internal
+spans under the same parent to expose claim/dispatch batches and worker wait periods:
 
 | Field | Value |
 | --- | --- |
@@ -46,6 +48,10 @@ Each role attempt creates one child span named `multi_agent.task.execute`:
 | `task_status` | Attempt outcome |
 | `duration_ms` | Measured role execution and result-validation duration |
 | `error_type` | Exception class only, when failed |
+
+Scheduler spans contain only claimed-task counts, active/remaining worker counts,
+configured parallelism, and measured duration. They do not contain task descriptions,
+results, prompts, or provider responses.
 
 Retries create separate child spans under the same trace ID. Each resume cycle has a
 separate parent span; the parent records the cycle outcome and duration. Spans are
@@ -66,6 +72,7 @@ execution or finalization.
 
 ## Limits
 
-This slice records parent resume-cycle spans and per-role-attempt child spans. It does
-not yet capture provider token/cost usage, record scheduler queue/lease wait spans, or
-export OpenTelemetry. Those are follow-up observability slices.
+This slice records parent resume-cycle spans, per-role-attempt child spans, and local
+scheduler dispatch/wait spans. It does not yet capture provider token/cost usage,
+individual lease acquisition/renewal timing, durable queue wait across process
+restarts, or export OpenTelemetry. Those are follow-up observability slices.

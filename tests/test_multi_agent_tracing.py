@@ -170,3 +170,41 @@ def test_multi_agent_parent_span_reports_failed_execution(tmp_path: Path) -> Non
     assert report.status == "failed"
     assert parent.status is SpanStatus.ERROR
     assert dict(parent.attributes)["execution_status"] == "error"
+
+
+
+def test_multi_agent_records_scheduler_dispatch_and_wait_spans(tmp_path: Path) -> None:
+    traces = InMemoryTraceStore()
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "tasks.sqlite"),
+        {"researcher": _Role(), "reviewer": _Role()},
+        owner_id="worker",
+        max_parallel_tasks=1,
+        trace_store=traces,
+    )
+
+    report = coordinator.run(_plan(), _assignments())
+    spans = traces.get_trace(report.execution_id)
+    parent = next(
+        span for span in spans if span.name == "multi_agent.execution.resume"
+    )
+    dispatch = [
+        span for span in spans if span.name == "multi_agent.scheduler.dispatch"
+    ]
+    waits = [span for span in spans if span.name == "multi_agent.scheduler.wait"]
+
+    assert report.status == "succeeded"
+    assert dispatch
+    assert waits
+    assert all(span.kind is SpanKind.INTERNAL for span in dispatch + waits)
+    assert all(span.parent_span_id == parent.span_id for span in dispatch + waits)
+    assert all(span.duration_ms is not None for span in dispatch + waits)
+    assert all(
+        dict(span.attributes)["max_parallel_tasks"] == 1
+        for span in dispatch + waits
+    )
+    assert all(
+        "task_description" not in dict(span.attributes)
+        and "result" not in dict(span.attributes)
+        for span in dispatch + waits
+    )
