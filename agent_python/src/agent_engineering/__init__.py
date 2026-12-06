@@ -160,6 +160,10 @@ from agent_engineering.multi_agent import (
     MultiAgentTaskOutcome,
     TaskAssignment,
 )
+from agent_engineering.multi_agent_host_json import (
+    MultiAgentHostJsonAdapter,
+    MultiAgentHostPrincipal,
+)
 from agent_engineering.patch_application import (
     FilePatch,
     PatchApplicationError,
@@ -274,6 +278,8 @@ __all__ = [
     "MultiAgentStatus",
     "MultiAgentTaskOutcome",
     "TaskAssignment",
+    "MultiAgentHostJsonAdapter",
+    "MultiAgentHostPrincipal",
     "Agent",
     "AdmissionClosed",
     "AdmissionError",
