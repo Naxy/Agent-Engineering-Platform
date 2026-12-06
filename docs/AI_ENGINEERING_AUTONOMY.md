@@ -193,19 +193,19 @@ Never report a skipped test as passed. Never report a GitHub Actions job as fail
 - Reported local validation: focused budget suite 82 passed; full Python suite 735 passed, 3 skipped, 0 failed; Ruff passed.
 - The three skipped tests were reported as blocked by Windows symlink permissions.
 - Remote Actions were not validated because of account billing restrictions; they must not be represented as passing.
-- `docs/PROJECT_STATUS.md` reports formal PR #112 awaiting merge.
-- Phase 11.1-B has not started and must not begin until 11.1-A is formally merged and post-merge regression is complete.
+- PR #112 is merged. Merge commit: `cdbbe4e67906e3fd00c95305013f168a255997f0`.
+- The merge is confirmed from GitHub; the post-merge local regression has not yet been independently verified in this handoff.
+- Phase 11.1-B implementation has not started. First synchronize local `main` to the merged commit and run the agreed post-merge regression. Only after that regression passes may Codex start 11.1-B.
 
 This section is a handoff snapshot, not a substitute for live GitHub verification. Codex must re-check all branch, PR and commit facts before acting.
 
 ### Next actions
 
-1. Verify PR #112's live state, head SHA, base SHA, review threads and mergeability.
-2. If any review findings remain, address them autonomously on the existing branch, rerun tests and request 小G re-review.
-3. Do not merge PR #112 without Jon's explicit merge authorization.
-4. Once PR #112 is merged, synchronize local `main` with `origin/main` using fast-forward-only behavior and run the agreed post-merge regression.
-5. Update `docs/PROJECT_STATUS.md` with the actual merge SHA and post-merge evidence.
-6. Then begin Phase 11.1-B on a new feature branch based on the verified latest `main`.
+1. Synchronize local `main` with `origin/main` using fast-forward-only behavior; verify the resulting HEAD is `cdbbe4e67906e3fd00c95305013f168a255997f0` or a later authorized main commit.
+2. Run the agreed post-merge budget regression on the merged code: focused budget tests, full pytest, Ruff, and relevant SQLite migration/reopen tests.
+3. Record exact commands, environment, pass/skip/fail counts, and the fact that remote Actions remain unverified if still blocked.
+4. Update `docs/PROJECT_STATUS.md` with PR #112's merge SHA and actual post-merge regression evidence.
+5. Only after post-merge regression passes, begin Phase 11.1-B on a new feature branch based on the verified latest `main`.
 
 ### Phase 11.1-B intended scope
 
