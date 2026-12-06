@@ -471,6 +471,17 @@ class SQLiteRunQueue:
         timestamp = _resolve_timestamp(now)
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            expired_cancellations = connection.execute(
+                """
+                SELECT q.run_id FROM agent_run_queue q
+                JOIN agent_run_interventions i ON i.run_id = q.run_id
+                WHERE q.status = 'claimed' AND q.lease_expires_at <= ?
+                    AND i.kind = 'cancel' AND i.decision IS NULL
+                """,
+                (timestamp,),
+            ).fetchall()
+            for cancellation in expired_cancellations:
+                self._finalize_cancellation(connection, cancellation["run_id"], timestamp)
             connection.execute(
                 """
                 UPDATE agent_run_queue
@@ -541,6 +552,12 @@ class SQLiteRunQueue:
         """Request an approved redrive of a dead-lettered queue entry."""
         return self._request_intervention(run_id, request_id, actor, reason, kind="recovery")
 
+    def request_cancellation(self, run_id: str, *, actor: str) -> RunIntervention:
+        """Cancel a pending run or stop a claimed run at its execution boundary."""
+        return self._request_intervention(
+            run_id, "host-cancellation", actor, "Cancellation requested", kind="cancel"
+        )
+
     def _request_intervention(
         self, run_id: str, request_id: str, actor: str, reason: str, *, kind: str
     ) -> RunIntervention:
@@ -553,7 +570,8 @@ class SQLiteRunQueue:
                     raise InterventionConflict("request ID already used with different data")
                 return existing
             task = connection.execute(
-                "SELECT status FROM agent_run_queue WHERE run_id = ?", (run_id,)
+                "SELECT status, lease_expires_at, last_error FROM agent_run_queue WHERE run_id = ?",
+                (run_id,),
             ).fetchone()
             if task is None:
                 raise KeyError(run_id)
@@ -563,16 +581,23 @@ class SQLiteRunQueue:
             )
             if task["status"] not in allowed:
                 raise InterventionConflict(f"run state does not support intervention kind: {kind}")
+            if kind == "recovery" and task["last_error"] == "RunCancelledError":
+                raise InterventionConflict("cancelled runs cannot be redriven")
             if self._intervention(connection, run_id) is not None:
                 raise InterventionConflict("run already has an active pause request")
+            timestamp = time.time()
             connection.execute(
                 """
                 INSERT INTO agent_run_interventions(
                     run_id, request_id, kind, requested_by, reason, requested_at
                 ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (run_id, request_id, kind, actor, reason, time.time()),
+                (run_id, request_id, kind, actor, reason, timestamp),
             )
+            if kind == "cancel" and (
+                task["status"] == QueueTaskStatus.PENDING or task["lease_expires_at"] <= timestamp
+            ):
+                self._finalize_cancellation(connection, run_id, timestamp)
             return self._require_intervention(connection, run_id, request_id)
 
     def active_intervention(self, run_id: str) -> RunIntervention | None:
@@ -593,8 +618,11 @@ class SQLiteRunQueue:
             connection.execute("BEGIN IMMEDIATE")
             now = time.time()
             self._assert_claim(connection, task, now)
-            if self._intervention(connection, task.run_id) is None:
+            intervention = self._intervention(connection, task.run_id)
+            if intervention is None:
                 raise InterventionConflict("cannot park a run without an active pause")
+            if intervention.kind == "cancel":
+                return self._finalize_cancellation(connection, task.run_id, now)
             return self._requeue_intervention(connection, task.run_id, now, refund=True)
 
     def decide_intervention(
@@ -608,6 +636,8 @@ class SQLiteRunQueue:
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             intervention = self._require_intervention(connection, run_id, request_id)
+            if intervention.kind == "cancel":
+                raise InterventionConflict("cancellation requests do not require approval")
             if intervention.decision is not None:
                 if (intervention.decision, intervention.decided_by) != (decision, actor):
                     raise InterventionConflict("pause request already has a different decision")
@@ -679,6 +709,28 @@ class SQLiteRunQueue:
         if intervention is None:
             raise KeyError((run_id, request_id))
         return intervention
+
+    @staticmethod
+    def _finalize_cancellation(
+        connection: sqlite3.Connection, run_id: str, now: float
+    ) -> QueueTask:
+        row = connection.execute(
+            """
+            UPDATE agent_run_queue
+            SET status = 'dead', updated_at = ?, lease_owner = NULL, lease_expires_at = NULL,
+                last_error = 'RunCancelledError'
+            WHERE run_id = ? RETURNING *
+            """,
+            (now, run_id),
+        ).fetchone()
+        connection.execute(
+            """
+            UPDATE agent_run_interventions SET decision = 'cancelled', decided_at = ?
+            WHERE run_id = ? AND kind = 'cancel' AND decision IS NULL
+            """,
+            (now, run_id),
+        )
+        return _from_row(row)
 
     @staticmethod
     def _requeue_intervention(

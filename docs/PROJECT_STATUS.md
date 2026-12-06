@@ -9,7 +9,7 @@
 
 2026-12-05 接手。接手分支 `feat/phase-8-6-2-async-agent-budget` 位于 `a976125`，工作区干净，保留了两条已有 stash。远程和本地 `main` 均位于 `afb2372`，接手分支领先 43 个提交、落后 0 个提交。8.6.1 和 8.6.2 都在待合入的分支上。
 
-8.6.3–8.7 已通过本地验收。当前分支为 `codex/phase-8-7-run-intervention`，基于 #103 的 `17c4e36`。远程 `main` 仍在 `afb2372`。
+8.6.3–9 已通过本地验收。当前分支为 `codex/phase-9-spring-host`，基于 #104 的 `39b8fa7`。远程 `main` 仍在 `afb2372`。
 
 ## 已实现阶段
 
@@ -23,10 +23,11 @@
 | 8.6.4 | 模型计价、缓存折扣、运行与跨 Agent 汇总，`model_pricing.py`、`test_model_pricing.py` | `23d2cbf`，[#102](https://github.com/Naxy/Agent-Engineering-Platform/pull/102)，开放（草稿），基于 #101 |
 | 8.6.5 | 预算预警、超限阻断、低额度降级和审计，`resource_budget.py`、`async_agent.py`、`test_budget_governance.py` | `be03a48`，[#103](https://github.com/Naxy/Agent-Engineering-Platform/pull/103)，开放（草稿），基于 #102 |
 | 8.7 | 持久化暂停、审批、幂等恢复与操作记录，`queue.py`、`async_dispatcher.py`、`durable_async_worker.py` 及对应测试 | `fa39978`，[#104](https://github.com/Naxy/Agent-Engineering-Platform/pull/104)，开放（草稿），基于 #103 |
+| 9 | Spring Boot 宿主、身份隔离、异步提交、结果和取消，`integrations/spring-host/`、`run_host_json.py` 及对应测试 | `34fb5ab`，[#105](https://github.com/Naxy/Agent-Engineering-Platform/pull/105)，开放（草稿），基于 #104 |
 
 ## 当前任务
 
-8.7 已实现、验收并提交审查。支持 SQLite 暂停记录、操作员审批、检查点续跑、幂等命令、审计、状态查询与死信重投。当前 HEAD 在验收提交 `fa39978` 上追加本次状态更新，工作区无待提交的实现改动。下一开发阶段为 Phase 9。
+Phase 9 已通过本地验收并提交审查。Spring Boot 提供认证和 HTTP 接入，Python 复用现有 SQLite 队列、检查点、租约与 8.7 安全边界。可执行 JAR 已在本机验证认证、任务提交、查询及取消。当前 HEAD 在验收提交 `34fb5ab` 上追加本次状态更新，工作区无待提交的实现改动。下一开发阶段为 Phase 10。
 
 ## 测试基线
 
@@ -40,10 +41,12 @@
 
 8.7 于 2026-12-05 验收，专项 74 通过，全量 646 通过、4 跳过，耗时 85.07 秒，Ruff 通过。跳过原因与接手基线一致。
 
+Phase 9 的 Python 专项 45 通过，全量 651 通过、3 跳过，耗时 92.29 秒，Ruff 通过。在本地使用 IntelliJ 随附的 JDK 25 运行原有 Java 管道测试，现仅跳过 3 个受符号链接权限限制的测试。Spring Boot 集成测试 4 通过，Maven 以 Java 17 API 为编译目标。
+
 ## 已知限制
 
 - 共享预算当前限于单进程，预算本身随进程退出丢失。
-- Java 管道端到端测试依赖本地 Java 17+ JDK。
+- Java 管道测试需要 JDK。本机可使用 IntelliJ 随附的 JDK 25。
 - Provider 可能只报告部分用量。正数估算用于调用前防护，实际开销仍可能超过估算。输出降级依赖网关支持请求级上限。
 - 共享预算、成本账本和审计缓冲区只在同一进程内可见。生产持久化与执行隔离仍在后续路线中。
 - 运行中暂停需在异步 dispatcher 启用，当前模型调用或工具会运行到安全边界。FAILED 检查点和不确定的工具结果仍需人工处理。
@@ -52,5 +55,5 @@
 
 1. 已验收的 8.6.3–8.6.5 按堆叠依赖排队。跟踪 #99、#100 和前置阶段的合入状态。
 2. 审查 8.7。验证暂停、恢复及审批在部署使用的所有异步 worker 上启用。
-3. 9.0 在现有 JSON Host 与 Java 管道基础上接入 Spring Boot。验收任务提交、异步查询、结果回传、超时取消和权限错误。
+3. 审查 Phase 9 的 Spring Boot HTTP 宿主与 8.7 工作进程集成。
 4. 10.0 验收生产执行隔离，包括文件系统与网络权限、资源限制、执行超时和审计。

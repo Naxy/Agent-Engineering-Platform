@@ -14,6 +14,7 @@ class DispatchEventType(StrEnum):
     DISPATCH_STARTED = "dispatch.started"
     DISPATCH_COMPLETED = "dispatch.completed"
     INTERVENTION_PAUSED = "dispatch.intervention_paused"
+    INTERVENTION_CANCELLED = "dispatch.intervention_cancelled"
     RETRY_SCHEDULED = "dispatch.retry_scheduled"
     DEAD_LETTERED = "dispatch.dead_lettered"
     QUEUE_LEASE_LOST = "dispatch.queue_lease_lost"
