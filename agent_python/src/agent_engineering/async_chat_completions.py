@@ -10,6 +10,7 @@ from typing import Any
 
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.provider import ProviderError
+from agent_engineering.token_usage import normalize_openai_usage
 
 
 class AsyncOpenAICompatibleChatClient:
@@ -114,7 +115,12 @@ class AsyncOpenAICompatibleChatClient:
                 )
             if content is not None and not isinstance(content, str):
                 raise TypeError("assistant content must be a string or null")
-            return Message(role="assistant", content=content, tool_calls=tool_calls)
+            return Message(
+                role="assistant",
+                content=content,
+                tool_calls=tool_calls,
+                usage=normalize_openai_usage(body.get("usage"), chat_completions=True),
+            )
         except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
             raise ProviderError(
                 "Chat Completions API returned an unsupported response shape"

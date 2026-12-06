@@ -11,6 +11,8 @@ import threading
 from dataclasses import dataclass
 from decimal import Decimal
 
+from agent_engineering.token_usage import TokenUsage
+
 _DIMENSIONS = (
     "model_requests",
     "input_tokens",
@@ -104,6 +106,8 @@ class ResourceBudgetSnapshot:
     reserved: ResourceUsage
     remaining: ResourceBudgetRemaining
     exceeded: tuple[str, ...]
+    unknown_input_requests: int = 0
+    unknown_output_requests: int = 0
 
 
 class ResourceBudgetExceeded(RuntimeError):
@@ -134,6 +138,8 @@ class ResourceBudget:
         self.policy = policy
         self._usage = ResourceUsage()
         self._reserved = ResourceUsage()
+        self._unknown_input_requests = 0
+        self._unknown_output_requests = 0
         self._lock = threading.RLock()
 
     def reserve(self, estimated: ResourceUsage) -> ResourceReservation:
@@ -176,6 +182,8 @@ class ResourceBudget:
                 reserved=self._reserved,
                 remaining=ResourceBudgetRemaining(**remaining_values),
                 exceeded=tuple(exceeded),
+                unknown_input_requests=self._unknown_input_requests,
+                unknown_output_requests=self._unknown_output_requests,
             )
 
     def _limit_for(self, dimension: str) -> int | float | None:
@@ -188,12 +196,21 @@ class ResourceBudget:
             if limit is not None and value > limit:
                 raise ResourceBudgetExceeded(dimension, limit, value)
 
-    def _settle(self, estimate: ResourceUsage, actual: ResourceUsage) -> None:
+    def _settle(
+        self,
+        estimate: ResourceUsage,
+        actual: ResourceUsage,
+        *,
+        unknown_input: bool = False,
+        unknown_output: bool = False,
+    ) -> None:
         with self._lock:
             self._reserved = self._reserved._minus(estimate)
             # Actual usage is authoritative. It must be recorded even when the
             # provider consumed more than estimated and crossed a budget limit.
             self._usage = self._usage._plus(actual)
+            self._unknown_input_requests += unknown_input
+            self._unknown_output_requests += unknown_output
 
 
 class ResourceReservation:
@@ -211,13 +228,36 @@ class ResourceReservation:
 
     def settle(self, actual: ResourceUsage) -> ResourceBudgetSnapshot:
         """Replace the estimate with actual usage and return the resulting snapshot."""
+        return self._settle(actual, unknown_input=False, unknown_output=False)
+
+    def settle_model_request(self, usage: TokenUsage | None) -> ResourceBudgetSnapshot:
+        """Settle one attempted request, retaining estimates for unknown counts."""
+        input_tokens = usage.input_tokens if usage is not None else None
+        output_tokens = usage.output_tokens if usage is not None else None
+        return self._settle(
+            ResourceUsage(
+                model_requests=1,
+                input_tokens=self.estimate.input_tokens if input_tokens is None else input_tokens,
+                output_tokens=(
+                    self.estimate.output_tokens if output_tokens is None else output_tokens
+                ),
+            ),
+            unknown_input=input_tokens is None,
+            unknown_output=output_tokens is None,
+        )
+
+    def _settle(
+        self, actual: ResourceUsage, *, unknown_input: bool, unknown_output: bool
+    ) -> ResourceBudgetSnapshot:
         if not isinstance(actual, ResourceUsage):
             raise TypeError("actual must be a ResourceUsage")
         with self._lock:
             if not self._active:
                 raise RuntimeError("resource reservation is no longer active")
             self._active = False
-            self._budget._settle(self.estimate, actual)
+            self._budget._settle(
+                self.estimate, actual, unknown_input=unknown_input, unknown_output=unknown_output
+            )
         return self._budget.snapshot()
 
     def release(self) -> None:

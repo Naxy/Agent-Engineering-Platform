@@ -8,6 +8,7 @@ import pytest
 from agent_engineering.async_chat_completions import AsyncOpenAICompatibleChatClient
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.provider import ProviderError
+from agent_engineering.token_usage import TokenUsage
 
 
 class FakeResponse:
@@ -40,6 +41,11 @@ def test_async_chat_client_posts_chat_completions_and_parses_tool_call() -> None
     http = FakeAsyncHTTPClient(
         FakeResponse(
             {
+                "usage": {
+                    "prompt_tokens": 20, "completion_tokens": 8, "total_tokens": 28,
+                    "prompt_tokens_details": {"cached_tokens": 5},
+                    "completion_tokens_details": {"reasoning_tokens": 3},
+                },
                 "choices": [
                     {
                         "message": {
@@ -90,9 +96,24 @@ def test_async_chat_client_posts_chat_completions_and_parses_tool_call() -> None
     assert request["json"]["messages"] == [{"role": "user", "content": "multiply"}]
     assert request["json"]["tools"][0]["function"]["name"] == "multiply"
     assert request["json"]["tool_choice"] == "auto"
+    assert response.usage == TokenUsage(20, 8, 28, 5, 3)
     assert response.tool_calls == (
         ToolCall(id="call-1", name="multiply", arguments={"left": 23, "right": 19}),
     )
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [(None, TokenUsage()), ({"input_tokens": 12}, TokenUsage(input_tokens=12))],
+)
+def test_compatible_gateway_usage(usage, expected) -> None:
+    http = FakeAsyncHTTPClient(FakeResponse({
+        "choices": [{"message": {"content": "ok"}}], "usage": usage,
+    }))
+    provider = AsyncOpenAICompatibleChatClient(
+        api_key="key", model="model", base_url="https://gateway.test/v1", http_client=http,
+    )
+    assert asyncio.run(provider.complete([])).usage == expected
 
 
 def test_async_chat_client_serializes_assistant_and_tool_messages() -> None:

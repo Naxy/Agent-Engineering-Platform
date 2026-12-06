@@ -43,14 +43,9 @@ overruns. Hard provider-side token caps, where supported, should also be set.
 ## Scope and limitations
 
 - Process-local only; not shared between hosts or persisted across restarts.
-- Does not yet extract token usage from provider responses.
 - Does not calculate provider prices or exchange rates.
 - Does not yet interrupt an in-flight model request.
 - Does not reserve tool execution, CPU, memory, or wall-clock time.
-
-These are intentional follow-up slices. Phase 8.6.2 integrates request-count
-budgets with AsyncAgent. Phase 8.6.3 will normalize provider token usage and
-subsequent work will add price configuration.
 
 ## Verification
 
@@ -79,7 +74,13 @@ Pass the same budget instance to multiple AsyncAgent instances to enforce one
 process-local shared request cap. Existing behavior is unchanged when no budget
 is configured.
 
-This slice enforces only request count. Input/output token and cost dimensions
-remain untouched until provider usage is normalized in Phase 8.6.3. The budget
-is still process-local; independent worker processes require a future shared
-atomic store.
+The initial integration covered request counts. Token settlement extends it
+in Phase 8.6.3. Independent worker processes require a shared atomic store.
+
+## Phase 8.6.3 · Token settlement
+
+AsyncAgent settles input and output tokens independently using reported counts
+where available and the reserved estimate otherwise. The snapshot counts
+unknown input and output measurements separately. See
+[Provider Token Usage](provider-token-usage.md) for the reservation options,
+provider compatibility, and failure behavior.

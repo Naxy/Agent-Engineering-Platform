@@ -123,6 +123,7 @@ agent-engineering-platform/
 - [Phase 10 · Coding Agent 运维检查与数据库备份恢复](docs/phase-10/coding-operations.md)
 - [Phase 9 · Coding Agent 宿主接入](docs/phase-9/coding-host.md)
 - [Phase 8.6.1 · Resource Budget Foundation](docs/phase-8/resource-budgets.md)
+- [Phase 8.6.3 · Provider Token Usage](docs/phase-8/provider-token-usage.md)
 - [Phase 8.5.2 · Multi-Agent 调度 Trace](docs/phase-8/multi-agent-tracing.md)
 - [Phase 8.4 · Multi-Agent JSON 宿主接口](docs/phase-8/multi-agent-host-json.md)
 - [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)
@@ -220,9 +221,10 @@ See [Durable Async Operations](docs/phase-5/operations.md) for restart recovery,
 `AsyncAgent` can share a process-local `ResourceBudget` across Agent instances.
 Each provider call reserves one request unit before dispatch and settles it on
 success, failure, or cancellation. Budget exhaustion blocks the next provider
-call before it is sent. Token and USD cost settlement will be added after
-provider usage normalization in Phase 8.6.3. See
-[Resource Budget Foundation](docs/phase-8/resource-budgets.md).
+call before it is sent. AsyncAgent settles input and output counts from
+normalized provider usage and tracks requests with unknown counts. See
+[Resource Budget Foundation](docs/phase-8/resource-budgets.md) and
+[Provider Token Usage](docs/phase-8/provider-token-usage.md).
 
 ## Native Async Runtime（Phase 4）
 

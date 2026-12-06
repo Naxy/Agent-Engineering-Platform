@@ -8,6 +8,7 @@ import pytest
 from agent_engineering.async_openai import AsyncOpenAIResponsesClient
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.provider import ProviderError
+from agent_engineering.token_usage import TokenUsage
 
 
 class FakeResponse:
@@ -40,6 +41,11 @@ def test_async_openai_provider_posts_and_parses_function_call() -> None:
     http = FakeAsyncHTTPClient(
         FakeResponse(
             {
+                "usage": {
+                    "input_tokens": 20, "output_tokens": 8, "total_tokens": 28,
+                    "input_tokens_details": {"cached_tokens": 5},
+                    "output_tokens_details": {"reasoning_tokens": 3},
+                },
                 "output": [
                     {
                         "type": "function_call",
@@ -79,6 +85,7 @@ def test_async_openai_provider_posts_and_parses_function_call() -> None:
     assert request["timeout"] == 60.0
     assert request["json"]["store"] is False
     assert request["json"]["tools"][0]["name"] == "lookup"
+    assert response.usage == TokenUsage(20, 8, 28, 5, 3)
     assert response.tool_calls == (
         ToolCall(id="call-1", name="lookup", arguments={"key": "status"}),
     )

@@ -249,6 +249,7 @@ from agent_engineering.task_planning import (
     TaskPlanStore,
     TaskStatus,
 )
+from agent_engineering.token_usage import TokenUsage
 from agent_engineering.tools import FunctionTool, ToolRegistry
 from agent_engineering.tracing import (
     AgentTraceRecorder,
@@ -383,6 +384,7 @@ __all__ = [
     "AgentTraceRecorder",
     "InMemoryTraceStore",
     "Message",
+    "TokenUsage",
     "ProviderContextSummarizer",
     "ProviderTaskPlanner",
     "RunGuardRejected",

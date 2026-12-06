@@ -67,6 +67,8 @@ class AsyncAgent:
         execution_ledger: ExecutionLedger | None = None,
         admission_controller: AsyncAdmissionController | None = None,
         resource_budget: ResourceBudget | None = None,
+        input_token_estimate: int = 0,
+        output_token_estimate: int = 0,
     ) -> None:
         if isinstance(max_turns, bool) or not isinstance(max_turns, int) or max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -82,6 +84,11 @@ class AsyncAgent:
         if resource_budget is not None and not isinstance(resource_budget, ResourceBudget):
             raise TypeError("resource_budget must be a ResourceBudget or None")
         self.resource_budget = resource_budget
+        self._request_estimate = ResourceUsage(
+            model_requests=1,
+            input_tokens=input_token_estimate,
+            output_tokens=output_token_estimate,
+        )
         self.tools.schemas(self.allowed_tools)
 
     async def run(
@@ -363,27 +370,33 @@ class AsyncAgent:
                     run_guard()
                 if run_control is not None:
                     run_control.check()
+                schemas = self.tools.schemas(self.allowed_tools)
                 reservation = (
-                    self.resource_budget.reserve(ResourceUsage(model_requests=1))
+                    self.resource_budget.reserve(self._request_estimate)
                     if self.resource_budget is not None
                     else None
                 )
                 started_at = time.perf_counter()
-                self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
                 try:
-                    response = await self.provider.complete(
-                        messages,
-                        self.tools.schemas(self.allowed_tools),
-                    )
+                    self._emit(run_id, AgentEventType.MODEL_REQUEST_STARTED, turn=turn)
+                except BaseException:
+                    if reservation is not None:
+                        reservation.release()
+                    raise
+                try:
+                    response = await self.provider.complete(messages, schemas)
                 except BaseException:
                     # A failed or cancelled await may still have reached the provider.
-                    # Count the attempt conservatively rather than refunding it.
                     if reservation is not None:
-                        reservation.settle(ResourceUsage(model_requests=1))
+                        reservation.settle_model_request(None)
                     raise
                 else:
                     if reservation is not None:
-                        reservation.settle(ResourceUsage(model_requests=1))
+                        reservation.settle_model_request(
+                            response.usage
+                            if isinstance(response, Message) and response.role == "assistant"
+                            else None
+                        )
                 if run_guard is not None:
                     run_guard()
                 if not isinstance(response, Message) or response.role != "assistant":
