@@ -7,14 +7,23 @@
 
 ## 当前状态
 
+Phase 11.0 已完成本地验收，等待 Jon 和小G审查，开发分支为 codex/phase-11-production-readiness。
+正式 main 已合并 #95–110，基线 f90e7a6404961875e0a1ab4b4b56cb385c21f48c。
+Phase 10.5 原安全分支保留于 992f48f。Actions 计费仍阻止启动，采用本地验收；
+远程恢复需由 Jon 处理账户设置和重新核验工作流。
+本地 Python 691 通过、3 环境跳过，Ruff、Maven 5 项和真实 Docker 沙箱专项 36 项通过。
+[路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md)
+
+## 历史接手记录
+
 2026-12-05 接手。接手分支 `feat/phase-8-6-2-async-agent-budget` 位于 `a976125`，工作区干净，保留了两条已有 stash。远程和本地 `main` 均位于 `afb2372`，接手分支领先 43 个提交、落后 0 个提交。8.6.1 和 8.6.2 都在待合入的分支上。
 
 2026-12-06 按 V2.0 同步 `codex/phase-10-4-sandbox-recovery`，本地与远端实施 HEAD
 一致，均为 `800f33d1cec9738aab62626dabe801d46ddbf99e`。该 HEAD 包含实施提交
 `7cc0797` 与状态更新。远程 `main` 为 `afb237289813ddf57ec9bd6e4ec04f54868b8926`。
-两条既有 stash 保留。当前交付分支 `codex/v2-handoff-review` 在该基线上追加审查文档。
+两条既有 stash 保留。当时的交付分支 `codex/v2-handoff-review` 在该基线上追加审查文档。
 
-## 已实现阶段与原始交付状态
+## 已实现阶段与原始交付状态（历史）
 
 | 阶段 | 内容、关键模块和测试 | 分支提交及 PR |
 | --- | --- | --- |
@@ -34,10 +43,12 @@
 | 10.3 | 租户成员与角色、租户任务命名空间及原子准入配额，`TenantDirectory.java`、`run_host_json.py`、`queue.py` | `c1f8106`，[#108](https://github.com/Naxy/Agent-Engineering-Platform/pull/108)，开放（草稿），基于 #107 |
 | 10.4 | 崩溃后容器回收、活跃进程保护与 SQLite 审计，`sandbox_recovery.py` 和真实 Docker 测试 | `7cc0797`，[#109](https://github.com/Naxy/Agent-Engineering-Platform/pull/109)，开放（草稿），基于 #108 |
 
-## 合并执行进度
+## 合并执行记录（历史）
 
 #95–109 全部依序合并。远程 main 为 f222e301d6bd42f9718afd2140e06b0f1ad36976。
-Phase 10.5 已从该提交建立独立草稿 [#110](https://github.com/Naxy/Agent-Engineering-Platform/pull/110)，等待安全审查，原分支仍为 992f48f。
+Phase 10.5 已通过独立 PR #110 合入 main，最新 SHA 为 f90e7a6404961875e0a1ab4b4b56cb385c21f48c。
+北京时间 2026-12-06 11:58:51 合并，合并后安全回归 56 通过、Ruff 通过，无验证容器残留。
+合并前 Python 3.11 全量 691 通过、3 环境跳过，Maven 5 通过。原安全分支仍为 992f48f。
 [逐项合并记录](phase-10/v2-pr-merge-plan.md)
 
 - #109 已于北京时间 2026-12-06 11:39:06 合入 main。原始 Head：800f33d1cec9738aab62626dabe801d46ddbf99e；合并：f222e301d6bd42f9718afd2140e06b0f1ad36976。Python 3.11 671 通过、3 环境跳过，Ruff 通过，真实 Docker 崩溃恢复通过，合并后回归 29 通过。Phase 10.5 前置已满足。
@@ -93,7 +104,7 @@ Spring Boot Maven 5 通过，真实 Docker 和 Windows 故障注入通过。PR #
 [`codex/phase-10-5-security-hardening`](https://github.com/Naxy/Agent-Engineering-Platform/tree/codex/phase-10-5-security-hardening)。
 最新合并状态见合并执行进度。
 
-## 测试基线
+## 历史测试基线
 
 `a976125` 于 2026-12-05 接手验收，594 通过、4 跳过，耗时 85.19 秒，Ruff 通过。597/1 与本次结果相差 3 个测试，均因当前执行环境无法创建符号链接。另一个跳过项为 Java 17+ JDK 缺失。
 
