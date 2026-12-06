@@ -9,6 +9,7 @@ import time
 from collections.abc import Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Literal, Protocol
 
@@ -22,6 +23,7 @@ from agent_engineering.task_execution import (
 )
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan, TaskPlanConflict, TaskStatus
+from agent_engineering.tracing import SpanKind, SpanStatus, TraceSpan, TraceStore
 
 _MAX_TASKS = 32
 _MAX_PLAN_BYTES = 128 * 1024
@@ -138,6 +140,45 @@ class _RoleExecutor:
     store: SQLiteTaskExecutionStore
     agents: Mapping[str, DelegatedAgent]
     roles: Mapping[str, str]
+    trace_store: TraceStore | None = None
+
+    def _record_attempt(
+        self,
+        *,
+        execution_id: str,
+        task_id: str,
+        role: str,
+        started_at: str,
+        started_clock: float,
+        status: SpanStatus,
+        error_type: str | None = None,
+    ) -> None:
+        if self.trace_store is None:
+            return
+        attributes: dict[str, str | int | float | bool | None] = {
+            "execution_id": execution_id,
+            "task_id": task_id,
+            "role": role,
+            "task_status": status.value,
+            "duration_ms": max(0.0, (time.perf_counter() - started_clock) * 1000),
+        }
+        if error_type is not None:
+            attributes["error_type"] = error_type[:100]
+        try:
+            self.trace_store.append(
+                TraceSpan.create(
+                    trace_id=execution_id,
+                    name="multi_agent.task.execute",
+                    kind=SpanKind.TASK,
+                    status=status,
+                    started_at=started_at,
+                    ended_at=datetime.now(UTC).isoformat(),
+                    attributes=attributes,
+                )
+            )
+        except Exception:
+            # Tracing is diagnostic only; it must never change task outcomes.
+            return
 
     def execute(self, task: Task, context: TaskExecutionContext) -> str:
         try:
@@ -160,21 +201,41 @@ class _RoleExecutor:
             raise _RoleExecutionError("combined dependency results exceed the byte limit")
 
         context.ensure_current()
+        role = self.roles[task.task_id]
+        started_at = datetime.now(UTC).isoformat()
+        started_clock = time.perf_counter()
         try:
-            result = self.agents[self.roles[task.task_id]].execute(
-                task, MappingProxyType(dependencies)
-            )
+            result = self.agents[role].execute(task, MappingProxyType(dependencies))
+            if not isinstance(result, str) or not result.strip():
+                raise _RoleExecutionError("role result must be non-empty text")
+            try:
+                size = len(result.encode("utf-8"))
+            except UnicodeEncodeError as exc:
+                raise _RoleExecutionError("role result is not valid UTF-8 text") from exc
+            if size > _MAX_RESULT_BYTES:
+                raise _RoleExecutionError("role result exceeds the byte limit")
         except Exception as exc:
+            self._record_attempt(
+                execution_id=context.plan_id,
+                task_id=task.task_id,
+                role=role,
+                started_at=started_at,
+                started_clock=started_clock,
+                status=SpanStatus.ERROR,
+                error_type=type(exc).__name__,
+            )
+            if isinstance(exc, _RoleExecutionError):
+                raise
             raise _RoleExecutionError(f"role raised {type(exc).__name__[:100]}") from exc
-        if not isinstance(result, str) or not result.strip():
-            raise _RoleExecutionError("role result must be non-empty text")
-        try:
-            size = len(result.encode("utf-8"))
-        except UnicodeEncodeError as exc:
-            raise _RoleExecutionError("role result is not valid UTF-8 text") from exc
-        if size > _MAX_RESULT_BYTES:
-            raise _RoleExecutionError("role result exceeds the byte limit")
         context.ensure_current()
+        self._record_attempt(
+            execution_id=context.plan_id,
+            task_id=task.task_id,
+            role=role,
+            started_at=started_at,
+            started_clock=started_clock,
+            status=SpanStatus.OK,
+        )
         return result
 
 
@@ -189,6 +250,7 @@ class MultiAgentCoordinator:
         owner_id: str,
         max_parallel_tasks: int = 2,
         lease_seconds: float = 30,
+        trace_store: TraceStore | None = None,
     ) -> None:
         if not isinstance(owner_id, str) or not owner_id.strip():
             raise ValueError("owner_id must be non-empty")
@@ -202,6 +264,7 @@ class MultiAgentCoordinator:
         self.owner_id = owner_id
         self.max_parallel_tasks = max_parallel_tasks
         self.lease_seconds = lease_seconds
+        self.trace_store = trace_store
 
     def run(self, plan: TaskPlan, assignments: tuple[TaskAssignment, ...]) -> MultiAgentReport:
         """Execute available tasks or resume the same plan and role assignment."""
@@ -268,7 +331,8 @@ class MultiAgentCoordinator:
             return snapshot
         self._require_roles(roles)
         engine = TaskExecutionEngine(
-            self.store, self.store, _RoleExecutor(self.store, self.agents, roles),
+            self.store, self.store,
+            _RoleExecutor(self.store, self.agents, roles, self.trace_store),
             lease_seconds=self.lease_seconds,
         )
         active: set[Future[TaskExecutionResult]] = set()
