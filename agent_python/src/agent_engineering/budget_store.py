@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from agent_engineering.budget_models import (
     MAX_BUDGET_INTEGER,
@@ -23,18 +23,24 @@ from agent_engineering.budget_models import (
     BudgetReason,
     BudgetReservation,
     BudgetSettlement,
+    BudgetUsage,
     ReservationState,
+    SettlementSource,
+    SettlementStatus,
+    _fingerprint,
     validate_count,
     validate_id,
 )
+from agent_engineering.checkpoint import CheckpointLeaseRejected
+from agent_engineering.execution import verify_sqlite_worker_lease
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MAX_PAGE_SIZE = 200
 _DIMENSIONS = tuple(field.name for field in fields(BudgetAmounts))
 _TABLES = {
     "budget_schema", "budget_accounts", "budget_reservations",
     "budget_reservation_accounts", "budget_settlements", "budget_events",
-    "budget_reservation_rejections",
+    "budget_reservation_rejections", "budget_lifecycle_operations",
 }
 
 
@@ -204,7 +210,43 @@ _RESERVATION_MIGRATION = (
         for action in ("UPDATE", "DELETE")
     ),
 )
-_MIGRATIONS = {1: (_SETTLEMENT_MIGRATION,), 2: _RESERVATION_MIGRATION}
+_LIFECYCLE_MIGRATION = (
+    """ALTER TABLE budget_reservations ADD COLUMN dispatch_tracked INTEGER NOT NULL
+       DEFAULT 0 CHECK (dispatch_tracked IN (0, 1))""",
+    *(
+        f"ALTER TABLE budget_reservations ADD COLUMN hold_{name} INTEGER CHECK (hold_{name} >= 0)"
+        for name in _DIMENSIONS
+    ),
+    """CREATE TABLE budget_lifecycle_operations (
+        operation_id TEXT PRIMARY KEY,
+        tenant_account_id TEXT NOT NULL,
+        reservation_id TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('dispatch', 'settle', 'release')),
+        fingerprint TEXT NOT NULL CHECK (
+            length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'
+        ),
+        FOREIGN KEY (tenant_account_id, reservation_id)
+            REFERENCES budget_reservations (tenant_account_id, reservation_id)
+    ) STRICT""",
+    *(
+        f"""CREATE TRIGGER budget_lifecycle_operations_no_{action.lower()}
+            BEFORE {action} ON budget_lifecycle_operations
+            BEGIN SELECT RAISE(ABORT, 'immutable budget evidence'); END"""
+        for action in ("UPDATE", "DELETE")
+    ),
+    """CREATE TRIGGER budget_reservation_lifecycle BEFORE UPDATE ON budget_reservations
+       WHEN NEW.dispatch_tracked <> OLD.dispatch_tracked OR NOT (
+           NEW.state = OLD.state OR
+           (OLD.state = 'reserved' AND NEW.state = 'outcome_unknown') OR
+           (OLD.state = 'reserved' AND OLD.dispatch_tracked = 1 AND NEW.state = 'released') OR
+           (OLD.state = 'reserved' AND OLD.dispatch_tracked = 0 AND NEW.state = 'settled') OR
+           (OLD.state = 'outcome_unknown' AND NEW.state = 'settled')
+       )
+       BEGIN SELECT RAISE(ABORT, 'invalid budget lifecycle transition'); END""",
+)
+_MIGRATIONS = {
+    1: (_SETTLEMENT_MIGRATION,), 2: _RESERVATION_MIGRATION, 3: _LIFECYCLE_MIGRATION,
+}
 
 
 def _catalog(connection: sqlite3.Connection) -> dict[tuple[str, str], str | None]:
@@ -218,7 +260,7 @@ def _catalog(connection: sqlite3.Connection) -> dict[tuple[str, str], str | None
     }
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=4)
 def _expected_catalog(version: int) -> dict[tuple[str, str], str | None]:
     # Derive the manifest using SQLite so ALTER TABLE formatting and implicit indexes match.
     with closing(sqlite3.connect(":memory:")) as reference:
@@ -269,6 +311,24 @@ class _ReservationRequest:
     provider_attempt_id: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class _LifecycleRequest:
+    tenant: str
+    reservation_id: str
+    operation_id: str
+    action: Literal["dispatch", "settle", "release"]
+    actual: BudgetUsage | None = None
+    source: SettlementSource | None = None
+
+    @property
+    def fingerprint(self) -> str:
+        return _fingerprint(
+            self.action, tenant_account_id=self.tenant, reservation_id=self.reservation_id,
+            actual=self.actual.to_dict() if self.actual is not None else None,
+            source=self.source,
+        )
+
+
 class BudgetStore(Protocol):
     def initialize(self) -> int: ...
 
@@ -282,6 +342,19 @@ class BudgetStore(Protocol):
         provider_attempt_id: str | None = None,
     ) -> BudgetReservation: ...
 
+    def begin_dispatch(
+        self, scope: BudgetReadScope, reservation_id: str, *, operation_id: str,
+    ) -> bool: ...
+
+    def release(
+        self, scope: BudgetReadScope, reservation_id: str, *, operation_id: str,
+    ) -> BudgetReservation: ...
+
+    def settle(
+        self, scope: BudgetReadScope, reservation_id: str, actual: BudgetUsage, *,
+        operation_id: str, source: SettlementSource = SettlementSource.PROVIDER,
+    ) -> BudgetSettlement: ...
+
     def get_account(self, scope: BudgetReadScope, account_id: str) -> BudgetAccount | None: ...
 
     def get_snapshot(self, scope: BudgetReadScope, account_id: str) -> BudgetAccount | None: ...
@@ -293,6 +366,11 @@ class BudgetStore(Protocol):
     def get_settlement(
         self, scope: BudgetReadScope, settlement_id: str,
     ) -> BudgetSettlement | None: ...
+
+    def list_settlements(
+        self, scope: BudgetReadScope, reservation_id: str, *, after_id: str | None = None,
+        limit: int = 50,
+    ) -> tuple[BudgetSettlement, ...]: ...
 
     def list_pending(
         self, scope: BudgetReadScope, *, after_id: str | None = None, limit: int = 50,
@@ -493,6 +571,281 @@ class SQLiteBudgetStore:
             path.append(parent)
         return tuple(reversed(path))
 
+    def begin_dispatch(
+        self, scope: BudgetReadScope, reservation_id: str, *, operation_id: str,
+    ) -> bool:
+        """Persist dispatch intent; only a newly recorded intent permits a call."""
+        result = self._lifecycle(
+            _LifecycleRequest(_scope_id(scope), reservation_id, operation_id, "dispatch"),
+        )
+        assert isinstance(result, bool)
+        return result
+
+    def release(
+        self, scope: BudgetReadScope, reservation_id: str, *, operation_id: str,
+    ) -> BudgetReservation:
+        result = self._lifecycle(
+            _LifecycleRequest(_scope_id(scope), reservation_id, operation_id, "release"),
+        )
+        assert isinstance(result, BudgetReservation)
+        return result
+
+    def settle(
+        self, scope: BudgetReadScope, reservation_id: str, actual: BudgetUsage, *,
+        operation_id: str, source: SettlementSource = SettlementSource.PROVIDER,
+    ) -> BudgetSettlement:
+        if not isinstance(actual, BudgetUsage) or not isinstance(source, SettlementSource):
+            raise ValueError("invalid settlement evidence")
+        result = self._lifecycle(
+            _LifecycleRequest(
+                _scope_id(scope), reservation_id, operation_id, "settle", actual, source,
+            ),
+        )
+        assert isinstance(result, BudgetSettlement)
+        return result
+
+    def _lifecycle(
+        self, request: _LifecycleRequest,
+    ) -> BudgetReservation | BudgetSettlement | bool:
+        validate_id(request.operation_id)
+        validate_id(request.reservation_id)
+        with self._connection(write=True) as connection:
+            row = connection.execute(
+                """SELECT * FROM budget_reservations
+                   WHERE tenant_account_id = ? AND reservation_id = ?""",
+                (request.tenant, request.reservation_id),
+            ).fetchone()
+            if row is None:
+                raise BudgetConflictError("reservation unavailable")
+            record = self._reservation(connection, row)
+            self._check_lifecycle_lease(connection, record, request.source)
+            prior = connection.execute(
+                "SELECT fingerprint FROM budget_lifecycle_operations WHERE operation_id = ?",
+                (request.operation_id,),
+            ).fetchone()
+            if prior is not None:
+                if prior["fingerprint"] != request.fingerprint:
+                    raise BudgetConflictError("lifecycle operation ID conflicts with evidence")
+                if request.action == "dispatch":
+                    return False
+                if request.action == "release":
+                    return record
+                evidence = self._get_settlement(connection, request.tenant, request.operation_id)
+                if evidence is None:
+                    raise BudgetSchemaError("missing settlement evidence for operation")
+                return evidence
+
+            recorded_at = max(datetime.now(UTC), datetime.fromisoformat(record.updated_at))
+            updated = self._apply_lifecycle(connection, row, record, request, recorded_at)
+            connection.execute(
+                """INSERT INTO budget_lifecycle_operations
+                   (operation_id, tenant_account_id, reservation_id, action, fingerprint)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (request.operation_id, request.tenant, request.reservation_id,
+                 request.action, request.fingerprint),
+            )
+            return updated
+
+    def _check_lifecycle_lease(
+        self, connection: sqlite3.Connection, record: BudgetReservation,
+        source: SettlementSource | None,
+    ) -> None:
+        if verify_sqlite_worker_lease(connection, self._path, record.run_id):
+            return
+        if record.run_id is None:
+            return
+        if source is not SettlementSource.RECONCILIATION:
+            raise CheckpointLeaseRejected("a current Worker lease is required")
+        leases = connection.execute(
+            "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'worker_leases'",
+        ).fetchone()
+        if leases and connection.execute(
+            "SELECT 1 FROM worker_leases WHERE run_id = ? AND expires_at > ?",
+            (record.run_id, time.time()),
+        ).fetchone():
+            raise CheckpointLeaseRejected("a Worker still holds the run lease")
+
+    def _apply_lifecycle(
+        self, connection: sqlite3.Connection, row: sqlite3.Row, record: BudgetReservation,
+        request: _LifecycleRequest, recorded_at: datetime,
+    ) -> BudgetReservation | BudgetSettlement | bool:
+        timestamp = recorded_at.isoformat()
+        if request.action == "dispatch":
+            if not row["dispatch_tracked"] or record.state is not ReservationState.RESERVED:
+                raise BudgetConflictError("reservation does not permit a new dispatch")
+            updated = self._write_lifecycle_state(
+                connection, record, ReservationState.OUTCOME_UNKNOWN, timestamp,
+            )
+            self._lifecycle_event(
+                connection, request, record.account_ids[-1], BudgetEventType.MARK_UNKNOWN,
+                BudgetReason.INSUFFICIENT_EVIDENCE, record.version, updated.version, timestamp,
+            )
+            return True
+
+        held = tuple(
+            getattr(record.amounts, key) if row[f"hold_{key}"] is None else row[f"hold_{key}"]
+            for key in _DIMENSIONS
+        )
+        if request.action == "release":
+            if not row["dispatch_tracked"] or record.state is not ReservationState.RESERVED:
+                raise BudgetConflictError("release requires an unused dispatch-tracked reservation")
+            self._change_projection(
+                connection, record, request, held, BudgetAmounts(), BudgetAmounts(),
+                recorded_at, BudgetEventType.RELEASE, BudgetReason.NOT_DISPATCHED,
+            )
+            return self._write_lifecycle_state(
+                connection, record, ReservationState.RELEASED, timestamp,
+            )
+
+        legacy = not row["dispatch_tracked"] and request.source is SettlementSource.RECONCILIATION
+        if record.state is not ReservationState.OUTCOME_UNKNOWN and not (
+            legacy and record.state is ReservationState.RESERVED
+        ):
+            raise BudgetConflictError("settlement requires dispatch or legacy reconciliation")
+        return self._record_settlement(connection, record, request, held, recorded_at)
+
+    def _record_settlement(
+        self, connection: sqlite3.Connection, record: BudgetReservation,
+        request: _LifecycleRequest, held: tuple[int, ...], recorded_at: datetime,
+    ) -> BudgetSettlement:
+        assert request.actual is not None and request.source is not None
+        actual = tuple(getattr(request.actual, key) for key in _DIMENSIONS)
+        missing = actual.count(None)
+        timestamp = recorded_at.isoformat()
+        if missing:
+            status = SettlementStatus.UNKNOWN if missing == len(_DIMENSIONS) else (
+                SettlementStatus.PARTIAL
+            )
+            remaining = BudgetAmounts(*(
+                old if known is None else max(old, known)
+                for old, known in zip(held, actual, strict=True)
+            ))
+            committed = BudgetAmounts()
+            state = ReservationState.OUTCOME_UNKNOWN
+            kind, reason = BudgetEventType.MARK_UNKNOWN, BudgetReason.INSUFFICIENT_EVIDENCE
+        else:
+            maxima = ", ".join(f"MAX(actual_{key})" for key in _DIMENSIONS)
+            previous = connection.execute(
+                f"""SELECT {maxima} FROM budget_settlements
+                    WHERE tenant_account_id = ? AND reservation_id = ?""",
+                (record.tenant_account_id, record.reservation_id),
+            ).fetchone()
+            if any(
+                observed is not None and known < observed
+                for known, observed in zip(actual, previous, strict=True)
+            ):
+                raise BudgetConflictError("settlement contradicts recorded usage evidence")
+            overrun = any(
+                known > getattr(record.amounts, key)
+                for known, key in zip(actual, _DIMENSIONS, strict=True)
+            )
+            status = SettlementStatus.OVERRUN if overrun else SettlementStatus.COMPLETE
+            remaining = BudgetAmounts()
+            committed = BudgetAmounts(*actual)
+            state = ReservationState.SETTLED
+            kind, reason = (
+                (BudgetEventType.RECONCILE, BudgetReason.OPERATOR_RECONCILIATION)
+                if request.source is SettlementSource.RECONCILIATION
+                else (BudgetEventType.SETTLE, BudgetReason.PROVIDER_USAGE)
+            )
+        fingerprint = BudgetSettlement.settlement_fingerprint(
+            tenant_account_id=request.tenant, reservation_id=record.reservation_id,
+            actual=request.actual, status=status, source=request.source,
+        )
+        settlement = BudgetSettlement(
+            request.operation_id, request.tenant, record.reservation_id, request.actual,
+            status, fingerprint, request.source, timestamp,
+        )
+        self._change_projection(
+            connection, record, request, held, remaining, committed, recorded_at, kind, reason,
+        )
+        hold_columns = ", ".join(f"hold_{key} = ?" for key in _DIMENSIONS)
+        connection.execute(
+            f"""UPDATE budget_reservations SET {hold_columns}
+                WHERE tenant_account_id = ? AND reservation_id = ?""",
+            (*(getattr(remaining, key) for key in _DIMENSIONS),
+             record.tenant_account_id, record.reservation_id),
+        )
+        self._write_lifecycle_state(connection, record, state, timestamp)
+        connection.execute(
+            """INSERT INTO budget_settlements (
+                   settlement_id, tenant_account_id, reservation_id, fingerprint, status, source,
+                   actual_model_requests, actual_input_tokens, actual_output_tokens,
+                   actual_cost_units, recorded_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (settlement.settlement_id, request.tenant, record.reservation_id, fingerprint,
+             status, request.source, *actual, timestamp),
+        )
+        return settlement
+
+    def _change_projection(
+        self, connection: sqlite3.Connection, record: BudgetReservation,
+        request: _LifecycleRequest, held: tuple[int, ...], remaining: BudgetAmounts,
+        committed: BudgetAmounts, recorded_at: datetime, kind: BudgetEventType,
+        reason: BudgetReason,
+    ) -> None:
+        assignments = ", ".join(
+            f"{prefix}_{key} = ?" for prefix in ("reserved", "committed") for key in _DIMENSIONS
+        )
+        for account_id in record.account_ids:
+            account = self._get_account(connection, request.tenant, account_id)
+            if account is None:
+                raise BudgetSchemaError("reservation account unavailable")
+            reserved_values = []
+            committed_values = []
+            for key, hold in zip(_DIMENSIONS, held, strict=True):
+                unallocated = getattr(account.reserved, key) - hold
+                if unallocated < 0:
+                    raise BudgetSchemaError("reservation hold exceeds account projection")
+                reserved = unallocated + getattr(remaining, key)
+                used = getattr(account.committed, key) + getattr(committed, key)
+                validate_count(reserved + used)
+                reserved_values.append(reserved)
+                committed_values.append(used)
+            next_version = account.version + 1
+            validate_count(next_version)
+            timestamp = max(recorded_at, datetime.fromisoformat(account.updated_at)).isoformat()
+            connection.execute(
+                f"""UPDATE budget_accounts SET {assignments}, version = ?, updated_at = ?
+                    WHERE tenant_account_id = ? AND account_id = ?""",
+                (*reserved_values, *committed_values, next_version, timestamp,
+                 request.tenant, account_id),
+            )
+            self._lifecycle_event(
+                connection, request, account_id, kind, reason,
+                account.version, next_version, timestamp,
+            )
+
+    @staticmethod
+    def _write_lifecycle_state(
+        connection: sqlite3.Connection, record: BudgetReservation, state: ReservationState,
+        timestamp: str,
+    ) -> BudgetReservation:
+        updated = replace(record, state=state, version=record.version + 1, updated_at=timestamp)
+        connection.execute(
+            """UPDATE budget_reservations SET state = ?, version = ?, updated_at = ?
+               WHERE tenant_account_id = ? AND reservation_id = ?""",
+            (state, updated.version, timestamp, record.tenant_account_id, record.reservation_id),
+        )
+        return updated
+
+    @staticmethod
+    def _lifecycle_event(
+        connection: sqlite3.Connection, request: _LifecycleRequest, account_id: str,
+        kind: BudgetEventType, reason: BudgetReason, before: int, after: int, timestamp: str,
+    ) -> None:
+        event_id = "lifecycle:" + hashlib.sha256(
+            f"{request.operation_id}\0{account_id}".encode(),
+        ).hexdigest()
+        connection.execute(
+            """INSERT INTO budget_events (
+                   event_id, tenant_account_id, account_id, reservation_id, event_type,
+                   reason, before_version, after_version, recorded_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (event_id, request.tenant, account_id, request.reservation_id, kind, reason,
+             before, after, timestamp),
+        )
+
     def _reserve_once(
         self, request: _ReservationRequest,
     ) -> BudgetReservation | BudgetReservationRejected:
@@ -601,8 +954,8 @@ class SQLiteBudgetStore:
             """INSERT INTO budget_reservations (
                    reservation_id, tenant_account_id, run_id, provider_attempt_id, fingerprint,
                    state, amount_model_requests, amount_input_tokens, amount_output_tokens,
-                   amount_cost_units, version, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   amount_cost_units, version, created_at, updated_at, dispatch_tracked
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
             (record.reservation_id, record.tenant_account_id, record.run_id,
              record.provider_attempt_id, record.fingerprint, record.state,
              *amounts, record.version, record.created_at, record.updated_at),
@@ -687,21 +1040,47 @@ class SQLiteBudgetStore:
         tenant = _scope_id(scope)
         validate_id(settlement_id)
         with self._connection() as connection:
-            row = connection.execute(
+            return self._get_settlement(connection, tenant, settlement_id)
+
+    @staticmethod
+    def _get_settlement(
+        connection: sqlite3.Connection, tenant: str, settlement_id: str,
+    ) -> BudgetSettlement | None:
+        row = connection.execute(
+            """SELECT * FROM budget_settlements
+               WHERE tenant_account_id = ? AND settlement_id = ?""",
+            (tenant, settlement_id),
+        ).fetchone()
+        return SQLiteBudgetStore._settlement(row) if row is not None else None
+
+    @staticmethod
+    def _settlement(row: sqlite3.Row) -> BudgetSettlement:
+        metadata = (
+            "settlement_id", "tenant_account_id", "reservation_id",
+            "status", "fingerprint", "source", "recorded_at",
+        )
+        return BudgetSettlement.from_dict({
+            **{name: row[name] for name in metadata},
+            "actual": _amounts(row, "actual"),
+        })
+
+    def list_settlements(
+        self, scope: BudgetReadScope, reservation_id: str, *, after_id: str | None = None,
+        limit: int = 50,
+    ) -> tuple[BudgetSettlement, ...]:
+        tenant = _scope_id(scope)
+        validate_id(reservation_id)
+        if after_id is not None:
+            validate_id(after_id)
+        _page_limit(limit)
+        with self._connection() as connection:
+            rows = connection.execute(
                 """SELECT * FROM budget_settlements
-                   WHERE tenant_account_id = ? AND settlement_id = ?""",
-                (tenant, settlement_id),
-            ).fetchone()
-            if row is None:
-                return None
-            metadata = (
-                "settlement_id", "tenant_account_id", "reservation_id",
-                "status", "fingerprint", "source", "recorded_at",
+                   WHERE tenant_account_id = ? AND reservation_id = ? AND settlement_id > ?
+                   ORDER BY settlement_id LIMIT ?""",
+                (tenant, reservation_id, after_id or "", limit),
             )
-            return BudgetSettlement.from_dict({
-                **{name: row[name] for name in metadata},
-                "actual": _amounts(row, "actual"),
-            })
+            return tuple(self._settlement(row) for row in rows)
 
     def list_pending(
         self, scope: BudgetReadScope, *, after_id: str | None = None, limit: int = 50,
