@@ -9,7 +9,7 @@
 
 2026-12-05 接手。接手分支 `feat/phase-8-6-2-async-agent-budget` 位于 `a976125`，工作区干净，保留了两条已有 stash。远程和本地 `main` 均位于 `afb2372`，接手分支领先 43 个提交、落后 0 个提交。8.6.1 和 8.6.2 都在待合入的分支上。
 
-已验收至 10.3。当前分支为 `codex/phase-10-3-tenant-governance`，基于 #107 的 `ba18ba2`。远程 `main` 仍在 `afb2372`。
+已验收至 10.4。当前分支为 `codex/phase-10-4-sandbox-recovery`，基于 #108 的 `d783403`。远程 `main` 仍在 `afb2372`。
 
 ## 已实现阶段
 
@@ -27,10 +27,11 @@
 | 10.1 | Coding Agent 验证隔离、超时清理与操作审计，`container_validation.py`、`validation.py` 及对应测试 | `b968af7`，[#106](https://github.com/Naxy/Agent-Engineering-Platform/pull/106)，开放（草稿），基于 #105 |
 | 10.2 | 同步和异步工具的容器命令适配、JSON 输入及取消清理，`isolated_tools.py` 及对应测试 | `1e44888`，[#107](https://github.com/Naxy/Agent-Engineering-Platform/pull/107)，开放（草稿），基于 #106 |
 | 10.3 | 租户成员与角色、租户任务命名空间及原子准入配额，`TenantDirectory.java`、`run_host_json.py`、`queue.py` | `c1f8106`，[#108](https://github.com/Naxy/Agent-Engineering-Platform/pull/108)，开放（草稿），基于 #107 |
+| 10.4 | 崩溃后容器回收、活跃进程保护与 SQLite 审计，`sandbox_recovery.py` 和真实 Docker 测试 | `7cc0797`，[#109](https://github.com/Naxy/Agent-Engineering-Platform/pull/109)，开放（草稿），基于 #108 |
 
 ## 当前任务
 
-Phase 10.3 已验收并提交审查。Spring 从认证账号映射租户，按角色授权。SQLite 在同一事务中检查租户未完成任务配额并入队。HEAD 在验收提交 `c1f8106` 上追加本次状态更新。
+Phase 10.4 已验收并提交审查。独立回收进程使用本机进程锁保护活跃容器，按范围清理孤立容器，并把回收动作写入 SQLite。HEAD 在验收提交 `7cc0797` 上追加本次状态更新。
 
 ## 测试基线
 
@@ -52,6 +53,8 @@ Phase 10.2 于 2026-12-06 验收。专项 31 通过，全量 667 通过、3 跳�
 
 Phase 10.3 于 2026-12-06 验收，专项 45 通过，Python 全量 669 通过、3 跳过，耗时 108.01 秒。真实 Docker 和 Java 管道已启用，跳过项为符号链接权限限制。Ruff 和 Spring Boot Maven verify 通过，Spring Boot 5 项通过。
 
+Phase 10.4 于 2026-12-06 验收，专项 33 通过，Python 全量 671 通过、3 跳过，耗时 120.88 秒。真实 Docker 和 Java 管道已启用，跳过项为符号链接权限限制。Ruff 通过，Spring Boot Maven verify 5 项通过。真实宿主进程崩溃后成功回收，重复扫描安全。
+
 ## 已知限制
 
 - 共享预算当前限于单进程，预算本身随进程退出丢失。
@@ -59,7 +62,7 @@ Phase 10.3 于 2026-12-06 验收，专项 45 通过，Python 全量 669 通过�
 - Provider 可能只报告部分用量。正数估算用于调用前防护，实际开销仍可能超过估算。输出降级依赖网关支持请求级上限。
 - 共享预算、成本账本和审计缓冲区只在同一进程内可见。生产持久化与执行隔离仍在后续路线中。
 - 运行中暂停需在异步 dispatcher 启用，当前模型调用或工具会运行到安全边界。FAILED 检查点和不确定的工具结果仍需人工处理。
-- 宿主被强制终止后，容器清理需结合审计确认。隔离覆盖 Coding Agent 验证和明确注册的容器命令工具。现有进程内工具沿用原权限。
+- 崩溃回收需要配置共享本机状态目录并部署独立回收进程。启用前的旧容器和宿主临时文件仍需运维核对。现有进程内工具沿用原权限。
 
 ## 下一阶段
 
@@ -69,4 +72,4 @@ Phase 10.3 于 2026-12-06 验收，专项 45 通过，Python 全量 669 通过�
 4. 10.1 审查 Coding Agent 验证隔离。
 5. 10.2 审查同步和异步命令工具、模型参数隔离和取消清理。
 6. 10.3 审查 Spring 宿主租户权限和未完成任务准入配额。
-7. Phase 10 后续推进宿主崩溃后的自动容器清理和审计。
+7. 10.4 审查沙箱回收。部署时验证独立回收进程、状态目录权限和审计保留策略。

@@ -34,8 +34,15 @@ class ContainerValidationPolicy:
     max_processes: int = 64
     scratch_mib: int = 32
     max_snapshot_bytes: int = 8 * 1024 * 1024
+    recovery_directory: str | None = None
 
     def __post_init__(self) -> None:
+        if self.recovery_directory is not None and (
+            not isinstance(self.recovery_directory, str)
+            or not os.path.isabs(self.recovery_directory)
+            or "\x00" in self.recovery_directory
+        ):
+            raise ValueError("recovery_directory must be an absolute local path")
         if (
             not isinstance(self.docker_executable, str)
             or not os.path.isabs(self.docker_executable)
