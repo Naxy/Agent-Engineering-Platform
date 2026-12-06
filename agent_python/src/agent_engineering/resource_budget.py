@@ -205,10 +205,11 @@ class ResourceBudget:
         unknown_output: bool = False,
     ) -> None:
         with self._lock:
-            self._reserved = self._reserved._minus(estimate)
             # Actual usage is authoritative. It must be recorded even when the
             # provider consumed more than estimated and crossed a budget limit.
-            self._usage = self._usage._plus(actual)
+            usage = self._usage._plus(actual)
+            self._reserved = self._reserved._minus(estimate)
+            self._usage = usage
             self._unknown_input_requests += unknown_input
             self._unknown_output_requests += unknown_output
 
@@ -230,7 +231,9 @@ class ResourceReservation:
         """Replace the estimate with actual usage and return the resulting snapshot."""
         return self._settle(actual, unknown_input=False, unknown_output=False)
 
-    def settle_model_request(self, usage: TokenUsage | None) -> ResourceBudgetSnapshot:
+    def settle_model_request(
+        self, usage: TokenUsage | None, *, cost_usd: float | None = None
+    ) -> ResourceBudgetSnapshot:
         """Settle one attempted request, retaining estimates for unknown counts."""
         input_tokens = usage.input_tokens if usage is not None else None
         output_tokens = usage.output_tokens if usage is not None else None
@@ -241,6 +244,7 @@ class ResourceReservation:
                 output_tokens=(
                     self.estimate.output_tokens if output_tokens is None else output_tokens
                 ),
+                cost_usd=self.estimate.cost_usd if cost_usd is None else cost_usd,
             ),
             unknown_input=input_tokens is None,
             unknown_output=output_tokens is None,
@@ -254,10 +258,10 @@ class ResourceReservation:
         with self._lock:
             if not self._active:
                 raise RuntimeError("resource reservation is no longer active")
-            self._active = False
             self._budget._settle(
                 self.estimate, actual, unknown_input=unknown_input, unknown_output=unknown_output
             )
+            self._active = False
         return self._budget.snapshot()
 
     def release(self) -> None:

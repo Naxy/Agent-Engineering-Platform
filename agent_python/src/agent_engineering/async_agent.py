@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 from uuid import uuid4
 
@@ -32,15 +32,17 @@ from agent_engineering.execution import (
     ToolExecutionStatus,
     ToolOutcomeUnknown,
 )
+from agent_engineering.model_pricing import ModelCostLedger, ModelCostRecord, ModelPrice
 from agent_engineering.models import Message
 from agent_engineering.provider import AsyncLLMProvider
-from agent_engineering.resource_budget import ResourceBudget, ResourceUsage
+from agent_engineering.resource_budget import ResourceBudget, ResourceReservation, ResourceUsage
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
 from agent_engineering.runtime_control import (
     RunCancelledError,
     RunControl,
     RunDeadlineExceeded,
 )
+from agent_engineering.token_usage import TokenUsage
 
 logger = logging.getLogger(__name__)
 AsyncEventHandler = Callable[[AgentEvent], None]
@@ -69,6 +71,9 @@ class AsyncAgent:
         resource_budget: ResourceBudget | None = None,
         input_token_estimate: int = 0,
         output_token_estimate: int = 0,
+        model_prices: Mapping[str, ModelPrice] | None = None,
+        pricing_model: str | None = None,
+        cost_ledger: ModelCostLedger | None = None,
     ) -> None:
         if isinstance(max_turns, bool) or not isinstance(max_turns, int) or max_turns < 1:
             raise ValueError("max_turns must be at least 1")
@@ -84,12 +89,60 @@ class AsyncAgent:
         if resource_budget is not None and not isinstance(resource_budget, ResourceBudget):
             raise TypeError("resource_budget must be a ResourceBudget or None")
         self.resource_budget = resource_budget
+        self.agent_id = str(uuid4())
+        self._model_prices = None if model_prices is None else dict(model_prices)
+        self._pricing_model = pricing_model
+        if self._model_prices is None and (pricing_model is not None or cost_ledger is not None):
+            raise ValueError("pricing_model and cost_ledger require model_prices")
+        if self._model_prices is not None and any(
+            not isinstance(price, ModelPrice) for price in self._model_prices.values()
+        ):
+            raise TypeError("model_prices values must be ModelPrice instances")
+        if cost_ledger is not None and not isinstance(cost_ledger, ModelCostLedger):
+            raise TypeError("cost_ledger must be a ModelCostLedger")
+        self.cost_ledger = cost_ledger
+        if self._model_prices is not None:
+            self.cost_ledger = cost_ledger if cost_ledger is not None else ModelCostLedger()
+            self._resolve_model_price()
         self._request_estimate = ResourceUsage(
             model_requests=1,
             input_tokens=input_token_estimate,
             output_tokens=output_token_estimate,
         )
         self.tools.schemas(self.allowed_tools)
+
+    def _resolve_model_price(self) -> tuple[str, ModelPrice] | None:
+        if self._model_prices is None:
+            return None
+        model = self._pricing_model
+        if model is None:
+            model = getattr(self.provider, "model", None)
+        if not isinstance(model, str) or not model.strip() or model not in self._model_prices:
+            raise ValueError("the selected provider model requires a configured ModelPrice")
+        return model, self._model_prices[model]
+
+    def _settle_model_attempt(
+        self,
+        run_id: str,
+        turn: int,
+        usage: TokenUsage | None,
+        pricing: tuple[str, ModelPrice] | None,
+        reservation: ResourceReservation | None,
+    ) -> None:
+        try:
+            if pricing is not None and self.cost_ledger is not None:
+                model, price = pricing
+                cost = price.calculate(
+                    usage,
+                    input_estimate=self._request_estimate.input_tokens,
+                    output_estimate=self._request_estimate.output_tokens,
+                )
+                self.cost_ledger.record(ModelCostRecord(self.agent_id, run_id, turn, model, cost))
+                if reservation is not None:
+                    reservation.settle_model_request(usage, cost_usd=float(cost.total_usd))
+        finally:
+            if reservation is not None and reservation.active:
+                reservation.settle_model_request(usage)
 
     async def run(
         self,
@@ -371,8 +424,23 @@ class AsyncAgent:
                 if run_control is not None:
                     run_control.check()
                 schemas = self.tools.schemas(self.allowed_tools)
+                pricing = self._resolve_model_price()
+                estimate = self._request_estimate
+                if pricing is not None and self.resource_budget is not None:
+                    _, price = pricing
+                    cost = price.calculate(
+                        None,
+                        input_estimate=estimate.input_tokens,
+                        output_estimate=estimate.output_tokens,
+                    )
+                    estimate = ResourceUsage(
+                        model_requests=1,
+                        input_tokens=estimate.input_tokens,
+                        output_tokens=estimate.output_tokens,
+                        cost_usd=float(cost.total_usd),
+                    )
                 reservation = (
-                    self.resource_budget.reserve(self._request_estimate)
+                    self.resource_budget.reserve(estimate)
                     if self.resource_budget is not None
                     else None
                 )
@@ -383,20 +451,14 @@ class AsyncAgent:
                     if reservation is not None:
                         reservation.release()
                     raise
+                usage = None
                 try:
                     response = await self.provider.complete(messages, schemas)
-                except BaseException:
+                    if isinstance(response, Message) and response.role == "assistant":
+                        usage = response.usage
+                finally:
                     # A failed or cancelled await may still have reached the provider.
-                    if reservation is not None:
-                        reservation.settle_model_request(None)
-                    raise
-                else:
-                    if reservation is not None:
-                        reservation.settle_model_request(
-                            response.usage
-                            if isinstance(response, Message) and response.role == "assistant"
-                            else None
-                        )
+                    self._settle_model_attempt(run_id, turn, usage, pricing, reservation)
                 if run_guard is not None:
                     run_guard()
                 if not isinstance(response, Message) or response.role != "assistant":
