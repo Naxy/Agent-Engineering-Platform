@@ -162,4 +162,4 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 - Phase 11.1-A 已合并，合并后回归已通过。
 - Phase 11.1-B 已合并并通过合并后验收。
 - Phase 11.1-C 已合并，合并后回归通过。
-- Phase 11.1-D 提供受限恢复操作，等待独立审查与合并。
+- Phase 11.1-D 提供受限恢复操作，草稿 [#119](https://github.com/Naxy/Agent-Engineering-Platform/pull/119) 等待独立审查与合并。
