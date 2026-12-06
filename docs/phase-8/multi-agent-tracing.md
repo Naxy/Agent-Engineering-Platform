@@ -1,8 +1,9 @@
 # Phase 8.5 · Multi-Agent Execution Tracing
 
 The Multi-Agent coordinator accepts an optional `TraceStore`. When configured, each
-role execution attempt is recorded as a `SpanKind.TASK` span correlated by the
-durable Multi-Agent execution ID.
+resume cycle creates a parent `SpanKind.AGENT` span, and each role execution attempt
+is recorded as a child `SpanKind.TASK` span correlated by the durable Multi-Agent
+execution ID.
 
 ## Usage
 
@@ -29,11 +30,13 @@ retention and operational ownership.
 
 ## Span contract
 
-Each role attempt creates one span:
+Each resume cycle creates one parent span named `multi_agent.execution.resume`.
+Each role attempt creates one child span named `multi_agent.task.execute`:
 
 | Field | Value |
 | --- | --- |
 | `trace_id` | Durable Multi-Agent execution ID |
+| `parent_span_id` | Resume-cycle parent span ID |
 | `name` | `multi_agent.task.execute` |
 | `kind` | `task` |
 | `status` | `ok` or `error` |
@@ -44,9 +47,10 @@ Each role attempt creates one span:
 | `duration_ms` | Measured role execution and result-validation duration |
 | `error_type` | Exception class only, when failed |
 
-Retries create separate spans under the same trace ID. Spans are appended when an
-attempt completes, so an abrupt process termination during a role call may leave no
-span for that incomplete attempt. Durable task state and leases remain authoritative;
+Retries create separate child spans under the same trace ID. Each resume cycle has a
+separate parent span; the parent records the cycle outcome and duration. Spans are
+appended when an attempt or resume cycle completes, so an abrupt process termination
+may leave no span for the incomplete attempt or cycle. Durable task state and leases remain authoritative;
 traces are diagnostic and are not used to decide recovery or task completion.
 
 ## Privacy and failure isolation
@@ -62,6 +66,6 @@ execution or finalization.
 
 ## Limits
 
-This slice adds per-role-attempt spans. It does not yet create a parent orchestration
-span, capture provider token/cost usage, record scheduler queue/lease wait spans, or
+This slice records parent resume-cycle spans and per-role-attempt child spans. It does
+not yet capture provider token/cost usage, record scheduler queue/lease wait spans, or
 export OpenTelemetry. Those are follow-up observability slices.
