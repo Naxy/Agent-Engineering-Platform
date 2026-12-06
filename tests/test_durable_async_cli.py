@@ -1,7 +1,31 @@
 from argparse import Namespace
+from subprocess import run
+from sys import executable
 
 from agent_engineering.queue import SQLiteRunQueue
 from examples import durable_async_worker as cli
+
+
+def test_intervention_cli_keeps_reason_out_of_operator_output(tmp_path):
+    database = tmp_path / "operated.db"
+    queue = SQLiteRunQueue(database)
+    queue.submit("run", "private input")
+    command = [executable, "-m", "examples.durable_async_worker", "--db", str(database)]
+    pause = run(
+        [*command, "intervention", "pause", "run", "hold", "--actor", "op",
+         "--reason", "private note"],
+        capture_output=True, text=True, check=True,
+    )
+    assert '"decision": null' in pause.stdout
+    assert "private note" not in pause.stdout
+    status = run([*command, "status", "run"], capture_output=True, text=True, check=True)
+    assert 'intervention=pause request_id="hold"' in status.stdout
+    approved = run(
+        [*command, "intervention", "approve", "run", "hold", "--actor", "reviewer"],
+        capture_output=True, text=True, check=True,
+    )
+    assert '"decision": "approved"' in approved.stdout
+    assert queue.claim("worker", 5) is not None
 
 
 def test_queue_summary_cli_reports_bounded_aggregate_state(tmp_path, capsys):

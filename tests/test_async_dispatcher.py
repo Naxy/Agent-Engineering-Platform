@@ -5,17 +5,20 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
-from agent_engineering.async_tools import AsyncToolRegistry
+from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.checkpoint import (
     AgentRunState,
     RunStatus,
     SQLiteFencedCheckpointStore,
 )
 from agent_engineering.dispatch_events import DispatchEventType
-from agent_engineering.models import Message
-from agent_engineering.queue import QueueTaskStatus, SQLiteRunQueue
+from agent_engineering.execution import SQLiteExecutionLedger
+from agent_engineering.models import Message, ToolCall
+from agent_engineering.queue import InterventionConflict, QueueTaskStatus, SQLiteRunQueue
 from agent_engineering.worker import (
     AsyncAgentWorker,
     SQLiteWorkerLeaseStore,
@@ -38,6 +41,7 @@ def build_dispatcher(
     execution_ledger: Any | None = None,
     event_handler: Any | None = None,
     metrics_recorder: Any | None = None,
+    enable_interventions: bool = False,
 ):
     selected_provider = provider or AsyncFinalProvider()
     checkpoints = SQLiteFencedCheckpointStore(database)
@@ -63,8 +67,124 @@ def build_dispatcher(
         retry_delay_seconds=0,
         event_handler=event_handler,
         metrics_recorder=metrics_recorder,
+        enable_interventions=enable_interventions,
     )
     return dispatcher, agent, worker, selected_provider
+
+
+def test_pause_in_flight_then_resume_from_checkpoint_after_restart(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        class BlockingProvider(AsyncFinalProvider):
+            async def complete(self, messages, tools=()):
+                started.set()
+                await release.wait()
+                return await super().complete(messages, tools)
+
+        database = tmp_path / "paused.db"
+        events = []
+        dispatcher, agent, _, provider = build_dispatcher(
+            database, BlockingProvider(), event_handler=events.append, enable_interventions=True,
+        )
+        await dispatcher.submit("answer", run_id="run", max_attempts=1)
+        running = asyncio.create_task(dispatcher.run_once())
+        await asyncio.wait_for(started.wait(), timeout=3)
+        operator = SQLiteRunQueue(database)
+        request = operator.request_pause("run", "hold", actor="operator", reason="review")
+        with pytest.raises(InterventionConflict, match="live lease"):
+            operator.decide_intervention("run", "hold", actor="reviewer", approved=True)
+        release.set()
+        paused = await asyncio.wait_for(running, timeout=3)
+        assert paused is not None and paused.paused and paused.task.attempts == 0
+        assert events[-1].event_type == DispatchEventType.INTERVENTION_PAUSED
+        assert agent.checkpoint_store.load("run").status == RunStatus.RUNNING
+        assert await dispatcher.run_once() is None
+
+        restarted, _, _, fresh_provider = build_dispatcher(database, enable_interventions=True)
+        assert restarted.queue.active_intervention("run") == request
+        decision = operator.decide_intervention("run", "hold", actor="reviewer", approved=True)
+        result = await restarted.run_once()
+        assert result.agent_result.output == "async queued answer"
+        assert result.task.status == QueueTaskStatus.COMPLETED
+        assert provider.calls == 1 and fresh_provider.calls == 0
+        assert operator.decide_intervention(
+            "run", "hold", actor="reviewer", approved=True,
+        ) == decision
+        assert await restarted.run_once() is None
+
+    asyncio.run(scenario())
+
+
+def test_approved_redrive_preserves_durable_checkpoint(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        database = tmp_path / "redrive.db"
+        dispatcher, agent, _, provider = build_dispatcher(database, enable_interventions=True)
+        dispatcher.queue.submit("resume me", "resume me", max_attempts=1, now=1)
+        agent.initialize_run("resume me", run_id="resume me")
+        abandoned = dispatcher.queue.claim("stale-worker", 1, now=1)
+        assert abandoned is not None
+        assert await dispatcher.run_once() is None
+        assert dispatcher.queue.load("resume me").status == QueueTaskStatus.DEAD
+        dispatcher.queue.request_recovery(
+            "resume me", "retry", actor="operator", reason="worker recovered",
+        )
+        assert await dispatcher.run_once() is None
+        dispatcher.queue.decide_intervention("resume me", "retry", actor="reviewer", approved=True)
+        result = await dispatcher.run_once()
+        assert result.task.status == QueueTaskStatus.COMPLETED
+        assert result.task.lease_token > abandoned.lease_token
+        assert provider.calls == 1
+
+    asyncio.run(scenario())
+
+
+def test_pause_during_tool_preserves_completed_effect_on_resume(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        database = tmp_path / "tool-pause.db"
+        entered = asyncio.Event()
+        unblock = asyncio.Event()
+        effects = []
+
+        class ToolProvider(AsyncFinalProvider):
+            async def complete(self, messages, tools=()):
+                if messages[-1].role == "user":
+                    return Message("assistant", tool_calls=(ToolCall("effect-1", "write", {}),))
+                assert messages[-1].role == "tool"
+                return await super().complete(messages, tools)
+
+        async def write():
+            entered.set()
+            await unblock.wait()
+            effects.append("write")
+            return "saved"
+
+        dispatcher, agent, _, _ = build_dispatcher(
+            database, ToolProvider(), SQLiteExecutionLedger(database), enable_interventions=True,
+        )
+        agent.tools.register(AsyncFunctionTool(
+            name="write", description="Record an effect", parameters={"type": "object"},
+            handler=write,
+        ))
+        await dispatcher.submit("write", run_id="tool-run")
+        running = asyncio.create_task(dispatcher.run_once())
+        await asyncio.wait_for(entered.wait(), timeout=3)
+        dispatcher.queue.request_pause("tool-run", "hold", actor="operator", reason="review")
+        unblock.set()
+        paused = await asyncio.wait_for(running, timeout=3)
+        assert paused.paused
+        assert agent.checkpoint_store.load("tool-run").messages[-1].role == "tool"
+        dispatcher.queue.decide_intervention("tool-run", "hold", actor="reviewer", approved=True)
+
+        restarted, _, _, _ = build_dispatcher(
+            database, ToolProvider(), SQLiteExecutionLedger(database), enable_interventions=True,
+        )
+        result = await restarted.run_once()
+        assert result.agent_result.tool_calls == 1
+        assert effects == ["write"]
+
+    asyncio.run(scenario())
 
 
 def test_async_dispatcher_submits_and_executes_durable_run(tmp_path: Path) -> None:

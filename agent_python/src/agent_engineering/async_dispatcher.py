@@ -18,8 +18,9 @@ from agent_engineering.execution import (
     ToolOutcomeUnknown,
 )
 from agent_engineering.metrics import MetricKind, MetricsRecorder, record_metric
-from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
+from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue, SQLiteRunQueue
 from agent_engineering.runtime import AgentRunResult
+from agent_engineering.runtime_control import RunControl
 from agent_engineering.worker import (
     AsyncAgentWorker,
     WorkerLeaseLost,
@@ -34,6 +35,11 @@ class AsyncDispatchResult:
     task: QueueTask
     agent_result: AgentRunResult | None = None
     error: str | None = None
+    paused: bool = False
+
+
+class _InterventionPaused(RunGuardRejected):
+    """Exit at an execution boundary without failing the checkpoint."""
 
 
 class AsyncRunDispatcher:
@@ -50,6 +56,7 @@ class AsyncRunDispatcher:
         retry_delay_seconds: float = 2.0,
         event_handler: Callable[[DispatchEvent], None] | None = None,
         metrics_recorder: MetricsRecorder | None = None,
+        enable_interventions: bool = False,
     ) -> None:
         if not math.isfinite(queue_lease_seconds) or queue_lease_seconds <= 0:
             raise ValueError("queue_lease_seconds must be finite and positive")
@@ -59,6 +66,8 @@ class AsyncRunDispatcher:
             raise ValueError("dispatcher AsyncAgent requires a checkpoint_store")
         if worker.agent is not agent:
             raise ValueError("worker must wrap the dispatcher's AsyncAgent instance")
+        if enable_interventions and not isinstance(queue, SQLiteRunQueue):
+            raise TypeError("intervention support requires SQLiteRunQueue")
         self.queue = queue
         self.agent = agent
         self.worker = worker
@@ -67,6 +76,7 @@ class AsyncRunDispatcher:
         self.retry_delay_seconds = retry_delay_seconds
         self.event_handler = event_handler
         self.metrics_recorder = metrics_recorder
+        self._intervention_queue = queue if enable_interventions else None
         self._stop = asyncio.Event()
         self._active: set[asyncio.Task] = set()
 
@@ -146,6 +156,14 @@ class AsyncRunDispatcher:
 
         dispatch_started = time.perf_counter()
         current_claim = [task]
+        intervention_queue = self._intervention_queue
+
+        def check_intervention() -> None:
+            if (
+                intervention_queue is not None
+                and intervention_queue.active_intervention(task.run_id) is not None
+            ):
+                raise _InterventionPaused(task.run_id)
         if task.attempts == 1:
             record_metric(
                 self.metrics_recorder,
@@ -211,6 +229,7 @@ class AsyncRunDispatcher:
         )
         try:
             ensure_claim()
+            await asyncio.to_thread(check_intervention)
             state = await asyncio.to_thread(
                 self.agent.checkpoint_store.load, task.run_id
             )
@@ -302,7 +321,13 @@ class AsyncRunDispatcher:
                 )
                 return AsyncDispatchResult(dead, error=dead.last_error)
 
-            result = await self.worker.resume(task.run_id, run_guard=ensure_claim)
+            if intervention_queue is None:
+                result = await self.worker.resume(task.run_id, run_guard=ensure_claim)
+            else:
+                result = await self.worker.resume(
+                    task.run_id, run_guard=ensure_claim,
+                    run_control=RunControl(before_step=check_intervention),
+                )
             ensure_claim()
             completed = await asyncio.to_thread(
                 self.queue.complete, current_claim[0]
@@ -314,6 +339,18 @@ class AsyncRunDispatcher:
                 duration_ms=(time.perf_counter() - dispatch_started) * 1000,
             )
             return AsyncDispatchResult(completed, result)
+        except _InterventionPaused:
+            assert intervention_queue is not None
+            try:
+                parked = await asyncio.to_thread(intervention_queue.park, current_claim[0])
+            except QueueLeaseLost:
+                report_queue_lease_loss()
+                current = await asyncio.to_thread(self.queue.load, task.run_id)
+                return AsyncDispatchResult(
+                    current or task, error="queue claim expired before pause"
+                )
+            self._emit(DispatchEventType.INTERVENTION_PAUSED, parked, status="paused")
+            return AsyncDispatchResult(parked, paused=True)
         except (WorkerLeaseUnavailable, WorkerLeaseLost) as exc:
             event_type = (
                 DispatchEventType.RUN_LEASE_CONTENTION
