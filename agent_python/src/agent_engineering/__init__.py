@@ -195,6 +195,15 @@ from agent_engineering.repository_workspace import (
     WorkspacePolicy,
     register_repository_read_tools,
 )
+from agent_engineering.resource_budget import (
+    ResourceBudget,
+    ResourceBudgetExceeded,
+    ResourceBudgetPolicy,
+    ResourceBudgetRemaining,
+    ResourceBudgetSnapshot,
+    ResourceReservation,
+    ResourceUsage,
+)
 from agent_engineering.runtime import AgentEvent, AgentEventType, AgentRunResult
 from agent_engineering.runtime_control import (
     CancellationToken,
@@ -380,6 +389,13 @@ __all__ = [
     "RunQueue",
     "RunQueueConflict",
     "RunStatus",
+    "ResourceBudget",
+    "ResourceBudgetExceeded",
+    "ResourceBudgetPolicy",
+    "ResourceBudgetRemaining",
+    "ResourceBudgetSnapshot",
+    "ResourceReservation",
+    "ResourceUsage",
     "RunDispatcher",
     "RunBudgetEvaluator",
     "SQLiteCheckpointStore",

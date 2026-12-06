@@ -59,6 +59,7 @@ Phase 7 已形成审批、持久化补丁/验证、崩溃恢复和 Review Handof
 - Structured Logging Foundation V1：基于标准库 LogRecord 提供结构化字段、ContextVar 关联上下文、字段 allowlist 与敏感字段过滤；Agent、Task、Worker 生命周期输出统一事件字段，不配置全局 Handler。
 - Metrics Foundation V1：提供 provider-neutral MetricPoint / MetricsRecorder、线程安全 InMemoryMetricsRecorder；Agent 事件、上下文 token 估算、Task 执行和 Worker resume 输出计数与耗时观测，默认限制低基数标签。
 - Observability Security V1：限制 Trace 元数据长度、扩展敏感键脱敏，并为 InMemory / SQLite TraceStore 提供按 trace 和 cutoff 显式删除能力；保留期调度与外部日志/指标后端清理由宿主应用负责。
+- Phase 8.6.1 Resource Budget Foundation：提供线程安全、进程内共享的模型请求数、输入/输出 Token 与 USD 成本预算；支持并发预留、实际用量结算、释放及超限快照。实际用量优先于估算值，超估部分会被如实记录。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
@@ -121,6 +122,7 @@ agent-engineering-platform/
 
 - [Phase 10 · Coding Agent 运维检查与数据库备份恢复](docs/phase-10/coding-operations.md)
 - [Phase 9 · Coding Agent 宿主接入](docs/phase-9/coding-host.md)
+- [Phase 8.6.1 · Resource Budget Foundation](docs/phase-8/resource-budgets.md)
 - [Phase 8.5.2 · Multi-Agent 调度 Trace](docs/phase-8/multi-agent-tracing.md)
 - [Phase 8.4 · Multi-Agent JSON 宿主接口](docs/phase-8/multi-agent-host-json.md)
 - [Phase 8 · Multi-Agent 协作基础](docs/phase-8/multi-agent-foundation.md)
