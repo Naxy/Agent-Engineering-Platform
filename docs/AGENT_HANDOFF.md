@@ -72,9 +72,18 @@ Explicit Jon approval remains required before:
 
 ## Immediate next actions
 
-1. Start **Phase 11.1-F — Budget audit and operator workflows**, using [the kickoff specification](phase-11/11.1-f-budget-audit-operations.md).
-2. Codex must sync local main to the verified remote SHA without discarding local modifications or stashes, create a new feature branch, implement the scope, run acceptance, update docs, and open a Draft PR.
-3. 小G independently reviews and sends findings directly through GitHub where possible. Codex fixes findings and reruns tests. Jon retains final merge authorization.
+1. Verify the integration of **Phase 11.1-F — Budget audit and operator workflows** via
+   [PR #123](https://github.com/Naxy/Agent-Engineering-Platform/pull/123).
+   The [specification and acceptance](phase-11/11.1-f-budget-audit-operations.md)
+   and [operator runbook](phase-11/operations/budget-operations.md) describe the implementation.
+2. The kickoff specification [PR #122](https://github.com/Naxy/Agent-Engineering-Platform/pull/122)
+   merged first at `5ed8d5ebb3cb2878d34a51a293647b47dac015d6`. The implementation
+   branch then incorporated the kickoff merge with its reviewed code unchanged.
+3. The first independent review identified release fingerprint coverage, CLI authorization
+   wording and live paging semantics. Codex addressed all three in `b083b50161ded42abdd910dd5a835dde79bb3a87`,
+   and reran local acceptance. 小G re-reviewed PR HEAD `a832aa4ed4e8d459b39867b055eb86d8be4c6241`,
+   closed all three findings and reported no remaining blockers. Jon authorized
+   merging #122 followed by #123.
 4. Only after 11.1-F is merged and post-merge regression passes, proceed to Phase 11.2 external tool side-effect protocol.
 
 ## Phase 11.1-F — scope and review checklist

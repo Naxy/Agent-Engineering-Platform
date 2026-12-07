@@ -12,3 +12,6 @@
 | 11.5 | 并发 Agent/Worker、多租户争抢、Provider 延迟、工具失败、SQLite 锁、Worker 崩溃、恢复时延、费用超额、资源泄露。 |
 
 保留 Windows 文件系统实测。容器相关验收运行真实 Docker。GitHub PR 自动化执行情况与本地报告分别记录。
+
+Phase 11.1-F 的验收证据记于[阶段验收](11.1-f-budget-audit-operations.md#local-acceptance)。
+生产账本操作由可信宿主授权和显式调用，CLI 仅提供读取和诊断。

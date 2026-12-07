@@ -18,7 +18,9 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 **Phase 11.1-E：预算 Runtime 集成**已通过 [#120](https://github.com/Naxy/Agent-Engineering-Platform/pull/120) 合入 main，合并提交 `1e50163c79e4130f636f9f95da6524bc5fe9cc17`。合并后专项 78 通过、全量 773 通过、3 项因 Windows 符号链接权限跳过、0 失败，Ruff 通过。GitHub Actions 因账户计费限制未执行测试。 [设计与验收](phase-11/11.1-e-budget-runtime.md) [合并后验收 PR #121](https://github.com/Naxy/Agent-Engineering-Platform/pull/121)
 
-**下一步：Phase 11.1-F 预算审计与运维工作流尚未开始。** [设计与验收范围](phase-11/11.1-f-budget-audit-operations.md)。
+**Phase 11.1-F：预算审计与运维。** [规格 #122](https://github.com/Naxy/Agent-Engineering-Platform/pull/122) 先合入 main，提交 `5ed8d5ebb3cb2878d34a51a293647b47dac015d6`。实施由 [#123](https://github.com/Naxy/Agent-Engineering-Platform/pull/123) 交付。 [设计与验收](phase-11/11.1-f-budget-audit-operations.md) · [运维手册](phase-11/operations/budget-operations.md)。
+
+小G首轮审查要求完善释放指纹校验、CLI 授权边界和跨页快照语义。受测修订 `b083b50161ded42abdd910dd5a835dde79bb3a87` 的预算专项 135 通过、全量 788 通过、3 项因 Windows 符号链接权限跳过、0 失败。Java/Docker 专项 38 通过，Maven 5 通过，Ruff 通过，Python 3.11 运维兼容专项 15 通过。Actions 未运行。小G第二轮独立技术审查关闭全部三项意见，Jon 已授权按 #122、#123 的顺序合并。
 
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
@@ -152,10 +154,10 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 
 ## 已知限制
 
-- 共享预算当前限于单进程，预算本身随进程退出丢失。
+- 进程内 `ResourceBudget` 随进程退出丢失。可选持久化预算使用单主机 SQLite。
 - Java 管道测试需要 JDK。本机可使用 IntelliJ 随附的 JDK 25。
 - Provider 可能只报告部分用量。正数估算用于调用前防护，实际开销仍可能超过估算。输出降级依赖网关支持请求级上限。
-- 共享预算、成本账本和审计缓冲区只在同一进程内可见。生产持久化与执行隔离仍在后续路线中。
+- 传统进程内成本统计与审计缓冲区只在该进程可见。持久化预算使用独立的账本与运维查询。
 - 运行中暂停需在异步 dispatcher 启用，当前模型调用或工具会运行到安全边界。FAILED 检查点和不确定的工具结果仍需人工处理。
 - 崩溃回收需要配置共享本机状态目录并部署独立回收进程。启用前的旧容器和宿主临时文件仍需运维核对。现有进程内工具沿用原权限。
 - V2.0 审查发现共享 Multi-Agent 存储的对象授权、工具账本租约约束、严格预算配置、敏感错误详情和崩溃后临时资源管理问题。严重度、影响与修复建议见 [架构审查](phase-10/v2-architecture-review.md)。
@@ -167,4 +169,4 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 - Phase 11.1-B 已合并并通过合并后验收。
 - Phase 11.1-C 已合并，合并后回归通过。
 - Phase 11.1-D 已合并并通过合并后回归。
-- Phase 11.1-E [草稿 #120](https://github.com/Naxy/Agent-Engineering-Platform/pull/120) 等待独立审查、合并授权与合并后回归。
+- Phase 11.1-E 已通过 #120 合并。Phase 11.1-F 由小G独立审查，Jon 决定是否授权合并。11.1-F 合入并复验后进入 11.2。
