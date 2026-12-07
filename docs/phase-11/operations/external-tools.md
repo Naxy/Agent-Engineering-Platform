@@ -48,10 +48,18 @@ CLI. Operations inherit the same-host boundary of SQLite and Worker leases.
    request cannot still apply. A negative point-in-time lookup is insufficient.
 5. If retry is appropriate and the host has authoritative evidence of both
    absence and quiescence, call `binding.authorize_retry` for the same operation,
-   tool version and observed state. Resume claims a new attempt with the
-   original operation identity, exact payload and target key. A previously
-   approval-gated write requires fresh approval. Manual-only writes cannot
-   enter this retry path.
+   tool version and observed version. For `FAILED_NO_EFFECT`, pass the proof
+   digest recorded by lookup or manual reconciliation. Resume claims a new
+   attempt with the original operation identity, exact payload and target key.
+   A previously approval-gated write requires fresh approval. Manual-only writes
+   cannot enter this retry path.
+
+Inspect the duration and expiry on `review.operation`. The ledger starts the
+retention clock at the first durable dispatch claim. A second claim never
+extends that deadline. At expiry, automatic key lookup, retry authorization and
+dispatch of an already-authorized retry are blocked. A lookup result received
+after expiry does not resolve the operation automatically. Manual resolution
+requires evidence that independently identifies the original target operation.
 
 An adapter must honor transport timeouts even when the Agent stops waiting.
 The Worker can mark a timed-out call uncertain while target I/O is still active.
@@ -61,8 +69,11 @@ Worker leases cannot update the ledger or checkpoint.
 ## Migration and rollback
 
 Back up the database with the established verified SQLite backup procedure.
-First open creates three v1 tables and audit immutability triggers atomically in
-the existing file. An incompatible catalog fails closed. The existing
+First open creates three v2 tables and audit immutability triggers atomically in
+the existing file. The v1-to-v2 migration preserves existing operation and audit
+rows. A v1 dispatched operation has no reliable original retention deadline.
+Binding its current duration does not recreate the historical guarantee.
+An incompatible catalog fails closed. The existing
 `tool_executions` table is untouched. Existing tool-call identities, including
 legacy RUNNING records, require separate review before adoption. Downgrading
 the binary does not delete the new evidence. Disable external tool registration

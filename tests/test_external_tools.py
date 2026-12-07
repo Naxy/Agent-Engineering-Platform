@@ -600,3 +600,189 @@ def test_terminal_remote_rejection_replays_no_dispatch(storage):
             with pytest.raises(ToolExecutionPreviouslyFailed, match="failed_no_effect"):
                 runtime.execute(CTX, "submit", {})
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("source", ["lookup", "manual"])
+def test_confirmed_no_effect_requires_authorized_retry_with_same_identity(storage, source):
+    from agent_engineering.execution import ToolExecutionPreviouslyFailed
+
+    path, leases, ledger = storage
+    proof = ExternalOutcome(OperationState.FAILED_NO_EFFECT, PROOF, quiescent=True)
+    requests = []
+
+    def dispatch(request, arguments):
+        requests.append((request.operation_id, request.target_key, arguments))
+        return ExternalOutcome(OperationState.OUTCOME_UNKNOWN) if len(requests) == 1 else success()
+
+    def lookup(request):
+        assert (request.operation_id, request.target_key) == requests[0][:2]
+        return proof
+
+    runtime = binding(ledger, contract(dispatch, lookup=lookup if source == "lookup" else None))
+    with tool_ledger_worker_lease(str(path), leases.acquire("run", "worker", 30)):
+        with pytest.raises(ToolOutcomeUnknown, match="outcome_unknown"):
+            runtime.execute(CTX, "submit", {})
+        operation_id = requests[0][0]
+        if source == "manual":
+            record = ledger.require_manual_review(OPERATOR, operation_id)
+            ledger.reconcile(OPERATOR, record, proof)
+        for _ in range(2):
+            with pytest.raises(ToolExecutionPreviouslyFailed, match="failed_no_effect"):
+                runtime.execute(CTX, "submit", {})
+        observed = ledger.load(SCOPE, operation_id)
+        assert observed.state == OperationState.FAILED_NO_EFFECT
+        assert len(requests) == 1
+        with pytest.raises(ExternalOperationConflict, match="authorized"):
+            runtime.authorize_retry(SCOPE, observed, tool_name="submit", evidence=proof)
+        with pytest.raises(ExternalOperationConflict, match="does not match"):
+            runtime.authorize_retry(
+                OPERATOR,
+                observed,
+                tool_name="submit",
+                evidence=replace(proof, evidence_digest="f" * 64),
+            )
+        intent = runtime.authorize_retry(OPERATOR, observed, tool_name="submit", evidence=proof)
+        assert intent.operation_id == operation_id
+        assert intent.attempt == 1
+        assert intent.retention_expires_at == observed.retention_expires_at
+        with pytest.raises(ExternalOperationConflict, match="retry unavailable"):
+            runtime.authorize_retry(OPERATOR, observed, tool_name="submit", evidence=proof)
+        assert runtime.execute(CTX, "submit", {}) == {"receipt": "accepted"}
+        finished = ledger.load(SCOPE, operation_id)
+        assert finished.attempt == 2
+        assert finished.retention_expires_at == observed.retention_expires_at
+    assert requests == [requests[0], requests[0]]
+
+
+@pytest.mark.parametrize("expiry_point", ["before_lookup", "during_lookup", "before_claim"])
+def test_retention_expiry_blocks_key_recovery_and_retry(storage, monkeypatch, expiry_point):
+    import time
+
+    path, leases, ledger = storage
+    clock = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    dispatches, lookups = [], []
+    proof = ExternalOutcome(OperationState.FAILED_NO_EFFECT, PROOF, quiescent=True)
+
+    def dispatch(request, arguments):
+        dispatches.append(request)
+        return ExternalOutcome(OperationState.OUTCOME_UNKNOWN)
+
+    def lookup(request):
+        lookups.append(request)
+        if expiry_point == "during_lookup":
+            clock[0] += 10
+        return proof
+
+    adapter = contract(dispatch, lookup=lookup, retention_seconds=10)
+    with tool_ledger_worker_lease(str(path), leases.acquire("run", "worker", 120)):
+        with pytest.raises(ToolOutcomeUnknown, match="outcome_unknown"):
+            binding(ledger, adapter).execute(CTX, "submit", {})
+        operation_id = dispatches[0].operation_id
+        deadline = clock[0] + 10
+        reopened = SQLiteExternalToolLedger(path)
+        runtime = binding(reopened, adapter)
+        observed = reopened.load(SCOPE, operation_id)
+        assert (observed.retention_seconds, observed.retention_expires_at) == (10, deadline)
+        with pytest.raises(ExternalOperationConflict, match="retention conflict"):
+            binding(reopened, replace(adapter, retention_seconds=20)).execute(CTX, "submit", {})
+        if expiry_point == "before_claim":
+            record = reopened.require_manual_review(OPERATOR, operation_id)
+            record = reopened.reconcile(OPERATOR, record, proof)
+            runtime.authorize_retry(OPERATOR, record, tool_name="submit", evidence=proof)
+        if expiry_point != "during_lookup":
+            clock[0] = deadline
+        with pytest.raises(ToolOutcomeUnknown, match="expired or unverified"):
+            runtime.execute(CTX, "submit", {})
+        assert len(lookups) == (1 if expiry_point == "during_lookup" else 0)
+        assert len(dispatches) == 1
+        if expiry_point != "before_claim":
+            record = reopened.load(SCOPE, operation_id)
+            assert record.state == OperationState.RECONCILIATION_REQUIRED
+            confirmed = reopened.reconcile(OPERATOR, record, proof)
+            with pytest.raises(ExternalOperationConflict, match="expired or unverified"):
+                runtime.authorize_retry(OPERATOR, confirmed, tool_name="submit", evidence=proof)
+
+
+def test_v1_upgrade_preserves_prior_dispatch_without_inventing_retention(tmp_path):
+    from agent_engineering import external_tool_ledger
+
+    path = tmp_path / "v1.sqlite"
+    leases = SQLiteWorkerLeaseStore(path)
+    old = identity()
+    with closing(sqlite3.connect(path)) as db, db:
+        for statement in external_tool_ledger._SCHEMA:
+            db.execute(statement)
+        db.execute("INSERT INTO external_tool_schema VALUES (1, 1)")
+        db.execute(
+            """INSERT INTO external_tool_operations
+               (operation_id, tenant_id, actor_id, run_id, tool_call_id, tool_name,
+                contract_version, target_key, payload_digest, state, version, attempt,
+                approval_required, approval_policy_version, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'outcome_unknown', 1, 1, 0, 'v1', 10, 20)""",
+            (
+                old.operation_id,
+                SCOPE.tenant_id,
+                SCOPE.actor_id,
+                SCOPE.run_id,
+                CTX.tool_call_id,
+                old.tool_name,
+                old.contract_version,
+                old.target_key,
+                old.payload_digest,
+            ),
+        )
+    ledger = SQLiteExternalToolLedger(path)
+
+    def never(*args):
+        pytest.fail("unknown retention must not contact the target")
+
+    with tool_ledger_worker_lease(str(path), leases.acquire("run", "worker", 30)):
+        runtime = binding(ledger, contract(never, lookup=never))
+        with pytest.raises(ToolOutcomeUnknown, match="expired or unverified"):
+            runtime.execute(CTX, "submit", {})
+        preserved = ledger.load(SCOPE, old.operation_id)
+        assert preserved.attempt == 1
+        assert preserved.retention_seconds == 60
+        assert preserved.retention_expires_at is None
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version FROM external_tool_schema").fetchone() == (2,)
+
+
+def test_approved_operation_retry_requires_fresh_approval(storage):
+    import time
+
+    from agent_engineering.execution import ToolExecutionPreviouslyFailed
+
+    path, leases, ledger = storage
+    requests = []
+    proof = ExternalOutcome(OperationState.FAILED_NO_EFFECT, PROOF, quiescent=True)
+
+    def dispatch(request, arguments):
+        requests.append(request)
+        return proof if len(requests) == 1 else success()
+
+    runtime = replace(
+        binding(ledger, contract(dispatch)), approval_required=lambda scope, name: True
+    )
+    with tool_ledger_worker_lease(str(path), leases.acquire("run", "worker", 30)):
+        with pytest.raises(ToolOutcomeUnknown, match="awaiting_approval"):
+            runtime.execute(CTX, "submit", {})
+        operation_id = identity().operation_id
+        view = ledger.inspect(OPERATOR, operation_id)
+        ledger.approve(
+            OPERATOR, operation_id, view.payload_digest, allow=True, expires_at=time.time() + 30
+        )
+        with pytest.raises(ToolExecutionPreviouslyFailed, match="failed_no_effect"):
+            runtime.execute(CTX, "submit", {})
+        confirmed = ledger.load(SCOPE, operation_id)
+        intent = runtime.authorize_retry(OPERATOR, confirmed, tool_name="submit", evidence=proof)
+        assert intent.state == OperationState.AWAITING_APPROVAL
+        with pytest.raises(ToolOutcomeUnknown, match="awaiting_approval"):
+            runtime.execute(CTX, "submit", {})
+        assert len(requests) == 1
+        ledger.approve(
+            OPERATOR, operation_id, view.payload_digest, allow=True, expires_at=time.time() + 30
+        )
+        assert runtime.execute(CTX, "submit", {}) == {"receipt": "accepted"}
+    assert requests[0] == requests[1]

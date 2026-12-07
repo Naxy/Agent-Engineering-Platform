@@ -177,6 +177,13 @@ class ExternalOperation:
     version: int
     attempt: int
     result_content: str | None
+    retention_seconds: float | None = None
+    retention_expires_at: float | None = None
+
+    def retention_active(self, now: float) -> bool:
+        return self.retention_seconds is None or (
+            self.retention_expires_at is not None and now < self.retention_expires_at
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +248,29 @@ _SCHEMA = (
         for action in ("UPDATE", "DELETE")
     ),
 )
+_V2_METADATA = _SCHEMA[0].replace("version = 1", "version = 2")
+_RETENTION_COLUMNS = (
+    "retention_seconds REAL CHECK (retention_seconds > 0)",
+    "retention_expires_at REAL",
+    "retention_bound INTEGER NOT NULL DEFAULT 0 CHECK (retention_bound IN (0, 1))",
+)
+
+
+def _add_retention_columns(db: sqlite3.Connection) -> None:
+    for column in _RETENTION_COLUMNS:
+        db.execute(f"ALTER TABLE external_tool_operations ADD COLUMN {column}")
+
+
+def _v2_catalog() -> set[str]:
+    # Use SQLite's own catalog formatting for ALTER TABLE on this runtime.
+    with closing(sqlite3.connect(":memory:")) as reference:
+        reference.execute(_SCHEMA[1])
+        _add_retention_columns(reference)
+        (operations,) = reference.execute(
+            "SELECT sql FROM sqlite_schema WHERE name = ?",
+            (_OPERATIONS,),
+        ).fetchone()
+    return {_V2_METADATA, operations, *_SCHEMA[2:]}
 
 
 class SQLiteExternalToolLedger:
@@ -254,14 +284,23 @@ class SQLiteExternalToolLedger:
             existing = db.execute(
                 "SELECT name, sql FROM sqlite_schema WHERE name GLOB 'external_tool_*'"
             ).fetchall()
-            if not existing:
+            catalog = {row["sql"] for row in existing}
+            if not catalog:
                 for statement in _SCHEMA:
                     db.execute(statement)
                 db.execute("INSERT INTO external_tool_schema VALUES (1, 1)")
-            elif {row["sql"] for row in existing} != set(_SCHEMA) or [
-                tuple(row) for row in db.execute("SELECT * FROM external_tool_schema")
-            ] != [(1, 1)]:
+                catalog = set(_SCHEMA)
+            if catalog == set(_SCHEMA) and self._schema_version(db) == [(1, 1)]:
+                _add_retention_columns(db)
+                db.execute("DROP TABLE external_tool_schema")
+                db.execute(_V2_METADATA)
+                db.execute("INSERT INTO external_tool_schema VALUES (1, 2)")
+            elif catalog != _v2_catalog() or self._schema_version(db) != [(1, 2)]:
                 raise ExternalOperationConflict("unsupported external tool ledger schema")
+
+    @staticmethod
+    def _schema_version(db: sqlite3.Connection) -> list[tuple]:
+        return [tuple(row) for row in db.execute("SELECT * FROM external_tool_schema")]
 
     @contextmanager
     def _transaction(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
@@ -303,6 +342,8 @@ class SQLiteExternalToolLedger:
             row["version"],
             row["attempt"],
             row["result_content"],
+            row["retention_seconds"],
+            row["retention_expires_at"],
         )
 
     def load(self, scope: ExternalToolScope, operation_id: str) -> ExternalOperation | None:
@@ -374,10 +415,15 @@ class SQLiteExternalToolLedger:
         *,
         approval: bool,
         approval_policy_version: str = "v1",
+        retention_seconds: float | None = None,
     ) -> ExternalOperation:
         if (identity.tenant_id, identity.run_id) != (scope.tenant_id, scope.run_id):
             raise ExternalOperationConflict("external operation unavailable")
         _identifier(approval_policy_version)
+        if retention_seconds is not None and (
+            not math.isfinite(retention_seconds) or retention_seconds <= 0
+        ):
+            raise ValueError("invalid external tool key retention")
         with self._transaction() as db:
             self._worker(db, scope)
             row = self._row(db, scope, identity.operation_id)
@@ -407,6 +453,16 @@ class SQLiteExternalToolLedger:
                     != same_identity
                 ):
                     raise ExternalOperationConflict("external operation identity conflict")
+                if not row["retention_bound"]:
+                    # No historical deadline can be inferred from a current declaration.
+                    db.execute(
+                        """UPDATE external_tool_operations SET retention_seconds = ?,
+                           retention_bound = 1 WHERE tenant_id = ? AND operation_id = ?""",
+                        (retention_seconds, scope.tenant_id, identity.operation_id),
+                    )
+                    row = self._row(db, scope, identity.operation_id)
+                elif row["retention_seconds"] != retention_seconds:
+                    raise ExternalOperationConflict("external operation retention conflict")
                 return self._record(row)
             if (
                 db.execute(
@@ -431,8 +487,9 @@ class SQLiteExternalToolLedger:
                        (operation_id, tenant_id, run_id, tool_call_id, tool_name, contract_version,
                         target_key, payload_digest, actor_id, approval_required,
                         approval_policy_version, state,
-                        version, attempt, created_at, updated_at, approval_expires_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)""",
+                        version, attempt, created_at, updated_at, approval_expires_at,
+                        retention_seconds, retention_bound)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, 1)""",
                     (
                         identity.operation_id,
                         scope.tenant_id,
@@ -443,6 +500,7 @@ class SQLiteExternalToolLedger:
                         stamp,
                         stamp,
                         deadline,
+                        retention_seconds,
                     ),
                 )
             except sqlite3.IntegrityError:
@@ -450,7 +508,7 @@ class SQLiteExternalToolLedger:
             self._audit(
                 db, scope, identity.operation_id, 1, state, stamp, approval_expires_at=deadline
             )
-            return ExternalOperation(identity.operation_id, state, 1, 0, None)
+            return ExternalOperation(identity.operation_id, state, 1, 0, None, retention_seconds)
 
     @staticmethod
     def _audit(
@@ -492,15 +550,21 @@ class SQLiteExternalToolLedger:
         result: str | None = None,
         expires: float | None = None,
         worker=None,
+        now: float | None = None,
     ) -> ExternalOperation:
-        version, stamp = row["version"] + 1, time.time()
+        version, stamp = row["version"] + 1, time.time() if now is None else now
         attempt = row["attempt"] + (worker is not None)
+        retention = row["retention_seconds"]
+        retention_deadline = row["retention_expires_at"]
+        if worker is not None and attempt == 1 and retention is not None:
+            retention_deadline = stamp + retention
         owner = worker.owner_id if worker else row["worker_owner"]
         token = worker.fencing_token if worker else row["worker_token"]
         db.execute(
             """UPDATE external_tool_operations SET state = ?, updated_at = ?, version = ?,
                attempt = ?, result_content = ?, approval_expires_at = ?, worker_owner = ?,
-               worker_token = ? WHERE tenant_id = ? AND run_id = ? AND operation_id = ?""",
+               worker_token = ?, retention_expires_at = ?
+               WHERE tenant_id = ? AND run_id = ? AND operation_id = ?""",
             (
                 state,
                 stamp,
@@ -510,6 +574,7 @@ class SQLiteExternalToolLedger:
                 expires,
                 owner,
                 token,
+                retention_deadline,
                 scope.tenant_id,
                 scope.run_id,
                 row["operation_id"],
@@ -518,27 +583,38 @@ class SQLiteExternalToolLedger:
         self._audit(
             db, scope, row["operation_id"], version, state, stamp, digest, expires, owner, token
         )
-        return ExternalOperation(row["operation_id"], state, version, attempt, result)
+        return ExternalOperation(
+            row["operation_id"],
+            state,
+            version,
+            attempt,
+            result,
+            retention,
+            retention_deadline,
+        )
 
     def claim(self, scope: ExternalToolScope, operation_id: str) -> ExternalOperation | None:
         with self._transaction() as db:
             worker = self._worker(db, scope)
             row = self._row(db, scope, operation_id)
-            if row is None or row["actor_id"] != scope.actor_id:
+            if row is None or row["actor_id"] != scope.actor_id or not row["retention_bound"]:
+                return None
+            now = time.time()
+            if row["attempt"] and not self._record(row).retention_active(now):
                 return None
             expires = row["approval_expires_at"]
-            if row["state"] == OperationState.AWAITING_APPROVAL and expires <= time.time():
+            if row["state"] == OperationState.AWAITING_APPROVAL and expires <= now:
                 self._change(db, scope, row, OperationState.APPROVAL_EXPIRED)
                 return None
             if row["state"] == OperationState.APPROVED:
-                if expires <= time.time():
+                if expires <= now:
                     self._change(db, scope, row, OperationState.APPROVAL_EXPIRED)
                     return None
                 self._change(db, scope, row, OperationState.INTENT_RECORDED, expires=expires)
                 row = self._row(db, scope, operation_id)
             if row["state"] != OperationState.INTENT_RECORDED:
                 return None
-            if expires is not None and expires <= time.time():
+            if expires is not None and expires <= now:
                 self._change(db, scope, row, OperationState.APPROVAL_EXPIRED)
                 return None
             return self._change(
@@ -548,6 +624,7 @@ class SQLiteExternalToolLedger:
                 OperationState.EXECUTING,
                 worker=worker,
                 expires=expires,
+                now=now,
             )
 
     def complete(
@@ -609,6 +686,8 @@ class SQLiteExternalToolLedger:
             now = time.time()
             if row["approval_expires_at"] <= now:
                 return self._change(db, scope, row, OperationState.APPROVAL_EXPIRED)
+            if allow and row["attempt"] and not self._record(row).retention_active(now):
+                raise ExternalOperationConflict("external tool key retention expired or unverified")
             if allow and not (now < expires_at <= row["approval_expires_at"]):
                 raise ValueError("invalid external approval expiry")
             state = OperationState.APPROVED if allow else OperationState.REJECTED
@@ -664,6 +743,11 @@ class SQLiteExternalToolLedger:
                 raise ExternalOperationConflict("external reconciliation unavailable")
             if not scope.administer and row["actor_id"] != scope.actor_id:
                 raise ExternalOperationConflict("external reconciliation unavailable")
+            if not scope.administer and (
+                not row["retention_bound"] or not self._record(row).retention_active(time.time())
+            ):
+                outcome = ExternalOutcome(OperationState.OUTCOME_UNKNOWN)
+                result = None
             state = (
                 OperationState.RECONCILIATION_REQUIRED
                 if outcome.state == OperationState.OUTCOME_UNKNOWN
@@ -732,27 +816,57 @@ class SQLiteExternalToolLedger:
         *,
         tool_name: str,
         contract_version: str,
+        retention_seconds: float | None,
         outcome: ExternalOutcome,
     ) -> ExternalOperation:
         if not scope.administer or outcome.state != OperationState.FAILED_NO_EFFECT:
             raise ExternalOperationConflict("retry requires authorized proof of no effect")
         with self._transaction() as db:
             row = self._row(db, scope, operation.operation_id)
-            if row is None or (
-                row["version"],
-                row["state"],
-                row["tool_name"],
-                row["contract_version"],
-            ) != (
-                operation.version,
-                OperationState.RECONCILIATION_REQUIRED,
-                tool_name,
-                contract_version,
+            if (
+                row is None
+                or (
+                    row["version"],
+                    row["tool_name"],
+                    row["contract_version"],
+                    row["retention_seconds"],
+                )
+                != (
+                    operation.version,
+                    tool_name,
+                    contract_version,
+                    retention_seconds,
+                )
+                or row["state"]
+                not in (
+                    OperationState.RECONCILIATION_REQUIRED,
+                    OperationState.FAILED_NO_EFFECT,
+                )
+                or not row["retention_bound"]
             ):
                 raise ExternalOperationConflict("external retry unavailable")
+            if (
+                row["state"] == OperationState.FAILED_NO_EFFECT
+                and not db.execute(
+                    """SELECT 1 FROM external_tool_events
+                   WHERE tenant_id = ? AND operation_id = ? AND version = ?
+                     AND state = ? AND evidence_digest = ?""",
+                    (
+                        scope.tenant_id,
+                        operation.operation_id,
+                        operation.version,
+                        OperationState.FAILED_NO_EFFECT,
+                        outcome.evidence_digest,
+                    ),
+                ).fetchone()
+            ):
+                raise ExternalOperationConflict("retry proof does not match the recorded finding")
+            now = time.time()
+            if not self._record(row).retention_active(now):
+                raise ExternalOperationConflict("external tool key retention expired or unverified")
             if row["approval_required"]:
                 # An already approved write cannot inherit an old approval after uncertainty.
-                state, deadline = OperationState.AWAITING_APPROVAL, time.time() + 3600
+                state, deadline = OperationState.AWAITING_APPROVAL, now + 3600
             else:
                 state, deadline = OperationState.INTENT_RECORDED, None
             return self._change(
@@ -762,4 +876,5 @@ class SQLiteExternalToolLedger:
                 state,
                 digest=outcome.evidence_digest,
                 expires=deadline,
+                now=now,
             )

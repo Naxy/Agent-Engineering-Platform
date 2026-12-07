@@ -15,4 +15,6 @@
 
 Phase 11.1-F 的验收证据记于[阶段验收](11.1-f-budget-audit-operations.md#local-acceptance)。Phase 11.2 的协议、故障矩阵和实现边界见[外部工具副作用协议](11.2-external-tool-side-effects.md)。
 
+Phase 11.2 复审增加两条重试路径验收。自动 lookup 与人工 reconcile 各自确认无副作用及原请求已停止，写入 `FAILED_NO_EFFECT` 后必须由可信宿主基于对应证据和记录版本授权。核对原操作 ID、payload、目标 key 和首次 dispatch 的 retention 截止时间保持一致。使用固定时钟覆盖 lookup 前、lookup 中和重试 claim 前过期，并验证 v1 缺失截止时间时保守阻断。
+
 生产账本操作由可信宿主授权和显式调用，CLI 仅提供读取和诊断。

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -141,6 +142,7 @@ class ExternalToolBinding:
             identity,
             approval=approval,
             approval_policy_version=self.approval_policy_version,
+            retention_seconds=contract.retention_seconds,
         )
         invocation = ExternalInvocation(
             operation.operation_id,
@@ -162,6 +164,7 @@ class ExternalToolBinding:
                     contract.dispatch,
                     invocation,
                     json.loads(payload),
+                    not_after=claim.retention_expires_at if claim.attempt > 1 else None,
                 )
             )
             try:
@@ -184,7 +187,7 @@ class ExternalToolBinding:
             ):
                 outcome = (
                     _observe(contract.timeout_seconds, cancelled, contract.lookup, invocation)
-                    if contract.lookup is not None
+                    if contract.lookup is not None and operation.retention_active(time.time())
                     else ExternalOutcome(OperationState.OUTCOME_UNKNOWN)
                 )
                 try:
@@ -211,6 +214,11 @@ class ExternalToolBinding:
             raise ToolExecutionPreviouslyFailed(
                 f"external tool operation {operation.operation_id} is {operation.state.value}"
             )
+        if operation.attempt and not operation.retention_active(time.time()):
+            raise ToolOutcomeUnknown(
+                f"external tool operation {operation.operation_id} has expired or unverified "
+                "key retention; independent target evidence is required"
+            )
         raise ToolOutcomeUnknown(
             f"external tool operation {operation.operation_id} is {operation.state.value}"
         )
@@ -231,6 +239,7 @@ class ExternalToolBinding:
             operation,
             tool_name=tool_name,
             contract_version=self.contract.version,
+            retention_seconds=self.contract.retention_seconds,
             outcome=evidence,
         )
 
@@ -241,6 +250,7 @@ def _observe(
     adapter: Callable[..., ExternalOutcome],
     invocation: ExternalInvocation,
     *args: Any,
+    not_after: float | None = None,
 ) -> ExternalOutcome:
     """Run only target I/O off-thread; the target cannot commit a local transition."""
     unknown = ExternalOutcome(OperationState.OUTCOME_UNKNOWN)
@@ -254,7 +264,8 @@ def _observe(
         try:
             evidence = (
                 unknown
-                if cancelled is not None and cancelled.is_set()
+                if (cancelled is not None and cancelled.is_set())
+                or (not_after is not None and time.time() >= not_after)
                 else adapter(invocation, *args)
             )
             if isinstance(evidence, ExternalOutcome):
