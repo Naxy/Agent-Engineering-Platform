@@ -338,6 +338,13 @@ class _LifecycleRequest:
     recovery_before: datetime | None = None
 
     @property
+    def release_evidence(self) -> str:
+        if self.recovery_before is None:
+            return ":direct"
+        cutoff = self.recovery_before.isoformat(timespec="microseconds")
+        return ":before:" + cutoff.removesuffix("+00:00") + "Z"
+
+    @property
     def fingerprint(self) -> str:
         recovery = (
             {"recovery_before": self.recovery_before.isoformat()}
@@ -356,6 +363,10 @@ class BudgetRecoveryCandidate:
 
     reservation: BudgetReservation
     can_release_unused: bool
+
+
+def _lifecycle_event_id(operation_id: str, account_id: str) -> str:
+    return "lifecycle:" + hashlib.sha256(f"{operation_id}\0{account_id}".encode()).hexdigest()
 
 
 class BudgetStore(Protocol):
@@ -920,9 +931,9 @@ class SQLiteBudgetStore:
         connection: sqlite3.Connection, request: _LifecycleRequest, account_id: str,
         kind: BudgetEventType, reason: BudgetReason, before: int, after: int, timestamp: str,
     ) -> None:
-        event_id = "lifecycle:" + hashlib.sha256(
-            f"{request.operation_id}\0{account_id}".encode(),
-        ).hexdigest()
+        event_id = _lifecycle_event_id(request.operation_id, account_id)
+        if request.action == "release":
+            event_id += request.release_evidence
         connection.execute(
             """INSERT INTO budget_events (
                    event_id, tenant_account_id, account_id, reservation_id, event_type,

@@ -11,7 +11,12 @@ from test_budget_store import OTHER, TENANT
 
 from agent_engineering.budget_models import BudgetAmounts, BudgetEventType, BudgetUsage
 from agent_engineering.budget_operations import BudgetOperations, reconcile, recover_unused
-from agent_engineering.budget_store import BudgetConflictError, BudgetSchemaError, SQLiteBudgetStore
+from agent_engineering.budget_store import (
+    BudgetConflictError,
+    BudgetSchemaError,
+    SQLiteBudgetStore,
+    _LifecycleRequest,
+)
 from agent_engineering.checkpoint import CheckpointLeaseRejected
 from agent_engineering.execution import tool_ledger_worker_lease
 from agent_engineering.worker import SQLiteWorkerLeaseStore
@@ -260,3 +265,80 @@ os._exit(73)
     assert reservation["held"]["cost_units"] == 4
     assert not ops.verify(subject="reservation")["findings"]
     assert {r["status"] for r in ops.verify(subject="account")["findings"]} == {"indeterminate"}
+
+
+@pytest.mark.parametrize("recovery", [False, True])
+def test_release_fingerprint_can_be_verified_and_detects_altered_evidence(ledger, recovery):
+    path, store, ops = ledger
+    store.reserve(TENANT, "unused", "r", BudgetAmounts(1))
+    if recovery:
+        cutoff = datetime.now(UTC) - timedelta(minutes=1)
+        old = (cutoff - timedelta(seconds=1)).isoformat()
+        with store._connection(write=True) as db:
+            db.execute("UPDATE budget_reservations SET created_at = ?, updated_at = ?", (old, old))
+        recover_unused(store, TENANT, "unused", operation_id="release", older_than=cutoff)
+    else:
+        store.release(TENANT, "unused", operation_id="release")
+    assert not ops.verify(subject="reservation")["findings"]
+    assert not ops.verify(subject="account")["findings"]
+    assert all("before:" not in str(event) for event in ops.events())
+    with closing(sqlite3.connect(path)) as db, db:
+        name = "budget_lifecycle_operations_no_update"
+        (definition,) = db.execute(
+            "SELECT sql FROM sqlite_schema WHERE name = ?", (name,)
+        ).fetchone()
+        db.execute("DROP TRIGGER budget_lifecycle_operations_no_update")
+        db.execute("UPDATE budget_lifecycle_operations SET fingerprint = ?", ("0" * 64,))
+        db.execute(definition)
+    assert ops.verify(subject="reservation")["findings"] == [
+        {"id": "unused", "code": "lifecycle_fingerprint_mismatch", "status": "inconsistent"},
+    ]
+
+
+def test_historical_recovery_without_cutoff_is_indeterminate(ledger, monkeypatch):
+    _, store, ops = ledger
+    monkeypatch.setattr(_LifecycleRequest, "release_evidence", "")
+    cutoff = datetime.now(UTC) - timedelta(minutes=1)
+    old = (cutoff - timedelta(seconds=1)).isoformat()
+    for key in ("direct", "recovered"):
+        store.reserve(TENANT, key, "r", BudgetAmounts(1))
+    with store._connection(write=True) as db:
+        db.execute(
+            "UPDATE budget_reservations SET created_at = ?, updated_at = ?"
+            " WHERE reservation_id = ?",
+            (old, old, "recovered"),
+        )
+    store.release(TENANT, "direct", operation_id="release")
+    recover_unused(store, TENANT, "recovered", operation_id="recover", older_than=cutoff)
+    assert ops.verify(subject="reservation")["findings"] == [
+        {
+            "id": "recovered",
+            "code": "historical_release_fingerprint_indeterminate",
+            "status": "indeterminate",
+        },
+    ]
+
+
+def test_live_scan_cursor_does_not_capture_earlier_inserts(ledger):
+    _, store, ops = ledger
+    store.reserve(TENANT, "mid", "r", BudgetAmounts(1))
+    page = ops.verify(subject="reservation", limit=1)
+    assert page["next_after_id"] == "mid"
+    store.reserve(TENANT, "early", "r", BudgetAmounts(1))
+    store.reserve(TENANT, "next", "r", BudgetAmounts(1))
+    assert ops.verify(subject="reservation", after_id="mid")["checked"] == 1
+    assert ops.verify(subject="reservation")["checked"] == 3
+
+
+def test_cli_help_states_full_file_authorization_boundary():
+    result = subprocess.run(
+        [sys.executable, "-m", "agent_engineering.budget_operations", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    )
+    help_text = " ".join(result.stdout.split())
+    assert "authorized to read the entire SQLite ledger file" in help_text
+    assert "does not authenticate" in help_text
+    assert "use BudgetOperations behind an authorized trusted host" in help_text

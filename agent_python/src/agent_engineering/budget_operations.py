@@ -8,7 +8,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from agent_engineering.budget_models import (
@@ -28,6 +28,7 @@ from agent_engineering.budget_store import (
     SQLiteBudgetStore,
     _account,
     _amounts,
+    _lifecycle_event_id,
     _LifecycleRequest,
     _page_limit,
     _scope_id,
@@ -180,7 +181,7 @@ class BudgetOperations:
         after_id: str | None = None,
         limit: int = 50,
     ) -> dict:
-        """Check a keyset page in one read snapshot; an empty page ends the scan."""
+        """Verify one read snapshot. A complete audit requires a fixed backup across pages."""
         _page_limit(limit)
         if after_id is not None:
             validate_id(after_id)
@@ -264,12 +265,56 @@ def _event(
     row: sqlite3.Row,
     event_id: str,
     account_id: str,
+    *,
+    release: bool = False,
 ) -> sqlite3.Row | None:
-    return db.execute(
-        """SELECT * FROM budget_events WHERE tenant_account_id = ? AND reservation_id = ?
-           AND event_id = ? AND account_id = ?""",
-        (row["tenant_account_id"], row["reservation_id"], event_id, account_id),
-    ).fetchone()
+    # Release evidence may follow the fixed hash with a marker. "{" sorts above
+    # all characters allowed in budget identifiers.
+    condition = "event_id >= ? AND event_id < ?" if release else "event_id = ?"
+    keys = (event_id, event_id + "{") if release else (event_id,)
+    matches = db.execute(
+        f"""SELECT * FROM budget_events WHERE tenant_account_id = ? AND reservation_id = ?
+            AND account_id = ? AND {condition} LIMIT 2""",
+        (row["tenant_account_id"], row["reservation_id"], account_id, *keys),
+    ).fetchall()
+    return matches[0] if len(matches) == 1 else None
+
+
+def _verify_release_fingerprint(
+    operation: sqlite3.Row,
+    markers: set[str],
+    record: BudgetReservation,
+) -> dict | None:
+    if len(markers) != 1:
+        return _finding("missing_or_inconsistent_release_evidence")
+    marker = next(iter(markers))
+    cutoff = None
+    if marker.startswith(":before:"):
+        try:
+            cutoff = datetime.fromisoformat(marker.removeprefix(":before:"))
+        except ValueError:
+            return _finding("invalid_release_cutoff_evidence")
+        if cutoff.utcoffset() != timedelta(0) or not (
+            datetime.fromisoformat(record.created_at)
+            < cutoff
+            <= datetime.fromisoformat(record.updated_at)
+        ):
+            return _finding("invalid_release_cutoff_evidence")
+    expected = _LifecycleRequest(
+        operation["tenant_account_id"],
+        operation["reservation_id"],
+        operation["operation_id"],
+        "release",
+        recovery_before=cutoff,
+    )
+    if marker and marker != expected.release_evidence:
+        return _finding("invalid_release_cutoff_evidence")
+    if operation["fingerprint"] == expected.fingerprint:
+        return None
+    if not marker:
+        # Historical v4 releases do not distinguish direct release from cutoff recovery.
+        return _finding("historical_release_fingerprint_indeterminate", indeterminate=True)
+    return _finding("lifecycle_fingerprint_mismatch")
 
 
 def _verify_reservation(db: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
@@ -280,6 +325,7 @@ def _verify_reservation(db: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
     tenant, reservation_id = record.tenant_account_id, record.reservation_id
     path = record.account_ids
     issues = set()
+    release_finding = None
     evidence_count = len(path)
     last_sequence = 0
     for account in path:
@@ -366,9 +412,11 @@ def _verify_reservation(db: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
                 if (settlement.status == "overrun") != overrun:
                     issues.add("settlement_status_mismatch")
                 expected_hold = dict.fromkeys(expected_hold, 0)
+        release_markers = set()
         for account in targets:
             evidence_count += 1
-            event = _event(db, row, _digest_event("lifecycle", operation_id, account), account)
+            event_id = _lifecycle_event_id(operation_id, account)
+            event = _event(db, row, event_id, account, release=action == "release")
             reason = {
                 "mark_unknown": "insufficient_evidence",
                 "settle": "provider_usage",
@@ -378,6 +426,8 @@ def _verify_reservation(db: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
             if event is None or event["event_type"] != kind or event["reason"] != reason:
                 issues.add("missing_or_invalid_lifecycle_event")
                 continue
+            if action == "release":
+                release_markers.add(event["event_id"][len(event_id) :])
             if event["sequence"] <= last_sequence or (
                 action == "dispatch"
                 and (event["before_version"], event["after_version"]) != (version - 1, version)
@@ -397,6 +447,8 @@ def _verify_reservation(db: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
             recorded_at = settlement_time
         elif action == "dispatch" and event is not None:
             recorded_at = datetime.fromisoformat(event["recorded_at"])
+        elif action == "release":
+            release_finding = _verify_release_fingerprint(operation, release_markers, record)
 
     stored_settlements = db.execute(
         """SELECT COUNT(*) FROM budget_settlements WHERE tenant_account_id = ?
@@ -424,7 +476,10 @@ def _verify_reservation(db: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
     }
     if effective_hold != expected_hold:
         issues.add("reservation_hold_mismatch")
-    return [_finding(code) for code in sorted(issues)]
+    findings = [_finding(code) for code in sorted(issues)]
+    if release_finding is not None:
+        findings.append(release_finding)
+    return findings
 
 
 def _verify_account(db: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
@@ -499,9 +554,7 @@ def _verify_account(db: sqlite3.Connection, row: sqlite3.Row) -> list[dict]:
 
 
 def _account_history_valid(db: sqlite3.Connection, account: BudgetAccount) -> bool:
-    db.create_function(
-        "budget_dispatch_event", 2, lambda op, aid: _digest_event("lifecycle", op, aid)
-    )
+    db.create_function("budget_dispatch_event", 2, _lifecycle_event_id)
     rows = db.execute(
         """SELECT e.* FROM budget_events e
            WHERE e.tenant_account_id = ? AND e.account_id = ?
@@ -577,9 +630,19 @@ def recover_unused(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=(
+            "Read-only budget inspection for trusted local administrators already authorized "
+            "to read the entire SQLite ledger file."
+        ),
+        epilog="For tenant-limited access, use BudgetOperations behind an authorized trusted host.",
+    )
     parser.add_argument("--database", required=True, type=Path)
-    parser.add_argument("--tenant", required=True, help="tenant authorized by the local operator")
+    parser.add_argument(
+        "--tenant",
+        required=True,
+        help="tenant filter within the file; does not authenticate",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("account").add_argument("account_id")
     commands.add_parser("reservation").add_argument("reservation_id")

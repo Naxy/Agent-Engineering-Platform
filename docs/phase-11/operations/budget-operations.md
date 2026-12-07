@@ -5,11 +5,12 @@
 Use the single host that owns the SQLite ledger. A trusted host must authenticate the
 operator, authorize tenant-level access and create a `BudgetReadScope` for the selected
 tenant account. The scope carries that authorization decision. Keep it out of
-untrusted request JSON. The CLI is a local administrative entry point for people
-already authorized by the host and filesystem access policy. Its `--tenant` flag
-selects a scope and supplies no authentication. Anyone with direct file access can
-read SQLite outside this CLI, so only grant access to the original file or backup
-to operators entitled to that data.
+untrusted request JSON. Restrict the CLI and read access to the full ledger file
+and backups to trusted local administrators authorized for every tenant in the
+file. Apply filesystem permissions to the file, containing directory and SQLite
+sidecars. The `--tenant` flag filters records and supplies no authentication.
+Tenant-limited operators must use a trusted host that authorizes a specific tenant
+before creating a scope and exposing the Python query API.
 
 Use the established [SQLite backup procedure](../../phase-10/coding-operations.md)
 where its shared-database scope applies and verify the backup
@@ -51,8 +52,9 @@ in a pending, recovery or settlement page. Advance `--after-sequence` to the las
 event sequence in an event page. Cursors are exclusive and valid with the same query
 filters. The sequence can have gaps, including gaps from other tenants. Each page
 uses its own SQLite snapshot. On a live database, membership may change and inserts
-with lexically earlier IDs may require a fresh scan. Use a verified backup when
-traversing every record from a single point in time.
+with lexically earlier IDs may require a fresh scan. A complete, point-in-time
+audit requires both verification passes against the same fixed, verified backup.
+Treat a multi-page live scan as triage.
 
 ## Interpreting findings
 
@@ -76,8 +78,11 @@ traversing every record from a single point in time.
 - Each page reads the history behind its selected objects. Large tenants can take
   longer even with a small page size. The verifier covers ledger invariants and
   cannot authenticate external provider evidence or prove the absence of manual
-  tampering that rewrites all related records consistently. Schema v4 records a
-  recovery cutoff in the operation fingerprint without retaining the raw cutoff.
+  tampering that rewrites all related records consistently. New releases include
+  direct-release or recovery-cutoff evidence in the existing v4 event ID. A legacy
+  event without that marker can prove a direct-release fingerprint match. If it does
+  not match, it may be a historical recovery or an altered fingerprint, so the
+  verifier reports `historical_release_fingerprint_indeterminate`.
 
 The CLI exits 0 for readable results, including indeterminate findings, 1 for definite
 inconsistencies and 2 for unavailable or invalid input. Preserve the database and
