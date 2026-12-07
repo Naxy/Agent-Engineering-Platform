@@ -40,9 +40,9 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 ## 文档 PR 状态
 
-- [PR #113](https://github.com/Naxy/Agent-Engineering-Platform/pull/113)：早期自主协作规范草稿，未合入 main；当前规范已在本 PR 重新基于最新 main 整理。
-- [PR #115](https://github.com/Naxy/Agent-Engineering-Platform/pull/115)：11.1-B 合并后验收文档草稿，未合入 main；其验收内容已在本 PR 同步到项目状态和阶段验收文档。
-- 本 PR 仅包含文档，不修改运行时代码、测试或依赖。旧 PR 的关闭与否待本 PR 合入并核对后再处理，不擅自关闭。
+- [PR #113](https://github.com/Naxy/Agent-Engineering-Platform/pull/113)：早期自主协作规范并入历史；现行规范由已合入的 #116 和统一接管文档维护。
+- [PR #115](https://github.com/Naxy/Agent-Engineering-Platform/pull/115)：11.1-B 合并后验收归档于阶段文档，保留精确测试记录。
+- #113、#115、#118、#121 已按顺序通过文档合并归档。当前交接规范保留，11.1-C 和 11.1-E 的独立历史验收记录已补入相应阶段文档。
 
 ## 历史接手记录
 
