@@ -78,3 +78,7 @@ Explicit Jon approval remains required before:
 4. Implementation workstreams: A) dedicated operation ledger and state machine; B) capability declarations and target adapters; C) sync/async Agent recovery integration; D) trusted-host approval/reconciliation APIs only where authenticated principal context exists; E) deterministic fault injection, migrations and full regression.
 5. Preserve the no-blind-retry invariant: a negative point-in-time lookup is insufficient while the original request may still arrive. Require target deduplication or proof of absence and quiescence.
 6. Track the separate 11.1-F P2 follow-up: replace implicit SQLite `rowid` lifecycle ordering with an explicit durable ordering key and VACUUM/reopen regression. This is not a Phase 11.2 release blocker.
+7. Phase 11.2 review fixes in [Draft PR #126](https://github.com/Naxy/Agent-Engineering-Platform/pull/126)
+   connect both no-effect reconciliation paths to explicit retry authorization and persist retention
+   in schema v2. The [review acceptance](phase-11/11.2-external-tool-side-effects.md#19-independent-review-fixes)
+   records exact local evidence. The implementation is awaiting independent re-review.
