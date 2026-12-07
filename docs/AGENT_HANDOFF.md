@@ -80,7 +80,8 @@ Explicit Jon approval remains required before:
    and existing stash were preserved.
 3. The first independent review identified release fingerprint coverage, CLI authorization
    wording and live paging semantics. Codex addressed all three in `b083b50161ded42abdd910dd5a835dde79bb3a87`,
-   reran local acceptance and requested re-review. Jon retains final merge authorization.
+   and reran local acceptance. 小G re-reviewed PR HEAD `a832aa4ed4e8d459b39867b055eb86d8be4c6241`,
+   closed all three findings and reported no remaining blockers. Jon retains final merge authorization.
 4. Only after 11.1-F is merged and post-merge regression passes, proceed to Phase 11.2 external tool side-effect protocol.
 
 ## Phase 11.1-F — scope and review checklist
