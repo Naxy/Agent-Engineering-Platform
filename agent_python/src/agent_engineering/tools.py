@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agent_engineering.execution import ToolExecutionContext
+from agent_engineering.external_tools import ExternalToolBinding
 
 
 class ToolError(RuntimeError):
@@ -20,6 +21,7 @@ class FunctionTool:
     parameters: dict[str, Any]
     handler: Callable[..., Any]
     context_handler: Callable[[ToolExecutionContext, dict[str, Any]], Any] | None = None
+    external: ExternalToolBinding | None = None
 
     def to_provider_schema(self) -> dict[str, Any]:
         return {
@@ -43,6 +45,10 @@ class ToolRegistry:
         """Return the names of all registered tools."""
         return frozenset(self._tools)
 
+    @property
+    def has_external_tools(self) -> bool:
+        return any(tool.external is not None for tool in self._tools.values())
+
     def register(self, tool: FunctionTool) -> None:
         if not tool.name or not tool.name.replace("_", "").isalnum():
             raise ValueError("tool name must contain only letters, digits, and underscores")
@@ -50,7 +56,22 @@ class ToolRegistry:
             raise ValueError(f"tool already registered: {tool.name}")
         if tool.context_handler is not None and not callable(tool.context_handler):
             raise ValueError("context_handler must be callable")
+        if tool.external is not None and (
+            not isinstance(tool.external, ExternalToolBinding) or tool.context_handler is not None
+        ):
+            raise ValueError("external tools require an unambiguous external binding")
         self._tools[tool.name] = tool
+
+    def external_binding(
+        self, name: str, arguments: dict[str, Any], allowed_names: Collection[str] | None,
+    ) -> ExternalToolBinding | None:
+        tool = self._tools.get(name)
+        if tool is None or tool.external is None:
+            return None
+        if allowed_names is not None and name not in allowed_names:
+            raise ToolError("external tool not allowed by run policy")
+        _validate_tool_arguments(tool.parameters, arguments)
+        return tool.external
 
     def schemas(self, allowed_names: Collection[str] | None = None) -> list[dict[str, Any]]:
         """Return provider schemas, optionally restricted to an explicit allowlist."""
@@ -77,6 +98,8 @@ class ToolRegistry:
         tool = self._tools.get(name)
         if tool is None:
             raise ToolError(f"unknown tool: {name}")
+        if tool.external is not None:
+            raise ToolError("external tools must be dispatched through the Agent protocol")
         _validate_tool_arguments(tool.parameters, arguments)
 
         try:

@@ -13,6 +13,6 @@
 
 保留 Windows 文件系统实测。容器相关验收运行真实 Docker。GitHub PR 自动化执行情况与本地报告分别记录。
 
-Phase 11.1-F 的验收证据记于[阶段验收](11.1-f-budget-audit-operations.md#local-acceptance)。Phase 11.2 的协议、故障矩阵和实现边界见[外部工具副作用协议设计草案](11.2-external-tool-side-effects.md)。
+Phase 11.1-F 的验收证据记于[阶段验收](11.1-f-budget-audit-operations.md#local-acceptance)。Phase 11.2 的协议、故障矩阵和实现边界见[外部工具副作用协议](11.2-external-tool-side-effects.md)。
 
 生产账本操作由可信宿主授权和显式调用，CLI 仅提供读取和诊断。

@@ -8,7 +8,7 @@ import os
 from collections.abc import Sequence
 from typing import Any
 
-from agent_engineering.models import Message, ToolCall
+from agent_engineering.models import Message, ToolCall, parse_tool_arguments
 from agent_engineering.provider import ProviderError
 from agent_engineering.token_usage import normalize_openai_usage
 
@@ -146,10 +146,7 @@ class AsyncOpenAICompatibleChatClient:
 
     @staticmethod
     def _parse_arguments(value: str | dict[str, Any]) -> dict[str, Any]:
-        parsed = json.loads(value) if isinstance(value, str) else value
-        if not isinstance(parsed, dict):
-            raise TypeError("tool arguments must decode to a JSON object")
-        return parsed
+        return parse_tool_arguments(value)
 
     @staticmethod
     def _serialize_message(message: Message) -> dict[str, Any]:
