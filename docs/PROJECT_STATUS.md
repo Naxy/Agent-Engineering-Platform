@@ -18,9 +18,9 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 **Phase 11.1-E：预算 Runtime 集成**已通过 [#120](https://github.com/Naxy/Agent-Engineering-Platform/pull/120) 合入 main，合并提交 `1e50163c79e4130f636f9f95da6524bc5fe9cc17`。合并后专项 78 通过、全量 773 通过、3 项因 Windows 符号链接权限跳过、0 失败，Ruff 通过。GitHub Actions 因账户计费限制未执行测试。 [设计与验收](phase-11/11.1-e-budget-runtime.md) [合并后验收 PR #121](https://github.com/Naxy/Agent-Engineering-Platform/pull/121)
 
-**Phase 11.1-F：预算审计与运维。** 实现位于 `codex/phase-11-1-f-budget-audit-operations`，基于已核验的 `main` 提交 `1e50163c79e4130f636f9f95da6524bc5fe9cc17`。GitHub 上的 #113、#115、#118、#121、#122 均为开放草稿。 [规格 #122](https://github.com/Naxy/Agent-Engineering-Platform/pull/122) · [设计与验收](phase-11/11.1-f-budget-audit-operations.md) · [运维手册](phase-11/operations/budget-operations.md)。
+**Phase 11.1-F：预算审计与运维。** [规格 #122](https://github.com/Naxy/Agent-Engineering-Platform/pull/122) 先合入 main，提交 `5ed8d5ebb3cb2878d34a51a293647b47dac015d6`。实施由 [#123](https://github.com/Naxy/Agent-Engineering-Platform/pull/123) 交付。 [设计与验收](phase-11/11.1-f-budget-audit-operations.md) · [运维手册](phase-11/operations/budget-operations.md)。
 
-实施草稿 [#123](https://github.com/Naxy/Agent-Engineering-Platform/pull/123) 已推送。小G首轮审查要求完善释放指纹校验、CLI 授权边界和跨页快照语义。受测修订 `b083b50161ded42abdd910dd5a835dde79bb3a87` 的预算专项 135 通过、全量 788 通过、3 项因 Windows 符号链接权限跳过、0 失败。Java/Docker 专项 38 通过，Maven 5 通过，Ruff 通过，Python 3.11 运维兼容专项 15 通过。Actions 未运行。小G第二轮独立技术审查关闭全部三项意见，等待 Jon 最终验收和合并授权。
+小G首轮审查要求完善释放指纹校验、CLI 授权边界和跨页快照语义。受测修订 `b083b50161ded42abdd910dd5a835dde79bb3a87` 的预算专项 135 通过、全量 788 通过、3 项因 Windows 符号链接权限跳过、0 失败。Java/Docker 专项 38 通过，Maven 5 通过，Ruff 通过，Python 3.11 运维兼容专项 15 通过。Actions 未运行。小G第二轮独立技术审查关闭全部三项意见，Jon 已授权按 #122、#123 的顺序合并。
 
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
