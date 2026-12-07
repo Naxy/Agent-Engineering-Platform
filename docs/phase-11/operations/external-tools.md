@@ -16,8 +16,10 @@ capability, bounded timeout and request/result sizes. An idempotent adapter must
 declare the target key scope and documented retention. Reconcilable adapters
 provide an authoritative lookup. The target adapter can correlate by the
 opaque operation ID even when the target has no idempotency facility. Adapter
-lookup must itself be read-only. The binding's approval hook is host policy;
-manual-only writes always require independent approval. Adapter code sends only
+lookup must itself be read-only. Supply the host's approval-policy revision in the
+binding. The ledger binds it to the operation, so a policy change requires review
+of existing approvals before reuse. Manual-only writes always require independent
+approval. Adapter code sends only
 allowlisted sanitized results and SHA-256 evidence references back to the ledger.
 
 The existing Coding and Multi-Agent JSON routes do not authorize external tool

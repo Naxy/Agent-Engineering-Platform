@@ -186,6 +186,7 @@ class ExternalOperationReview:
     contract_version: str
     payload_digest: str
     approval_expires_at: float | None
+    approval_policy_version: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,6 +220,7 @@ _SCHEMA = (
         version INTEGER NOT NULL CHECK (version >= 1),
         attempt INTEGER NOT NULL CHECK (attempt >= 0),
         approval_required INTEGER NOT NULL CHECK (approval_required IN (0, 1)),
+        approval_policy_version TEXT NOT NULL,
         approval_expires_at REAL, worker_owner TEXT, worker_token INTEGER, result_content TEXT,
         created_at REAL NOT NULL, updated_at REAL NOT NULL,
         UNIQUE (tenant_id, run_id, tool_call_id),
@@ -325,6 +327,7 @@ class SQLiteExternalToolLedger:
                 row["contract_version"],
                 row["payload_digest"],
                 row["approval_expires_at"],
+                row["approval_policy_version"],
             )
 
     def audit(
@@ -370,9 +373,11 @@ class SQLiteExternalToolLedger:
         identity: OperationIdentity,
         *,
         approval: bool,
+        approval_policy_version: str = "v1",
     ) -> ExternalOperation:
         if (identity.tenant_id, identity.run_id) != (scope.tenant_id, scope.run_id):
             raise ExternalOperationConflict("external operation unavailable")
+        _identifier(approval_policy_version)
         with self._transaction() as db:
             self._worker(db, scope)
             row = self._row(db, scope, identity.operation_id)
@@ -383,6 +388,7 @@ class SQLiteExternalToolLedger:
                 identity.payload_digest,
                 scope.actor_id,
                 int(approval),
+                approval_policy_version,
             )
             if row is not None:
                 if (
@@ -395,6 +401,7 @@ class SQLiteExternalToolLedger:
                             "payload_digest",
                             "actor_id",
                             "approval_required",
+                            "approval_policy_version",
                         )
                     )
                     != same_identity
@@ -422,9 +429,10 @@ class SQLiteExternalToolLedger:
                 db.execute(
                     """INSERT INTO external_tool_operations
                        (operation_id, tenant_id, run_id, tool_call_id, tool_name, contract_version,
-                        target_key, payload_digest, actor_id, approval_required, state,
+                        target_key, payload_digest, actor_id, approval_required,
+                        approval_policy_version, state,
                         version, attempt, created_at, updated_at, approval_expires_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)""",
                     (
                         identity.operation_id,
                         scope.tenant_id,

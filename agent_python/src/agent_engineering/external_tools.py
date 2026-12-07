@@ -97,12 +97,14 @@ class ExternalToolBinding:
     scope_for_run: Callable[[str], ExternalToolScope]
     contract: ExternalToolContract
     approval_required: Callable[[ExternalToolScope, str], bool] | None = None
+    approval_policy_version: str = "v1"
 
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ExternalToolContract) or not callable(self.scope_for_run):
             raise ValueError("external tool binding requires a contract and trusted scope resolver")
         if self.approval_required is not None and not callable(self.approval_required):
             raise ValueError("invalid external approval policy")
+        _identifier(self.approval_policy_version)
 
     def require_checkpoint_store(self, store: object) -> None:
         if not isinstance(store, SQLiteFencedCheckpointStore) or (
@@ -134,7 +136,12 @@ class ExternalToolBinding:
         approval = contract.capability == SideEffectCapability.MANUAL_ONLY_WRITE or (
             self.approval_required is not None and self.approval_required(scope, name)
         )
-        operation = self.ledger.register(scope, identity, approval=approval)
+        operation = self.ledger.register(
+            scope,
+            identity,
+            approval=approval,
+            approval_policy_version=self.approval_policy_version,
+        )
         invocation = ExternalInvocation(
             operation.operation_id,
             identity.target_key

@@ -135,6 +135,8 @@ def test_tenant_scope_and_approval_bind_identity(storage):
         assert ledger.claim(SCOPE, idn.operation_id) is None
         with pytest.raises(ExternalOperationConflict):
             ledger.register(SCOPE, idn, approval=False)
+        with pytest.raises(ExternalOperationConflict):
+            ledger.register(SCOPE, idn, approval=True, approval_policy_version="v2")
         assert ledger.load(replace(OPERATOR, tenant_id="other"), idn.operation_id) is None
         for invalid_scope, digest in (
             (SCOPE, idn.payload_digest),
