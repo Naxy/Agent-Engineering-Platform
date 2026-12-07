@@ -78,7 +78,9 @@ Explicit Jon approval remains required before:
    and [operator runbook](phase-11/operations/budget-operations.md) describe the implementation.
 2. The implementation branch is based on the verified main. The original working branch
    and existing stash were preserved.
-3. 小G independently reviews and sends findings directly through GitHub where possible. Codex fixes findings and reruns tests. Jon retains final merge authorization.
+3. The first independent review identified release fingerprint coverage, CLI authorization
+   wording and live paging semantics. Codex addressed all three in `b083b50161ded42abdd910dd5a835dde79bb3a87`,
+   reran local acceptance and requested re-review. Jon retains final merge authorization.
 4. Only after 11.1-F is merged and post-merge regression passes, proceed to Phase 11.2 external tool side-effect protocol.
 
 ## Phase 11.1-F — scope and review checklist
