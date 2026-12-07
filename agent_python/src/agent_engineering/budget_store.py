@@ -466,21 +466,28 @@ def _account(row: sqlite3.Row) -> BudgetAccount:
 class SQLiteBudgetStore:
     """File-backed budget ledger. A trusted host authorizes every scope before use."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, read_only: bool = False) -> None:
         if str(path) in ("", ":memory:"):
             raise ValueError("persistent budget requires a database file")
         self._path = Path(path).resolve()
-        self.initialize()
+        self._read_only = read_only
+        if not read_only:
+            self.initialize()
 
     @contextmanager
     def _connection(
         self, *, write: bool = False, timeout: float = 2.0,
     ) -> Iterator[sqlite3.Connection]:
+        if write and self._read_only:
+            raise BudgetSchemaError("budget store is read-only")
         mode = "rwc" if write else "ro"
         with closing(sqlite3.connect(
             f"{self._path.as_uri()}?mode={mode}", uri=True, timeout=timeout, isolation_level=None,
         )) as connection:
             connection.row_factory = sqlite3.Row
+            if self._read_only:
+                connection.execute("PRAGMA query_only = ON")
+                connection.execute("PRAGMA trusted_schema = OFF")
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA recursive_triggers = ON")
             if connection.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
@@ -488,6 +495,13 @@ class SQLiteBudgetStore:
             # One consistent snapshot even when a read hydrates several records.
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             with connection:
+                if self._read_only:
+                    _verify_catalog(_catalog(connection), _expected_catalog(SCHEMA_VERSION))
+                    version = connection.execute(
+                        "SELECT singleton, version FROM budget_schema",
+                    ).fetchall()
+                    if [tuple(row) for row in version] != [(1, SCHEMA_VERSION)]:
+                        raise BudgetSchemaError("unsupported budget schema version")
                 yield connection
 
     def initialize(self) -> int:
@@ -1081,16 +1095,18 @@ class SQLiteBudgetStore:
     @staticmethod
     def _reservation(connection: sqlite3.Connection, row: sqlite3.Row) -> BudgetReservation:
         accounts = connection.execute(
-            """SELECT a.position, a.account_id, b.parent_account_id
-               FROM budget_reservation_accounts a JOIN budget_accounts b
+            """SELECT a.position, b.account_id, b.parent_account_id
+               FROM budget_reservation_accounts a LEFT JOIN budget_accounts b
                  ON b.tenant_account_id = a.tenant_account_id AND b.account_id = a.account_id
+                   AND b.kind = a.kind
                WHERE a.tenant_account_id = ? AND a.reservation_id = ?
                ORDER BY a.position""",
             (row["tenant_account_id"], row["reservation_id"]),
         ).fetchall()
         path: list[str] = []
         for position, account_id, parent in accounts:
-            if position != len(path) or parent != (path[-1] if path else None):
+            expected_parent = path[-1] if path else None
+            if account_id is None or position != len(path) or parent != expected_parent:
                 raise BudgetSchemaError("invalid stored reservation account hierarchy")
             path.append(account_id)
         metadata = (
@@ -1159,6 +1175,9 @@ class SQLiteBudgetStore:
             rows = connection.execute(
                 """SELECT * FROM budget_settlements
                    WHERE tenant_account_id = ? AND reservation_id = ? AND settlement_id > ?
+                     AND EXISTS (SELECT 1 FROM budget_reservations r
+                       WHERE r.tenant_account_id = budget_settlements.tenant_account_id
+                         AND r.reservation_id = budget_settlements.reservation_id)
                    ORDER BY settlement_id LIMIT ?""",
                 (tenant, reservation_id, after_id or "", limit),
             )
@@ -1215,14 +1234,38 @@ class SQLiteBudgetStore:
 
     def list_events(
         self, scope: BudgetReadScope, *, after_sequence: int = 0, limit: int = 50,
+        account_id: str | None = None, reservation_id: str | None = None,
+        event_type: BudgetEventType | None = None,
     ) -> tuple[BudgetEvent, ...]:
         tenant = _scope_id(scope)
         validate_count(after_sequence)
         _page_limit(limit)
+        conditions = ["tenant_account_id = ?", "sequence > ?"]
+        if self._read_only:
+            conditions.extend((
+                """EXISTS (SELECT 1 FROM budget_accounts a
+                   WHERE a.tenant_account_id = budget_events.tenant_account_id
+                     AND a.account_id = budget_events.account_id)""",
+                """(reservation_id IS NULL OR EXISTS (SELECT 1 FROM budget_reservations r
+                   WHERE r.tenant_account_id = budget_events.tenant_account_id
+                     AND r.reservation_id = budget_events.reservation_id))""",
+            ))
+        parameters = [tenant, after_sequence]
+        for column, value in (("account_id", account_id), ("reservation_id", reservation_id)):
+            if value is not None:
+                validate_id(value)
+                conditions.append(f"{column} = ?")
+                parameters.append(value)
+        if event_type is not None:
+            if not isinstance(event_type, BudgetEventType):
+                raise ValueError("invalid budget event type")
+            conditions.append("event_type = ?")
+            parameters.append(event_type)
+        parameters.append(limit)
         with self._connection() as connection:
             rows = connection.execute(
-                """SELECT * FROM budget_events WHERE tenant_account_id = ? AND sequence > ?
-                   ORDER BY sequence LIMIT ?""",
-                (tenant, after_sequence, limit),
+                f"""SELECT * FROM budget_events WHERE {' AND '.join(conditions)}
+                    ORDER BY sequence LIMIT ?""",
+                parameters,
             )
             return tuple(BudgetEvent.from_dict(dict(row)) for row in rows)
