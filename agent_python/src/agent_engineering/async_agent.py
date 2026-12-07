@@ -7,10 +7,12 @@ briefly block the event loop.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
 from collections.abc import Callable, Collection, Mapping
+from threading import Event
 from typing import Any, cast
 from uuid import uuid4
 
@@ -634,6 +636,18 @@ class AsyncAgent:
     ) -> str:
         require_fenced_tool_ledger(self.execution_ledger)
         context = ToolExecutionContext.create(run_id, tool_call_id)
+        external = self.tools.external_binding(name, arguments, self.allowed_tools)
+        if external is not None:
+            external.require_checkpoint_store(self.checkpoint_store)
+            cancelled = Event()
+            try:
+                result = await asyncio.to_thread(
+                    external.execute, context, name, arguments, cancelled=cancelled,
+                )
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+            return json.dumps(result, ensure_ascii=False, allow_nan=False)
         requested = ToolExecutionRecord(
             run_id=run_id,
             tool_call_id=tool_call_id,

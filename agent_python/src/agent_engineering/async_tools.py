@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agent_engineering.execution import ToolExecutionContext
+from agent_engineering.external_tools import ExternalToolBinding
 from agent_engineering.tools import ToolError, _validate_tool_arguments
 
 
@@ -32,6 +33,7 @@ class AsyncFunctionTool:
     context_handler: (
         Callable[[ToolExecutionContext, dict[str, Any]], Awaitable[Any]] | None
     ) = None
+    external: ExternalToolBinding | None = None
 
     def to_provider_schema(self) -> dict[str, Any]:
         return {
@@ -63,7 +65,22 @@ class AsyncToolRegistry:
             raise ValueError("async tool handler must be an async callable")
         if tool.context_handler is not None and not _is_async_callable(tool.context_handler):
             raise ValueError("async context_handler must be an async callable")
+        if tool.external is not None and (
+            not isinstance(tool.external, ExternalToolBinding) or tool.context_handler is not None
+        ):
+            raise ValueError("external tools require an unambiguous external binding")
         self._tools[tool.name] = tool
+
+    def external_binding(
+        self, name: str, arguments: dict[str, Any], allowed_names: Collection[str] | None,
+    ) -> ExternalToolBinding | None:
+        tool = self._tools.get(name)
+        if tool is None or tool.external is None:
+            return None
+        if allowed_names is not None and name not in allowed_names:
+            raise ToolError("external tool not allowed by run policy")
+        _validate_tool_arguments(tool.parameters, arguments)
+        return tool.external
 
     def schemas(self, allowed_names: Collection[str] | None = None) -> list[dict[str, Any]]:
         if allowed_names is None:
@@ -88,6 +105,8 @@ class AsyncToolRegistry:
         tool = self._tools.get(name)
         if tool is None:
             raise ToolError(f"unknown tool: {name}")
+        if tool.external is not None:
+            raise ToolError("external tools must be dispatched through the Agent protocol")
         _validate_tool_arguments(tool.parameters, arguments)
         try:
             if tool.context_handler is not None:

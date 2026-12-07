@@ -22,11 +22,17 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 小G首轮审查要求完善释放指纹校验、CLI 授权边界和跨页快照语义。受测修订 `b083b50161ded42abdd910dd5a835dde79bb3a87` 的预算专项 135 通过、全量 788 通过、3 项因 Windows 符号链接权限跳过、0 失败。Java/Docker 专项 38 通过，Maven 5 通过，Ruff 通过，Python 3.11 运维兼容专项 15 通过。Actions 未运行。小G第二轮独立技术审查关闭全部三项意见，Jon 已授权按 #122、#123 的顺序合并。
 
-**下一阶段：Phase 11.2 外部工具副作用协议。** 设计草案已在 [Draft PR #124](https://github.com/Naxy/Agent-Engineering-Platform/pull/124) 建立，尚待独立架构审查；当前仅有文档变更，没有运行时代码实施。设计重点包括目标端幂等键与 payload digest 绑定、未知结果核对、目标请求静默/去重保证、可信宿主审批、人工核对以及旧账本兼容。
+**当前阶段：Phase 11.2 外部工具副作用协议。** [设计 PR #124](https://github.com/Naxy/Agent-Engineering-Platform/pull/124) 已合入 main，基线为 `102b1b0576a987b8f496288d69a03d06a3b69aad`。实施在 `codex/phase-11-2-external-tool-implementation`。 [设计与验收](phase-11/11.2-external-tool-side-effects.md) · [运维手册](phase-11/operations/external-tools.md)。
 
 **技术债（非 11.2 阻断）：** 11.1-F 的 `budget_operations.py` 使用隐式 SQLite `rowid` 排序生命周期操作。后续应评估显式持久化顺序字段，并增加 VACUUM、重开数据库后的审计回归测试。
 
-**Phase 11.2 决策已确认（2026-12-07）：** 最小可信宿主审批接口；目标幂等键明确保留期限且未知结果不可盲目重试；人工核对仅可信宿主 API；新增 `external_tool_operations` 独立账本。协议与工作流见 [设计 PR #124](https://github.com/Naxy/Agent-Engineering-Platform/pull/124)。实施分为账本/状态机、工具能力与适配器、同步异步 Agent 恢复、可信宿主 API、故障注入与回归验收。当前尚未提交运行时代码。
+**Phase 11.2 实施范围。** 新增独立 SQLite 账本、审计、审批修订绑定和工具能力契约。同步、异步 Agent 通过现有 Worker 租约与围栏接入。未知结果可核对。获得目标端无效果与请求已停止的证据后，可信宿主可显式授权同一操作重试。现有 JSON 宿主未接入外部操作身份授权，管理接口保留在可信宿主 Python 层。
+
+**Phase 11.2 本地验收。** 实现受测提交 `16b78a05fa609d45bfe782587e23e6e0d6819888`。专项 92 通过，全量 806 通过、3 项因 Windows 符号链接权限跳过、0 失败。Python 3.11 专项 18 通过，Maven 5 通过，Ruff 通过。Java 管道、真实 Docker、回环 HTTP 故障模拟均通过。实施草稿 [#126](https://github.com/Naxy/Agent-Engineering-Platform/pull/126) 已推送，等待评审。GitHub Actions 未运行。
+
+**Phase 11.2 审查修订。** 自动 lookup 或人工 reconcile 确认无副作用后，可信宿主可持已记录证据授权同一操作重试。v2 账本保留首次 claim 的去重截止时间。受测修订 `95d59284617532552a69d4335caea444cf0772ce` 专项 99 通过，全量 813 通过、3 项 Windows 符号链接权限跳过、0 失败，Python 3.11 专项 25 通过，Ruff 通过。修订未涉及 Java 或宿主接口，Maven 未复跑。[草稿 #126](https://github.com/Naxy/Agent-Engineering-Platform/pull/126) 等待复核。
+
+**Phase 11.2 第二轮审查修订。** 去重期限经过后，已授权但尚未 claim 的重试原子转入 `RECONCILIATION_REQUIRED` 并写入审计，管理员可继续人工核对。受测提交 `04f950d00d1d9c56bc15af3ab123f1567bb6f9b1` 专项 103 通过，全量 817 通过、3 项 Windows 符号链接权限跳过、0 失败，Python 3.11 外部工具专项 29 通过，Ruff 通过。Java 和宿主接口未改动，Maven 未复跑。草稿 #126 等待下一轮复核。
 
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
@@ -36,7 +42,7 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 - [PR #113](https://github.com/Naxy/Agent-Engineering-Platform/pull/113)：早期自主协作规范并入历史；现行规范由已合入的 #116 和统一接管文档维护。
 - [PR #115](https://github.com/Naxy/Agent-Engineering-Platform/pull/115)：11.1-B 合并后验收归档于阶段文档，保留精确测试记录。
-- 本 PR 仅包含文档，不修改运行时代码、测试或依赖。旧 PR 的关闭与否待本 PR 合入并核对后再处理，不擅自关闭。
+- #113、#115、#118、#121 已按顺序通过文档合并归档。当前交接规范保留，11.1-C 和 11.1-E 的独立历史验收记录已补入相应阶段文档。
 
 ## 历史接手记录
 

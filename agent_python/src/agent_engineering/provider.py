@@ -9,7 +9,7 @@ import urllib.request
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from agent_engineering.models import Message, ToolCall
+from agent_engineering.models import Message, ToolCall, parse_tool_arguments
 from agent_engineering.token_usage import TokenUsage, normalize_openai_usage
 
 
@@ -139,7 +139,7 @@ class OpenAIResponsesClient:
                         ToolCall(
                             id=call_id,
                             name=item["name"],
-                            arguments=json.loads(item["arguments"]),
+                            arguments=parse_tool_arguments(item["arguments"]),
                         )
                     )
                 elif item.get("type") == "message":
@@ -273,7 +273,7 @@ class OpenAICompatibleChatClient:
                 ToolCall(
                     id=item["id"],
                     name=item["function"]["name"],
-                    arguments=json.loads(item["function"]["arguments"]),
+                    arguments=parse_tool_arguments(item["function"]["arguments"]),
                 )
                 for item in raw_message.get("tool_calls", [])
             )

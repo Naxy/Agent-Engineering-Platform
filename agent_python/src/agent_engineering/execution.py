@@ -190,6 +190,14 @@ class SQLiteExecutionLedger:
         with self._lock, self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._check_worker_lease(connection, record.run_id)
+            if connection.execute(
+                """SELECT 1 FROM sqlite_schema
+                   WHERE type = 'table' AND name = 'external_tool_operations'""",
+            ).fetchone() and connection.execute(
+                """SELECT 1 FROM external_tool_operations WHERE run_id = ? AND tool_call_id = ?""",
+                (record.run_id, record.tool_call_id),
+            ).fetchone():
+                raise ToolOutcomeUnknown("tool call is bound to an external operation")
             cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO tool_executions

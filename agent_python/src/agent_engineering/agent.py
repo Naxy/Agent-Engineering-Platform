@@ -707,6 +707,10 @@ class Agent:
         """Execute once per run/tool-call identity and replay a durable result on recovery."""
         require_fenced_tool_ledger(self.execution_ledger)
         context = ToolExecutionContext.create(run_id, tool_call_id)
+        external = self.tools.external_binding(name, arguments, self.allowed_tools)
+        if external is not None:
+            external.require_checkpoint_store(self.checkpoint_store)
+            return external.execute(context, name, arguments)
         requested = ToolExecutionRecord(
             run_id=run_id,
             tool_call_id=tool_call_id,
@@ -780,7 +784,7 @@ class Agent:
         )
         if run_guard is not None:
             run_guard()
-            if self.persistent_budget is not None and isinstance(
+            if (self.persistent_budget is not None or self.tools.has_external_tools) and isinstance(
                 self.checkpoint_store, SQLiteFencedCheckpointStore,
             ):
                 lease = require_sqlite_worker_lease(self.checkpoint_store.database)
