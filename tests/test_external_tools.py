@@ -568,3 +568,35 @@ def test_loopback_target_commit_then_disconnect_is_reconciled(storage):
             server.shutdown()
             listener.join(3)
     assert len(writes) == len(applied) == 1
+
+
+def test_failure_before_intent_commit_does_not_contact_target(storage, monkeypatch):
+    path, leases, ledger = storage
+
+    def failed_audit(*args, **kwargs):
+        raise sqlite3.OperationalError("injected failure after intent insert")
+
+    runtime = binding(ledger, contract(lambda *args: pytest.fail("target called without intent")))
+    monkeypatch.setattr(ledger, "_audit", failed_audit)
+    with tool_ledger_worker_lease(str(path), leases.acquire("run", "worker", 20)):
+        with pytest.raises(sqlite3.OperationalError, match="injected failure"):
+            runtime.execute(CTX, "submit", {})
+    assert ledger.load(SCOPE, identity().operation_id) is None
+
+
+def test_terminal_remote_rejection_replays_no_dispatch(storage):
+    from agent_engineering.execution import ToolExecutionPreviouslyFailed
+
+    path, leases, ledger = storage
+    calls = []
+
+    def rejected(invocation, arguments):
+        calls.append(invocation)
+        return ExternalOutcome(OperationState.FAILED_NO_EFFECT, PROOF, quiescent=True)
+
+    runtime = binding(ledger, contract(rejected))
+    with tool_ledger_worker_lease(str(path), leases.acquire("run", "worker", 20)):
+        for _ in range(2):
+            with pytest.raises(ToolExecutionPreviouslyFailed, match="failed_no_effect"):
+                runtime.execute(CTX, "submit", {})
+    assert len(calls) == 1
