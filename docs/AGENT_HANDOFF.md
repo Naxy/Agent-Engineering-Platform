@@ -72,34 +72,9 @@ Explicit Jon approval remains required before:
 
 ## Immediate next actions
 
-1. Verify the integration of **Phase 11.1-F — Budget audit and operator workflows** via
-   [PR #123](https://github.com/Naxy/Agent-Engineering-Platform/pull/123).
-   The [specification and acceptance](phase-11/11.1-f-budget-audit-operations.md)
-   and [operator runbook](phase-11/operations/budget-operations.md) describe the implementation.
-2. The kickoff specification [PR #122](https://github.com/Naxy/Agent-Engineering-Platform/pull/122)
-   merged first at `5ed8d5ebb3cb2878d34a51a293647b47dac015d6`. The implementation
-   branch then incorporated the kickoff merge with its reviewed code unchanged.
-3. The first independent review identified release fingerprint coverage, CLI authorization
-   wording and live paging semantics. Codex addressed all three in `b083b50161ded42abdd910dd5a835dde79bb3a87`,
-   and reran local acceptance. 小G re-reviewed PR HEAD `a832aa4ed4e8d459b39867b055eb86d8be4c6241`,
-   closed all three findings and reported no remaining blockers. Jon authorized
-   merging #122 followed by #123.
-4. Only after 11.1-F is merged and post-merge regression passes, proceed to Phase 11.2 external tool side-effect protocol.
-
-## Phase 11.1-F — scope and review checklist
-
-**Name:** Budget audit and operator workflows.
-
-See the full design and acceptance contract in [11.1-F kickoff specification](phase-11/11.1-f-budget-audit-operations.md). Implementation must reuse SQLiteBudgetStore v4, existing lifecycle/recovery semantics and current Worker lease/fencing. Read-only audit and consistency diagnostics come first; no automatic release, retry, settlement or cleanup. Production mutation, cross-host coordination and unrelated host redesign are out of scope.
-
-## Autonomous execution loop
-
-For each milestone: inspect → plan → implement → focused tests → repair → full regression → security/concurrency review → update docs → commit/push → Draft PR → 小G independent review → autonomous fixes → consolidated report.
-
-Stop and escalate only for security/data-integrity risks, material architecture conflicts, destructive actions, missing permissions/paid services, irreproducible critical failures, or a decision explicitly reserved for Jon.
-
-## Required delivery report
-
-Include exact repo, branch, base/head/implementation SHAs, PR URL/state, changed files, design summary, exact test commands and pass/skip/fail counts, environment, remote CI state, migration/rollback evidence, security and concurrency review, known limitations, unresolved findings, and the next action/approval required.
-
-**Operating principle:** Jon sets outcomes and approvals. 小G owns engineering direction and independent oversight. Codex owns execution to verified delivery. Routine engineering must not require Jon to shuttle messages between agents.
+1. Phase 11.1-F is merged through [PR #123](https://github.com/Naxy/Agent-Engineering-Platform/pull/123). Implementation merge base is `a5463c2aaedb1aa806b033f46884a430aadf6293`.
+2. Jon approved the four Phase 11.2 design decisions on 2026-12-07: minimal trusted-host approval hook; explicit target idempotency retention; trusted-host reconciliation API only; dedicated `external_tool_operations` ledger. The approved contract is in [Phase 11.2 design](phase-11/11.2-external-tool-side-effects.md).
+3. [Design PR #124](https://github.com/Naxy/Agent-Engineering-Platform/pull/124) records the protocol, approved decisions and implementation workstreams. Keep it separate from the implementation PR; do not merge without normal review/authorization.
+4. Implementation workstreams: A) dedicated operation ledger and state machine; B) capability declarations and target adapters; C) sync/async Agent recovery integration; D) trusted-host approval/reconciliation APIs only where authenticated principal context exists; E) deterministic fault injection, migrations and full regression.
+5. Preserve the no-blind-retry invariant: a negative point-in-time lookup is insufficient while the original request may still arrive. Require target deduplication or proof of absence and quiescence.
+6. Track the separate 11.1-F P2 follow-up: replace implicit SQLite `rowid` lifecycle ordering with an explicit durable ordering key and VACUUM/reopen regression. This is not a Phase 11.2 release blocker.

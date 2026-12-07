@@ -22,6 +22,12 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 小G首轮审查要求完善释放指纹校验、CLI 授权边界和跨页快照语义。受测修订 `b083b50161ded42abdd910dd5a835dde79bb3a87` 的预算专项 135 通过、全量 788 通过、3 项因 Windows 符号链接权限跳过、0 失败。Java/Docker 专项 38 通过，Maven 5 通过，Ruff 通过，Python 3.11 运维兼容专项 15 通过。Actions 未运行。小G第二轮独立技术审查关闭全部三项意见，Jon 已授权按 #122、#123 的顺序合并。
 
+**下一阶段：Phase 11.2 外部工具副作用协议。** 设计草案已在 [Draft PR #124](https://github.com/Naxy/Agent-Engineering-Platform/pull/124) 建立，尚待独立架构审查；当前仅有文档变更，没有运行时代码实施。设计重点包括目标端幂等键与 payload digest 绑定、未知结果核对、目标请求静默/去重保证、可信宿主审批、人工核对以及旧账本兼容。
+
+**技术债（非 11.2 阻断）：** 11.1-F 的 `budget_operations.py` 使用隐式 SQLite `rowid` 排序生命周期操作。后续应评估显式持久化顺序字段，并增加 VACUUM、重开数据库后的审计回归测试。
+
+**Phase 11.2 决策已确认（2026-12-07）：** 最小可信宿主审批接口；目标幂等键明确保留期限且未知结果不可盲目重试；人工核对仅可信宿主 API；新增 `external_tool_operations` 独立账本。协议与工作流见 [设计 PR #124](https://github.com/Naxy/Agent-Engineering-Platform/pull/124)。实施分为账本/状态机、工具能力与适配器、同步异步 Agent 恢复、可信宿主 API、故障注入与回归验收。当前尚未提交运行时代码。
+
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
 [Phase 11 路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md) · [11.1-B 原子预算预留设计与合并后验收](phase-11/11.1-b-atomic-budget-reservation.md) · [11.1-F 预算审计与运维](phase-11/11.1-f-budget-audit-operations.md)
