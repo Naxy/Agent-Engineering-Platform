@@ -32,6 +32,8 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 **Phase 11.2 审查修订。** 自动 lookup 或人工 reconcile 确认无副作用后，可信宿主可持已记录证据授权同一操作重试。v2 账本保留首次 claim 的去重截止时间。受测修订 `95d59284617532552a69d4335caea444cf0772ce` 专项 99 通过，全量 813 通过、3 项 Windows 符号链接权限跳过、0 失败，Python 3.11 专项 25 通过，Ruff 通过。修订未涉及 Java 或宿主接口，Maven 未复跑。[草稿 #126](https://github.com/Naxy/Agent-Engineering-Platform/pull/126) 等待复核。
 
+**Phase 11.2 第二轮审查修订。** 去重期限经过后，已授权但尚未 claim 的重试原子转入 `RECONCILIATION_REQUIRED` 并写入审计，管理员可继续人工核对。受测提交 `04f950d00d1d9c56bc15af3ab123f1567bb6f9b1` 专项 103 通过，全量 817 通过、3 项 Windows 符号链接权限跳过、0 失败，Python 3.11 外部工具专项 29 通过，Ruff 通过。Java 和宿主接口未改动，Maven 未复跑。草稿 #126 等待下一轮复核。
+
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
 [Phase 11 路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md) · [11.1-B 原子预算预留设计与合并后验收](phase-11/11.1-b-atomic-budget-reservation.md) · [11.1-F 预算审计与运维](phase-11/11.1-f-budget-audit-operations.md)

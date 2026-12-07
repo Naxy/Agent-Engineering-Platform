@@ -82,3 +82,6 @@ Explicit Jon approval remains required before:
    connect both no-effect reconciliation paths to explicit retry authorization and persist retention
    in schema v2. The [review acceptance](phase-11/11.2-external-tool-side-effects.md#19-independent-review-fixes)
    records exact local evidence. The implementation is awaiting independent re-review.
+8. The second review identified a stranded pending retry at retention expiry. Commit
+   `04f950d00d1d9c56bc15af3ab123f1567bb6f9b1` makes the expiry auditable and
+   manually reconcilable. See [the second review acceptance](phase-11/11.2-external-tool-side-effects.md#20-second-review-fix) before re-reviewing #126.
