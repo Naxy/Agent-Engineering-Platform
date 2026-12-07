@@ -28,7 +28,7 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 **Phase 11.2 实施范围。** 新增独立 SQLite 账本、审计、审批修订绑定和工具能力契约。同步、异步 Agent 通过现有 Worker 租约与围栏接入。未知结果可核对。获得目标端无效果与请求已停止的证据后，可信宿主可显式授权同一操作重试。现有 JSON 宿主未接入外部操作身份授权，管理接口保留在可信宿主 Python 层。
 
-**Phase 11.2 本地验收。** 实现受测提交 `16b78a05fa609d45bfe782587e23e6e0d6819888`。专项 92 通过，全量 806 通过、3 项因 Windows 符号链接权限跳过、0 失败。Python 3.11 专项 18 通过，Maven 5 通过，Ruff 通过。Java 管道、真实 Docker、回环 HTTP 故障模拟均通过。实施通过草稿 PR 交付评审。
+**Phase 11.2 本地验收。** 实现受测提交 `16b78a05fa609d45bfe782587e23e6e0d6819888`。专项 92 通过，全量 806 通过、3 项因 Windows 符号链接权限跳过、0 失败。Python 3.11 专项 18 通过，Maven 5 通过，Ruff 通过。Java 管道、真实 Docker、回环 HTTP 故障模拟均通过。实施草稿 [#126](https://github.com/Naxy/Agent-Engineering-Platform/pull/126) 已推送，等待评审。GitHub Actions 未运行。
 
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
