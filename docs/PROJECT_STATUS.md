@@ -20,7 +20,7 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)
 
-[Phase 11 路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md) · [11.1-B 原子预算预留设计与合并后验收](phase-11/11.1-b-atomic-budget-reservation.md)
+[Phase 11 路线](phase-11/README.md) · [验收基线](phase-11/acceptance-baseline.md) · [11.1-B 原子预算预留设计与合并后验收](phase-11/11.1-b-atomic-budget-reservation.md) · [11.1-F 预算审计与运维](phase-11/11.1-f-budget-audit-operations.md)
 
 ## 文档 PR 状态
 
