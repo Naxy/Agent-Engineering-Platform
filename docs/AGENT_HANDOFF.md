@@ -3,7 +3,7 @@
 **Repository:** `Naxy/Agent-Engineering-Platform`  
 **Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
 **Canonical entry point:** this file  
-**Last verified against GitHub:** 2026-12-06
+**Last verified against GitHub:** 2026-12-07
 
 ## Start here — mandatory Codex startup procedure
 
@@ -65,48 +65,23 @@ Explicit Jon approval remains required before:
 - Preserve the original PRs unless Jon authorizes closing them.
 
 ### Current main snapshot
-Phase 11.1-C merged via [#117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) at 4e73f83597217e81282de8c857d834c4a3586685. Post-merge verification passed: 110 focused, 759 full, 3 Windows permission skips and Ruff. [Acceptance PR #118](https://github.com/Naxy/Agent-Engineering-Platform/pull/118) records the result.
+- Phase 11.1-C merged via [#117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) at `4e73f83597217e81282de8c857d834c4a3586685`; reported post-merge regression: 110 focused, 759 full, 3 Windows symlink permission skips, Ruff passed.
+- Phase 11.1-D merged via [#119](https://github.com/Naxy/Agent-Engineering-Platform/pull/119) at `aa2b7925bf77404e742b71a7c6374ced501d6cb8`; reported post-merge regression: 115 focused, 764 full, 3 skips, Ruff passed.
+- Phase 11.1-E merged via [#120](https://github.com/Naxy/Agent-Engineering-Platform/pull/120) at `1e50163c79e4130f636f9f95da6524bc5fe9cc17`; reported post-merge regression: 78 focused, 773 full, 3 skips, Ruff passed. [Post-merge acceptance PR #121](https://github.com/Naxy/Agent-Engineering-Platform/pull/121) records the evidence and is still Draft.
+- Latest verified remote `main` SHA: `1e50163c79e4130f636f9f95da6524bc5fe9cc17`. GitHub Actions has not executed test steps due to billing restrictions; remote CI remains unverified.
 
 ## Immediate next actions
 
-1. Phase 11.1-D merged via [#119](https://github.com/Naxy/Agent-Engineering-Platform/pull/119) at aa2b7925bf77404e742b71a7c6374ced501d6cb8. Review [11.1-E Runtime integration](phase-11/11.1-e-budget-runtime.md) on its feature branch.
-2. Address independent review findings on the feature branch and rerun local verification. Jon retains final merge authorization.
-3. Run post-merge regression before advancing the roadmap.
+1. Start **Phase 11.1-F — Budget audit and operator workflows**, using [the kickoff specification](phase-11/11.1-f-budget-audit-operations.md).
+2. Codex must sync local main to the verified remote SHA without discarding local modifications or stashes, create a new feature branch, implement the scope, run acceptance, update docs, and open a Draft PR.
+3. 小G independently reviews and sends findings directly through GitHub where possible. Codex fixes findings and reruns tests. Jon retains final merge authorization.
+4. Only after 11.1-F is merged and post-merge regression passes, proceed to Phase 11.2 external tool side-effect protocol.
 
-## Phase 11.1-C — scope and review checklist
+## Phase 11.1-F — scope and review checklist
 
-**Name:** Budget Settlement, Release & Lifecycle Management.
+**Name:** Budget audit and operator workflows.
 
-Before coding, Codex must inspect the merged 11.1-A/11.1-B APIs and existing worker lease/fencing abstractions, then produce a short design in the phase document. Do not invent a parallel lease/fencing mechanism.
-
-Expected scope:
-- Settlement of actual provider usage against reserved request/token/cost budgets.
-- Explicit release of unused reservations.
-- Durable reservation lifecycle and valid state transitions.
-- Idempotent settlement/release with stable operation IDs and payload fingerprints.
-- Atomic updates to all applicable hierarchy accounts, reservation state and append-only audit evidence.
-- Handling of partial/unknown provider outcomes without assuming zero usage or releasing capacity unsafely.
-- Concurrency safety and crash recovery across each commit boundary.
-- Reconciliation behavior for stale/incomplete reservations, with bounded and auditable recovery.
-- Compatibility with the existing 11.1-B reservation contract and prior ResourceBudget/Runtime behavior.
-
-Mandatory design questions:
-1. Which reservation states are legal, and which transitions are terminal?
-2. How are actual usage, partial usage, unknown usage, overrun and zero usage represented?
-3. How does settlement adjust every ancestor projection atomically?
-4. When is release safe, and how is a provider outcome marked unknown?
-5. What prevents a delayed worker from settling/releasing after losing its lease or fencing token?
-6. How are retries distinguished from conflicting reuse of an operation ID?
-7. How are interrupted transactions and post-commit/pre-response crashes reconciled?
-8. What is the migration and rollback plan, and how are older schema versions handled?
-
-Acceptance must include model/state-machine tests, direct SQL invariant tests, multi-process races, idempotent retry/conflict tests, crash injection before/during/after commit, migration rollback, audit integrity, focused budget tests, full Python regression, Ruff, and Java/Maven/Docker checks where relevant. Explain every skip. Clearly report remote CI as blocked/not run if Actions still executes zero steps.
-
-Non-goals unless Jon approves a scope change:
-- Cross-host distributed SQLite coordination.
-- Production deployment or customer-data migration.
-- Replacing the existing Worker lease/fencing architecture.
-- Unrelated Runtime redesign.
+See the full design and acceptance contract in [11.1-F kickoff specification](phase-11/11.1-f-budget-audit-operations.md). Implementation must reuse SQLiteBudgetStore v4, existing lifecycle/recovery semantics and current Worker lease/fencing. Read-only audit and consistency diagnostics come first; no automatic release, retry, settlement or cleanup. Production mutation, cross-host coordination and unrelated host redesign are out of scope.
 
 ## Autonomous execution loop
 
