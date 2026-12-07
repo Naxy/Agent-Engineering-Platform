@@ -17,4 +17,6 @@ Phase 11.1-F 的验收证据记于[阶段验收](11.1-f-budget-audit-operations.
 
 Phase 11.2 复审增加两条重试路径验收。自动 lookup 与人工 reconcile 各自确认无副作用及原请求已停止，写入 `FAILED_NO_EFFECT` 后必须由可信宿主基于对应证据和记录版本授权。核对原操作 ID、payload、目标 key 和首次 dispatch 的 retention 截止时间保持一致。使用固定时钟覆盖 lookup 前、lookup 中和重试 claim 前过期，并验证 v1 缺失截止时间时保守阻断。
 
+对已授权的重试，覆盖排队、待审批、已批准待 claim 时达到 retention 截止时间。Worker 或可信宿主须原子写入 `RECONCILIATION_REQUIRED` 与唯一审计事件，保持尝试次数不变。验证后续人工核对可完成，并确认目标查询与派发次数不增加。
+
 生产账本操作由可信宿主授权和显式调用，CLI 仅提供读取和诊断。

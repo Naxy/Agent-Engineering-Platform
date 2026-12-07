@@ -696,12 +696,16 @@ def test_retention_expiry_blocks_key_recovery_and_retry(storage, monkeypatch, ex
             runtime.execute(CTX, "submit", {})
         assert len(lookups) == (1 if expiry_point == "during_lookup" else 0)
         assert len(dispatches) == 1
-        if expiry_point != "before_claim":
-            record = reopened.load(SCOPE, operation_id)
-            assert record.state == OperationState.RECONCILIATION_REQUIRED
-            confirmed = reopened.reconcile(OPERATOR, record, proof)
-            with pytest.raises(ExternalOperationConflict, match="expired or unverified"):
-                runtime.authorize_retry(OPERATOR, confirmed, tool_name="submit", evidence=proof)
+        record = reopened.require_manual_review(OPERATOR, operation_id)
+        assert record.state == OperationState.RECONCILIATION_REQUIRED
+        assert record.attempt == 1
+        (event,) = reopened.audit(OPERATOR, operation_id, after_version=record.version - 1)
+        assert event.state == OperationState.RECONCILIATION_REQUIRED
+        assert event.recorded_at == deadline
+        confirmed = reopened.reconcile(OPERATOR, record, proof)
+        assert confirmed.state == OperationState.FAILED_NO_EFFECT
+        with pytest.raises(ExternalOperationConflict, match="expired or unverified"):
+            runtime.authorize_retry(OPERATOR, confirmed, tool_name="submit", evidence=proof)
 
 
 def test_v1_upgrade_preserves_prior_dispatch_without_inventing_retention(tmp_path):
@@ -786,3 +790,83 @@ def test_approved_operation_retry_requires_fresh_approval(storage):
         )
         assert runtime.execute(CTX, "submit", {}) == {"receipt": "accepted"}
     assert requests[0] == requests[1]
+
+
+@pytest.mark.parametrize("entry", ["approval", "worker_waiting", "worker_approved", "operator"])
+def test_expired_approval_gated_retry_can_be_manually_reconciled(storage, monkeypatch, entry):
+    import time
+
+    from agent_engineering.execution import ToolExecutionPreviouslyFailed
+
+    path, leases, ledger = storage
+    clock = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    dispatches, lookups = [], []
+    proof = ExternalOutcome(OperationState.FAILED_NO_EFFECT, PROOF, quiescent=True)
+
+    def dispatch(request, arguments):
+        dispatches.append(request)
+        return proof
+
+    def lookup(request):
+        lookups.append(request)
+        return proof
+
+    runtime = replace(
+        binding(ledger, contract(dispatch, lookup=lookup, retention_seconds=10)),
+        approval_required=lambda scope, name: True,
+    )
+    with tool_ledger_worker_lease(str(path), leases.acquire("run", "worker", 120)):
+        with pytest.raises(ToolOutcomeUnknown, match="awaiting_approval"):
+            runtime.execute(CTX, "submit", {})
+        operation_id = identity().operation_id
+        payload_digest = ledger.inspect(OPERATOR, operation_id).payload_digest
+
+        def approve():
+            return ledger.approve(
+                OPERATOR,
+                operation_id,
+                payload_digest,
+                allow=True,
+                expires_at=clock[0] + 30,
+            )
+
+        assert approve().state == OperationState.APPROVED
+        with pytest.raises(ToolExecutionPreviouslyFailed, match="failed_no_effect"):
+            runtime.execute(CTX, "submit", {})
+        confirmed = ledger.load(SCOPE, operation_id)
+        pending = runtime.authorize_retry(OPERATOR, confirmed, tool_name="submit", evidence=proof)
+        assert pending.state == OperationState.AWAITING_APPROVAL
+        if entry == "worker_approved":
+            pending = approve()
+            assert pending.state == OperationState.APPROVED
+
+        clock[0] = pending.retention_expires_at
+        if entry == "approval":
+            assert approve().state == OperationState.RECONCILIATION_REQUIRED
+        elif entry == "operator":
+            assert ledger.require_manual_review(OPERATOR, operation_id).state == (
+                OperationState.RECONCILIATION_REQUIRED
+            )
+        with pytest.raises(ToolOutcomeUnknown, match="expired or unverified"):
+            runtime.execute(CTX, "submit", {})
+
+        review = ledger.require_manual_review(OPERATOR, operation_id)
+        assert review.state == OperationState.RECONCILIATION_REQUIRED
+        assert review.attempt == 1
+        (event,) = ledger.audit(OPERATOR, operation_id, after_version=pending.version)
+        assert event.state == OperationState.RECONCILIATION_REQUIRED
+        assert event.recorded_at == clock[0]
+        assert event.actor_id == (
+            OPERATOR.actor_id if entry in ("approval", "operator") else SCOPE.actor_id
+        )
+        assert ledger.reconcile(OPERATOR, review, proof).state == OperationState.FAILED_NO_EFFECT
+        with pytest.raises(ExternalOperationConflict, match="expired or unverified"):
+            runtime.authorize_retry(
+                OPERATOR,
+                ledger.load(SCOPE, operation_id),
+                tool_name="submit",
+                evidence=proof,
+            )
+    assert len(dispatches) == 1
+    assert not lookups

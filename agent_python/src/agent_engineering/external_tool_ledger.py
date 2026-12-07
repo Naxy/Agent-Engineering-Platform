@@ -593,14 +593,38 @@ class SQLiteExternalToolLedger:
             retention_deadline,
         )
 
+    def _expire_pending_retry(
+        self,
+        db: sqlite3.Connection,
+        scope: ExternalToolScope,
+        row: sqlite3.Row,
+        now: float,
+    ) -> ExternalOperation | None:
+        # Only a pending retry can be revoked here. An executing attempt may
+        # still be in flight and keeps the ordinary recovery/fencing rules.
+        if (
+            row["attempt"]
+            and row["state"]
+            in (
+                OperationState.AWAITING_APPROVAL,
+                OperationState.APPROVED,
+                OperationState.INTENT_RECORDED,
+            )
+            and (not row["retention_bound"] or not self._record(row).retention_active(now))
+        ):
+            return self._change(db, scope, row, OperationState.RECONCILIATION_REQUIRED, now=now)
+        return None
+
     def claim(self, scope: ExternalToolScope, operation_id: str) -> ExternalOperation | None:
         with self._transaction() as db:
             worker = self._worker(db, scope)
             row = self._row(db, scope, operation_id)
-            if row is None or row["actor_id"] != scope.actor_id or not row["retention_bound"]:
+            if row is None or row["actor_id"] != scope.actor_id:
                 return None
             now = time.time()
-            if row["attempt"] and not self._record(row).retention_active(now):
+            if self._expire_pending_retry(db, scope, row, now) is not None:
+                return None
+            if not row["retention_bound"]:
                 return None
             expires = row["approval_expires_at"]
             if row["state"] == OperationState.AWAITING_APPROVAL and expires <= now:
@@ -684,10 +708,11 @@ class SQLiteExternalToolLedger:
             ):
                 raise ExternalOperationConflict("external approval unavailable")
             now = time.time()
+            expired = self._expire_pending_retry(db, scope, row, now)
+            if expired is not None:
+                return expired
             if row["approval_expires_at"] <= now:
                 return self._change(db, scope, row, OperationState.APPROVAL_EXPIRED)
-            if allow and row["attempt"] and not self._record(row).retention_active(now):
-                raise ExternalOperationConflict("external tool key retention expired or unverified")
             if allow and not (now < expires_at <= row["approval_expires_at"]):
                 raise ValueError("invalid external approval expiry")
             state = OperationState.APPROVED if allow else OperationState.REJECTED
@@ -791,7 +816,12 @@ class SQLiteExternalToolLedger:
             raise ExternalOperationConflict("external operation unavailable")
         with self._transaction() as db:
             row = self._row(db, scope, operation_id)
-            if row is None or row["state"] not in (
+            if row is None:
+                raise ExternalOperationConflict("external reconciliation unavailable")
+            expired = self._expire_pending_retry(db, scope, row, time.time())
+            if expired is not None:
+                return expired
+            if row["state"] not in (
                 OperationState.EXECUTING,
                 OperationState.OUTCOME_UNKNOWN,
                 OperationState.RECONCILIATION_REQUIRED,

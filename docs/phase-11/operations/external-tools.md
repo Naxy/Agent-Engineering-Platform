@@ -60,6 +60,10 @@ extends that deadline. At expiry, automatic key lookup, retry authorization and
 dispatch of an already-authorized retry are blocked. A lookup result received
 after expiry does not resolve the operation automatically. Manual resolution
 requires evidence that independently identifies the original target operation.
+If an authorized retry expires while queued or awaiting approval, the next
+claim, approval attempt or `require_manual_review` call records
+`RECONCILIATION_REQUIRED`. An approval call can return this state instead of
+granting approval. Use that record's version for manual reconciliation.
 
 An adapter must honor transport timeouts even when the Agent stops waiting.
 The Worker can mark a timed-out call uncertain while target I/O is still active.
