@@ -68,13 +68,13 @@ Explicit Jon approval remains required before:
 - Phase 11.1-C merged via [#117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) at `4e73f83597217e81282de8c857d834c4a3586685`; reported post-merge regression: 110 focused, 759 full, 3 Windows symlink permission skips, Ruff passed.
 - Phase 11.1-D merged via [#119](https://github.com/Naxy/Agent-Engineering-Platform/pull/119) at `aa2b7925bf77404e742b71a7c6374ced501d6cb8`; reported post-merge regression: 115 focused, 764 full, 3 skips, Ruff passed.
 - Phase 11.1-E merged via [#120](https://github.com/Naxy/Agent-Engineering-Platform/pull/120) at `1e50163c79e4130f636f9f95da6524bc5fe9cc17`; reported post-merge regression: 78 focused, 773 full, 3 skips, Ruff passed. [Post-merge acceptance PR #121](https://github.com/Naxy/Agent-Engineering-Platform/pull/121) records the evidence and is still Draft.
-- Latest verified remote `main` SHA: `1e50163c79e4130f636f9f95da6524bc5fe9cc17`. GitHub Actions has not executed test steps due to billing restrictions; remote CI remains unverified.
+- Latest verified remote `main` SHA: `102b1b0576a987b8f496288d69a03d06a3b69aad`, merging Phase 11.2 design PR #124. Historical GitHub Actions runs were blocked by billing. Phase 11.2 uses local acceptance.
 
 ## Immediate next actions
 
 1. Phase 11.1-F is merged through [PR #123](https://github.com/Naxy/Agent-Engineering-Platform/pull/123). Implementation merge base is `a5463c2aaedb1aa806b033f46884a430aadf6293`.
 2. Jon approved the four Phase 11.2 design decisions on 2026-12-07: minimal trusted-host approval hook; explicit target idempotency retention; trusted-host reconciliation API only; dedicated `external_tool_operations` ledger. The approved contract is in [Phase 11.2 design](phase-11/11.2-external-tool-side-effects.md).
-3. [Design PR #124](https://github.com/Naxy/Agent-Engineering-Platform/pull/124) records the protocol, approved decisions and implementation workstreams. Keep it separate from the implementation PR; do not merge without normal review/authorization.
+3. [Design PR #124](https://github.com/Naxy/Agent-Engineering-Platform/pull/124) is merged. The separate implementation branch is `codex/phase-11-2-external-tool-implementation`. See the [operator runbook](phase-11/operations/external-tools.md) for authorization, explicit retry and migration boundaries. Jon retains merge authorization for the implementation.
 4. Implementation workstreams: A) dedicated operation ledger and state machine; B) capability declarations and target adapters; C) sync/async Agent recovery integration; D) trusted-host approval/reconciliation APIs only where authenticated principal context exists; E) deterministic fault injection, migrations and full regression.
 5. Preserve the no-blind-retry invariant: a negative point-in-time lookup is insufficient while the original request may still arrive. Require target deduplication or proof of absence and quiescence.
 6. Track the separate 11.1-F P2 follow-up: replace implicit SQLite `rowid` lifecycle ordering with an explicit durable ordering key and VACUUM/reopen regression. This is not a Phase 11.2 release blocker.
