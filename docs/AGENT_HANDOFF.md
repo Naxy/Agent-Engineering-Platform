@@ -73,7 +73,8 @@ Explicit Jon approval remains required before:
 ## Immediate next actions
 
 1. Review **Phase 11.1-F — Budget audit and operator workflows** on
-   `codex/phase-11-1-f-budget-audit-operations`. The [specification and acceptance](phase-11/11.1-f-budget-audit-operations.md)
+   `codex/phase-11-1-f-budget-audit-operations` at [Draft PR #123](https://github.com/Naxy/Agent-Engineering-Platform/pull/123).
+   The [specification and acceptance](phase-11/11.1-f-budget-audit-operations.md)
    and [operator runbook](phase-11/operations/budget-operations.md) describe the implementation.
 2. The implementation branch is based on the verified main. The original working branch
    and existing stash were preserved.
