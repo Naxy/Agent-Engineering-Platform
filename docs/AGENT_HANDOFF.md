@@ -3,7 +3,7 @@
 **Repository:** `Naxy/Agent-Engineering-Platform`  
 **Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
 **Canonical entry point:** this file  
-**Last verified against GitHub:** 2026-12-07
+**Last verified against GitHub:** 2026-12-08
 
 ## Start here — mandatory Codex startup procedure
 
@@ -73,7 +73,6 @@ Explicit Jon approval remains required before:
 
 ## Immediate next actions
 
-1. 小G independently checks Phase 11.2 merged code, operational documentation and post-merge evidence.
-2. Codex drafts the Phase 11.3 plan for Spring trusted identity, Python authorization and tenant audit.
-3. 小G independently reviews that plan. Begin runtime implementation after resolving the plan review findings.
-4. Track the separate Phase 11.1-F budget lifecycle audit ordering follow-up.
+1. [Draft PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127) carries the Phase 11.3 plan. Codex updated the key lifecycle, authorization and revocation model, audit contract and migration matrix following 小G's first design review.
+2. 小G reviews the revised plan before runtime implementation and independently checks the Phase 11.2 merged code, runbook and post-merge evidence.
+3. Track the separate Phase 11.1-F budget lifecycle audit ordering follow-up.
