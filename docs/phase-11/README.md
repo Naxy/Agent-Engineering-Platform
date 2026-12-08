@@ -16,4 +16,4 @@ Phase 11 从已合并的 Phase 10.5 开始，按下列顺序交付。每阶段�
 | 11.4 | 回收服务、Worker drain、数据库运维及恢复 | 11.3 验收 |
 | 11.5 | Trace、日志、指标、告警、压测与生产验收 | 11.4 验收 |
 
-[11.2 设计与验收草案](11.2-external-tool-side-effects.md) · [架构](architecture.md) · [候选 ADR](decisions/ADR-001-production-readiness.md) · [本地验收](acceptance-baseline.md) · [分阶段验收计划](acceptance-plan.md) · [运行手册](operations/README.md)
+[11.2 设计与验收](11.2-external-tool-side-effects.md) · [11.3 实施方案](11.3-trusted-identity.md) · [架构](architecture.md) · [候选 ADR](decisions/ADR-001-production-readiness.md) · [本地验收](acceptance-baseline.md) · [分阶段验收计划](acceptance-plan.md) · [运行手册](operations/README.md)

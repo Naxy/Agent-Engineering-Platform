@@ -1,6 +1,7 @@
 package aep.springhost;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -8,11 +9,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,6 +27,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -111,8 +118,67 @@ class SpringHostTest {
         PythonRunHost host = new PythonRunHost(
                 mapper, new TenantDirectory(mapper, ""), PYTHON,
                 database().toString(), Duration.ofMillis(1), 1);
-        var response = host.exchange("lookup", "alice", "status", mapper.createObjectNode().put("run_id", "missing"));
+        var authentication = UsernamePasswordAuthenticationToken.authenticated(
+                "alice", null, AuthorityUtils.createAuthorityList("ROLE_RUN_READ"));
+        var params = mapper.createObjectNode().put("run_id", "missing");
+        assertThat(host.exchange("lookup", authentication, "cancel", params).path("error").asText())
+                .isEqualTo("forbidden");
+        var response = host.exchange("lookup", authentication, "status", params);
         assertThat(response.path("error").asText()).isEqualTo("host_timeout");
+    }
+
+    @Test
+    void startsChildrenWithFreshKeysAndOnlyAllowedEnvironment() throws Exception {
+        var host = new PythonRunHost(new ObjectMapper(), new TenantDirectory(new ObjectMapper(), ""),
+                PYTHON, database().toString(), Duration.ofSeconds(15), 1);
+        assertThat(System.getenv("AEP_TEST_PARENT_SECRET")).isEqualTo("sentinel");
+        assertThat(System.getenv("PYTHONPATH")).isNotBlank();
+        var observedKeys = new ArrayList<String>();
+        var builders = new ArrayList<ProcessBuilder>();
+        String probe = """
+                import os, sys, tempfile
+                assert 'AEP_TEST_PARENT_SECRET' not in os.environ
+                assert 'PYTHONPATH' not in os.environ
+                assert os.environ.get('PATH')
+                assert tempfile.gettempdir()
+                if os.name == 'nt':
+                    assert os.environ.get('SystemRoot')
+                assert os.environ.get('AEP_RUN_HOST_V2_KEY')
+                sys.stdin.buffer.read()
+                print('ready')
+                """;
+        for (int i = 0; i < 2; i++) {
+            byte[] key = host.freshKey();
+            byte[] response = host.authenticatedExchange(new byte[0], key, builder -> {
+                String encoded = builder.environment().get("AEP_RUN_HOST_V2_KEY");
+                assertThat(Base64.getUrlDecoder().decode(encoded)).containsExactly(key);
+                assertThat(key).hasSize(32);
+                observedKeys.add(encoded);
+                builders.add(builder);
+                builder.command(List.of(PYTHON, "-c", probe));
+                return builder.start();
+            });
+            assertThat(new String(response, StandardCharsets.UTF_8).strip()).isEqualTo("ready");
+            assertThat(key).containsOnly((byte) 0);
+        }
+        assertThat(observedKeys).doesNotHaveDuplicates();
+        assertThat(builders).allSatisfy(builder ->
+                assertThat(builder.environment()).doesNotContainKey("AEP_RUN_HOST_V2_KEY"));
+    }
+
+    @Test
+    void clearsKeyWhenChildCannotStart() throws Exception {
+        var host = new PythonRunHost(new ObjectMapper(), new TenantDirectory(new ObjectMapper(), ""),
+                PYTHON, database().toString(), Duration.ofSeconds(15), 1);
+        byte[] key = host.freshKey();
+        var attempted = new AtomicReference<ProcessBuilder>();
+        assertThatThrownBy(() -> host.authenticatedExchange(new byte[0], key, builder -> {
+            attempted.set(builder);
+            assertThat(builder.environment()).containsKey("AEP_RUN_HOST_V2_KEY");
+            throw new IOException("simulated process launch failure");
+        })).isInstanceOf(IOException.class);
+        assertThat(attempted.get().environment()).doesNotContainKey("AEP_RUN_HOST_V2_KEY");
+        assertThat(key).containsOnly((byte) 0);
     }
 
     private static Path database() {

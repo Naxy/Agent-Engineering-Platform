@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -26,10 +26,15 @@ from agent_engineering.queue import (
     SQLiteRunQueue,
     TenantQuotaExceeded,
 )
-
-_METHODS = frozenset({"submit", "status", "result", "cancel"})
-_MAX_FRAME = 64 * 1024
-_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+from agent_engineering.trusted_run_channel import (
+    ACTIONS,
+    IDENTIFIER,
+    KEY_ENV,
+    PAYLOAD_LIMIT,
+    WIRE_LIMIT,
+    decode_frame,
+    decode_key,
+)
 
 
 class RunHostJsonAdapter:
@@ -40,7 +45,7 @@ class RunHostJsonAdapter:
         self.checkpoints = SQLiteFencedCheckpointStore(database)
 
     def handle(self, frame: bytes) -> bytes:
-        if len(frame) > _MAX_FRAME:
+        if len(frame) > PAYLOAD_LIMIT:
             return _response(None, error="request_too_large")
         request_id = None
         try:
@@ -66,26 +71,34 @@ class RunHostJsonAdapter:
                 tenant = _object(principal["tenant"], {"id", "max_outstanding"})
                 tenant_id = _string(tenant["id"], limit=128)
                 max_outstanding = tenant["max_outstanding"]
-                if _RUN_ID.fullmatch(tenant_id) is None or (
+                if IDENTIFIER.fullmatch(tenant_id) is None or (
                     type(max_outstanding) is not int or not 1 <= max_outstanding <= 100_000
                 ):
                     return _response(request_id, error="invalid_request")
             permissions = principal["permissions"]
             if (
                 not isinstance(permissions, list)
-                or any(not isinstance(item, str) or item not in _METHODS for item in permissions)
+                or any(not isinstance(item, str) or item not in ACTIONS for item in permissions)
             ):
                 return _response(request_id, error="invalid_request")
         except (ValueError, RecursionError):
             return _response(request_id, error="invalid_request")
-        if method not in _METHODS:
+        if method not in ACTIONS:
             return _response(request_id, error="unknown_method")
         if method not in permissions:
             return _response(request_id, error="forbidden")
+        return self.dispatch(
+            request_id, method, request["params"], actor, tenant_id, max_outstanding,
+        )
+
+    def dispatch(
+        self, request_id: str, method: str, params: object, actor: str,
+        tenant_id: str | None, max_outstanding: int | None,
+    ) -> bytes:
         try:
             return _response(
                 request_id,
-                result=self._dispatch(method, request["params"], actor, tenant_id, max_outstanding),
+                result=self._dispatch(method, params, actor, tenant_id, max_outstanding),
             )
         except KeyError:
             return _response(request_id, error="not_found")
@@ -105,7 +118,7 @@ class RunHostJsonAdapter:
         fields = {"run_id", "input"} if method == "submit" else {"run_id"}
         params = _object(raw_params, fields)
         identifier = _string(params["run_id"], limit=128)
-        if _RUN_ID.fullmatch(identifier) is None:
+        if IDENTIFIER.fullmatch(identifier) is None:
             raise ValueError("run ID must be a URL-safe identifier")
         scope = actor if tenant_id is None else tenant_id
         prefix = "spring-" if tenant_id is None else "spring-tenant-"
@@ -146,15 +159,39 @@ class RunHostJsonAdapter:
 
 
 def main() -> None:
+    encoded_key = os.environ.pop(KEY_ENV, None)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--mode", choices=("trusted-v2", "legacy-local"), required=True)
     args = parser.parse_args()
-    args.db.parent.mkdir(parents=True, exist_ok=True)
-    adapter = RunHostJsonAdapter(args.db)
     source, destination = sys.stdin.buffer, sys.stdout.buffer
-    # The Java host starts one local process per exchange.
-    line = source.readline(_MAX_FRAME + 2).removesuffix(b"\n")
-    destination.write(adapter.handle(line) + b"\n")
+    if args.mode == "legacy-local" and encoded_key is not None:
+        parser.error("legacy-local cannot use trusted channel configuration")
+    if args.mode == "trusted-v2":
+        try:
+            key = decode_key(encoded_key or "")
+            del encoded_key
+            line = source.readline(WIRE_LIMIT + 2)
+            if not line.endswith(b"\n") or len(line) > WIRE_LIMIT + 1 or source.read(1):
+                raise ValueError("invalid frame boundary")
+            request = decode_frame(line[:-1], key)
+            del key, line
+        except (ValueError, RecursionError):
+            destination.write(_response(None, error="invalid_request") + b"\n")
+            destination.flush()
+            return
+        args.db.parent.mkdir(parents=True, exist_ok=True)
+        adapter = RunHostJsonAdapter(args.db)
+        response = adapter.dispatch(
+            request.id, request.action, request.params, request.actor,
+            request.tenant, request.max_outstanding,
+        )
+    else:
+        args.db.parent.mkdir(parents=True, exist_ok=True)
+        adapter = RunHostJsonAdapter(args.db)
+        line = source.readline(PAYLOAD_LIMIT + 2).removesuffix(b"\n")
+        response = adapter.handle(line)
+    destination.write(response + b"\n")
     destination.flush()
 
 
