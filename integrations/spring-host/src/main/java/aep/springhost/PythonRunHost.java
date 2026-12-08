@@ -27,6 +27,8 @@ class PythonRunHost {
     private static final String KEY_ENV = "AEP_RUN_HOST_V2_KEY";
     private static final byte[] DOMAIN = "aep.run-host.request.v2\0".getBytes(StandardCharsets.US_ASCII);
     private static final Base64.Encoder BASE64URL = Base64.getUrlEncoder().withoutPadding();
+    private static final List<String> CHILD_ENV = List.of(
+            "PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE");
     private final SecureRandom random = new SecureRandom();
     private final ObjectMapper mapper;
     private final List<String> command;
@@ -80,7 +82,8 @@ class PythonRunHost {
             if (payload.length > 64 * 1024) {
                 return error(id, "request_too_large");
             }
-            JsonNode response = mapper.readTree(authenticatedExchange(payload));
+            JsonNode response = mapper.readTree(authenticatedExchange(
+                    payload, freshKey(), ProcessBuilder::start));
             if (response == null || !response.isObject()
                     || !response.path("version").isIntegralNumber()
                     || response.path("version").intValue() != 1
@@ -102,10 +105,19 @@ class PythonRunHost {
         }
     }
 
-    private byte[] authenticatedExchange(byte[] payload)
-            throws IOException, InterruptedException, TimeoutException {
+    byte[] freshKey() {
         byte[] key = new byte[32];
         random.nextBytes(key);
+        return key;
+    }
+
+    @FunctionalInterface
+    interface ChildStarter {
+        Process start(ProcessBuilder builder) throws IOException;
+    }
+
+    byte[] authenticatedExchange(byte[] payload, byte[] key, ChildStarter starter)
+            throws IOException, InterruptedException, TimeoutException {
         ProcessBuilder builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
         Process child;
         byte[] frame;
@@ -116,8 +128,16 @@ class PythonRunHost {
             frame = mapper.writeValueAsBytes(mapper.createObjectNode().put("version", 2)
                     .put("payload", BASE64URL.encodeToString(payload))
                     .put("mac", BASE64URL.encodeToString(mac.doFinal(payload))));
+            var environment = builder.environment();
+            environment.clear();
+            for (String name : CHILD_ENV) {
+                String value = System.getenv(name);
+                if (value != null) {
+                    environment.put(name, value);
+                }
+            }
             builder.environment().put(KEY_ENV, BASE64URL.encodeToString(key));
-            child = builder.start();
+            child = starter.start(builder);
         } catch (NoSuchAlgorithmException | InvalidKeyException exception) {
             throw new IOException("Run host authentication unavailable", exception);
         } finally {

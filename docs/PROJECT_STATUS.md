@@ -32,6 +32,10 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 2026-12-08 A 阶段本地验收：受测实现提交 `e6d2f017a768bac07de601e24c5643141847c841`，已通过 [实施草稿 PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) 提交小G独立审查。可信帧与 JSON 宿主专项在 Python 3.14.10 和 3.11.18 上各 16 通过；全量 827 通过、3 项因 Windows 符号链接权限跳过、0 失败。Ruff 和 Git diff 检查通过。Maven 5 项通过，覆盖 Spring Security 与真实 Java→Python 子进程。全量启用本机 Java 和 Docker 29.9.3。GitHub Actions 未运行。
 
+小G首轮实施审查要求收紧 Python 子进程环境并验证 JVM 密钥生命周期。已采用系统变量允许列表，并补测哨兵变量隔离、连续启动使用不同 32 字节密钥、启动成功和失败后清理环境与字节数组。A 阶段继续沿用原有租户命名空间，B 阶段负责同租户对象授权。
+
+复审修订本地验收：Maven 7 项、打包 JAR 本机 HTTP 5 项、Python 专项 16 项通过。首次并行验收有一项既有崩溃恢复测试失败，单独复跑 1 项通过，随后串行全量 827 通过、3 项 Windows 符号链接权限跳过、0 失败。Ruff 和 Git diff 检查通过。等待小G复审。
+
 **单独跟踪的技术债。** 11.1-F 生命周期审计需评估显式持久化顺序字段，并增加 VACUUM 和重开数据库的回归测试。
 
 自主协作规范：[AI_ENGINEERING_AUTONOMY.md](AI_ENGINEERING_AUTONOMY.md) · 统一接管入口：[AGENT_HANDOFF.md](AGENT_HANDOFF.md)

@@ -53,6 +53,7 @@
                 <configuration>
                     <environmentVariables>
                         <PYTHONPATH>${project.basedir}/../../agent_python/src</PYTHONPATH>
+                        <AEP_TEST_PARENT_SECRET>sentinel</AEP_TEST_PARENT_SECRET>
                     </environmentVariables>
                 </configuration>
             </plugin>

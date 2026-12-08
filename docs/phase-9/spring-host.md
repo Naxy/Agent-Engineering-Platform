@@ -1,7 +1,7 @@
 # Phase 9 · Spring Boot 宿主
 
 Spring Boot 提供 HTTP 认证与授权，通过共享 Java JSON Lines 管道向本机
-Python 宿主发送 version 1 请求。Python 沿用 SQLite 任务队列、租约、检查点
+Python 宿主发送已认证的 v2 请求。HTTP 接口继续使用 v1。Python 沿用 SQLite 任务队列、租约、检查点
 和执行账本。Java 返回后，独立的 Python worker 继续处理已提交任务。
 
 ## 本地启动
@@ -28,6 +28,8 @@ java -jar integrations/spring-host/target/spring-host-0.1.0.jar
 
 Spring 可通过 `AEP_HOST_PYTHON` 选择 Python 可执行文件，通过 `AEP_HOST_DATABASE`
 选择数据库。Java 与 worker 必须指向同一数据库文件，跨启动目录部署时使用绝对路径。
+请使用已安装本项目的解释器。Spring 仅传递基本系统环境变量和本次请求密钥，
+父进程的 `PYTHONPATH` 和模型凭据不会传给请求子进程。
 `AEP_HOST_TIMEOUT` 设置单次管道超时，默认 `5s`。
 `AEP_HOST_MAX_CONCURRENT` 设置并发上限，默认 8。
 同一队列上的所有 worker 都需要启用干预才能处理运行中取消。
