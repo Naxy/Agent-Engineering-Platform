@@ -5,11 +5,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import java.security.Principal;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -30,7 +30,7 @@ class RunController {
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<JsonNode> submit(HttpServletRequest request, Principal principal) throws IOException {
+    ResponseEntity<JsonNode> submit(HttpServletRequest request, Authentication principal) throws IOException {
         String id = UUID.randomUUID().toString();
         byte[] body = request.getInputStream().readNBytes(MAX_BODY + 1);
         if (body.length > MAX_BODY) {
@@ -41,34 +41,34 @@ class RunController {
             if (params == null || !params.isObject()) {
                 return response(host.error(id, "invalid_request"), HttpStatus.ACCEPTED);
             }
-            return response(host.exchange(id, principal.getName(), "submit", params), HttpStatus.ACCEPTED);
+            return response(host.exchange(id, principal, "submit", params), HttpStatus.ACCEPTED);
         } catch (JsonProcessingException exception) {
             return response(host.error(id, "invalid_request"), HttpStatus.ACCEPTED);
         }
     }
 
     @GetMapping("/{runId}")
-    ResponseEntity<JsonNode> status(@PathVariable String runId, Principal principal) {
+    ResponseEntity<JsonNode> status(@PathVariable String runId, Authentication principal) {
         return response(call("status", runId, principal), HttpStatus.OK);
     }
 
     @GetMapping("/{runId}/result")
-    ResponseEntity<JsonNode> result(@PathVariable String runId, Principal principal) {
+    ResponseEntity<JsonNode> result(@PathVariable String runId, Authentication principal) {
         JsonNode response = call("result", runId, principal);
         HttpStatus status = response.path("result").isNull() ? HttpStatus.ACCEPTED : HttpStatus.OK;
         return response(response, status);
     }
 
     @DeleteMapping("/{runId}")
-    ResponseEntity<JsonNode> cancel(@PathVariable String runId, Principal principal) {
+    ResponseEntity<JsonNode> cancel(@PathVariable String runId, Authentication principal) {
         JsonNode response = call("cancel", runId, principal);
         HttpStatus status = "cancelling".equals(response.path("result").path("status").asText())
                 ? HttpStatus.ACCEPTED : HttpStatus.OK;
         return response(response, status);
     }
 
-    private JsonNode call(String method, String runId, Principal principal) {
-        return host.exchange(UUID.randomUUID().toString(), principal.getName(), method,
+    private JsonNode call(String method, String runId, Authentication principal) {
+        return host.exchange(UUID.randomUUID().toString(), principal, method,
                 mapper.createObjectNode().put("run_id", runId));
     }
 

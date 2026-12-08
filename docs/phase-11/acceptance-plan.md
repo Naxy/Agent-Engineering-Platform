@@ -32,3 +32,7 @@ Phase 11.2 复审增加两条重试路径验收。自动 lookup 与人工 reconc
 | E | 真实 Spring HTTP 认证经管道执行权限矩阵，并运行 Python 专项及全量、Ruff、Maven 与真实 Docker 回归。 |
 
 [详细契约与迁移决策](11.3-trusted-identity.md#必须验证)
+
+B–D 验收覆盖每个授权库连接显式启用 `recursive_triggers`，并测试版本和审计表的
+普通 INSERT、冲突 REPLACE、UPDATE 和 DELETE 行为。测试当前指针只可在授权变更
+事务内由 v 推进到 v+1。owner 范围必须以成员复合外键直接绑定 grant 的受让主体。

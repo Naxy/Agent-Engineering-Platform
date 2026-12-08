@@ -5,15 +5,29 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeoutException;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
 @Component
 class PythonRunHost {
+    private static final String KEY_ENV = "AEP_RUN_HOST_V2_KEY";
+    private static final byte[] DOMAIN = "aep.run-host.request.v2\0".getBytes(StandardCharsets.US_ASCII);
+    private static final Base64.Encoder BASE64URL = Base64.getUrlEncoder().withoutPadding();
+    private final SecureRandom random = new SecureRandom();
     private final ObjectMapper mapper;
     private final List<String> command;
     private final Duration timeout;
@@ -32,12 +46,17 @@ class PythonRunHost {
         }
         this.mapper = mapper;
         this.tenants = tenants;
-        this.command = List.of(python, "-m", "agent_engineering.run_host_json", "--db", database);
+        this.command = List.of(python, "-m", "agent_engineering.run_host_json",
+                "--mode", "trusted-v2", "--db", database);
         this.timeout = timeout;
         this.capacity = new Semaphore(maxConcurrent);
     }
 
-    JsonNode exchange(String id, String actor, String method, JsonNode params) {
+    JsonNode exchange(String id, Authentication authentication, String method, JsonNode params) {
+        if (!allows(authentication, method)) {
+            return error(id, "forbidden");
+        }
+        String actor = authentication.getName();
         TenantDirectory.Tenant tenant = tenants.resolve(actor);
         if (tenants.enabled() && tenant == null) {
             return error(id, "forbidden");
@@ -46,20 +65,22 @@ class PythonRunHost {
             return error(id, "busy");
         }
         try {
-            ObjectNode frame = mapper.createObjectNode();
-            ObjectNode principal = frame.putObject("principal").put("actor", actor);
-            principal.putArray("permissions").add(method);
-            if (tenant != null) {
+            ObjectNode request = mapper.createObjectNode().put("id", id).put("method", method);
+            request.set("params", params);
+            ObjectNode principal = request.putObject("principal").put("actor", actor)
+                    .put("kind", "human").put("action", method).put("policy_version", 0)
+                    .put("scope", tenant == null ? "owner" : "tenant");
+            if (tenant == null) {
+                principal.putNull("tenant");
+            } else {
                 principal.putObject("tenant").put("id", tenant.id())
                         .put("max_outstanding", tenant.maxOutstanding());
             }
-            frame.putObject("request").put("version", 1).put("id", id)
-                    .put("method", method).set("params", params);
-            byte[] request = mapper.writeValueAsBytes(frame);
-            if (request.length > 64 * 1024) {
+            byte[] payload = mapper.writeValueAsBytes(request);
+            if (payload.length > 64 * 1024) {
                 return error(id, "request_too_large");
             }
-            JsonNode response = mapper.readTree(CodingHostPipe.exchangeOnce(command, request, timeout));
+            JsonNode response = mapper.readTree(authenticatedExchange(payload));
             if (response == null || !response.isObject()
                     || !response.path("version").isIntegralNumber()
                     || response.path("version").intValue() != 1
@@ -79,6 +100,45 @@ class PythonRunHost {
         } finally {
             capacity.release();
         }
+    }
+
+    private byte[] authenticatedExchange(byte[] payload)
+            throws IOException, InterruptedException, TimeoutException {
+        byte[] key = new byte[32];
+        random.nextBytes(key);
+        ProcessBuilder builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
+        Process child;
+        byte[] frame;
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            mac.update(DOMAIN);
+            frame = mapper.writeValueAsBytes(mapper.createObjectNode().put("version", 2)
+                    .put("payload", BASE64URL.encodeToString(payload))
+                    .put("mac", BASE64URL.encodeToString(mac.doFinal(payload))));
+            builder.environment().put(KEY_ENV, BASE64URL.encodeToString(key));
+            child = builder.start();
+        } catch (NoSuchAlgorithmException | InvalidKeyException exception) {
+            throw new IOException("Run host authentication unavailable", exception);
+        } finally {
+            builder.environment().remove(KEY_ENV);
+            Arrays.fill(key, (byte) 0);
+        }
+        return CodingHostPipe.exchangeOnce(child, frame, timeout);
+    }
+
+    private static boolean allows(Authentication authentication, String method) {
+        String authority = switch (method) {
+            case "submit" -> "ROLE_RUN_SUBMIT";
+            case "status", "result" -> "ROLE_RUN_READ";
+            case "cancel" -> "ROLE_RUN_CANCEL";
+            default -> "";
+        };
+        return authentication != null && authentication.isAuthenticated()
+                && !(authentication instanceof AnonymousAuthenticationToken)
+                && !authority.isEmpty()
+                && authentication.getAuthorities().stream()
+                        .anyMatch(granted -> authority.equals(granted.getAuthority()));
     }
 
     ObjectNode error(String id, String code) {

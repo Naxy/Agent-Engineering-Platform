@@ -52,6 +52,12 @@ public final class CodingHostPipe {
         Process child = new ProcessBuilder(command)
                 .redirectError(ProcessBuilder.Redirect.INHERIT)
                 .start();
+        return exchangeOnce(child, request, timeout);
+    }
+
+    /** Exchange a single frame with a child already started by an authenticated transport. */
+    public static byte[] exchangeOnce(Process child, byte[] request, Duration timeout)
+            throws IOException, InterruptedException, TimeoutException {
         ExecutorService pipe = Executors.newSingleThreadExecutor();
         try {
             Future<byte[]> exchange = pipe.submit(() -> {

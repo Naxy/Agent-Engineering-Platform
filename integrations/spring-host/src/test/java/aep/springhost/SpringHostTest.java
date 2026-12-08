@@ -22,6 +22,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -111,7 +113,12 @@ class SpringHostTest {
         PythonRunHost host = new PythonRunHost(
                 mapper, new TenantDirectory(mapper, ""), PYTHON,
                 database().toString(), Duration.ofMillis(1), 1);
-        var response = host.exchange("lookup", "alice", "status", mapper.createObjectNode().put("run_id", "missing"));
+        var authentication = UsernamePasswordAuthenticationToken.authenticated(
+                "alice", null, AuthorityUtils.createAuthorityList("ROLE_RUN_READ"));
+        var params = mapper.createObjectNode().put("run_id", "missing");
+        assertThat(host.exchange("lookup", authentication, "cancel", params).path("error").asText())
+                .isEqualTo("forbidden");
+        var response = host.exchange("lookup", authentication, "status", params);
         assertThat(response.path("error").asText()).isEqualTo("host_timeout");
     }
 
