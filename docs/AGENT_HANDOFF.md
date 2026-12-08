@@ -73,6 +73,6 @@ Explicit Jon approval remains required before:
 
 ## Immediate next actions
 
-1. [Draft PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127) carries the Phase 11.3 plan. Codex updated the key lifecycle, authorization and revocation model, audit contract and migration matrix following 小G's first design review.
+1. [Draft PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127) carries the Phase 11.3 plan. The second revision specifies immutable policy version history, transactional pointer updates and database constraints for re-granting revoked permissions. It also clarifies tenant-scoped foreign keys and authorization of requests from stale policy snapshots.
 2. 小G reviews the revised plan before runtime implementation and independently checks the Phase 11.2 merged code, runbook and post-merge evidence.
 3. Track the separate Phase 11.1-F budget lifecycle audit ordering follow-up.
