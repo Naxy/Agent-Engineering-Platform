@@ -455,32 +455,47 @@ class SQLiteRunQueue:
         tenant_id: str | None = None,
         submitted_by: str | None = None,
         max_outstanding: int | None = None,
+        require_owner: bool = False,
+        reserved_run_id: str | None = None,
     ) -> QueueTask:
         _validate_submission(run_id, user_input, max_attempts)
         scoped = (tenant_id, submitted_by, max_outstanding)
         if any(value is not None for value in scoped) and (
             not isinstance(tenant_id, str) or not tenant_id.strip()
             or not isinstance(submitted_by, str) or not submitted_by.strip()
-            or type(max_outstanding) is not int or max_outstanding < 1
+            or (max_outstanding is None and not require_owner)
+            or (max_outstanding is not None and (
+                type(max_outstanding) is not int or max_outstanding < 1
+            ))
         ):
             raise ValueError("tenant submissions require a tenant, actor, and positive limit")
+        if require_owner and tenant_id is None:
+            raise ValueError("owned submissions require a tenant and actor")
         timestamp = _resolve_timestamp(now)
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 """
-                SELECT q.*, t.tenant_id FROM agent_run_queue q
+                SELECT q.*, t.tenant_id, t.submitted_by FROM agent_run_queue q
                 LEFT JOIN agent_run_queue_tenants t ON t.run_id = q.run_id
                 WHERE q.run_id = ?
                 """,
                 (run_id,),
             ).fetchone()
             if row is not None:
+                if require_owner and (
+                    row["tenant_id"] != tenant_id or row["submitted_by"] != submitted_by
+                ):
+                    raise KeyError(run_id)
                 existing = _from_row(row)
                 if row["tenant_id"] != tenant_id or existing.user_input != user_input:
                     raise RunQueueConflict(f"run_id already exists with another payload: {run_id}")
                 return existing
-            if tenant_id is not None:
+            if reserved_run_id is not None and connection.execute(
+                "SELECT 1 FROM agent_run_queue WHERE run_id = ?", (reserved_run_id,),
+            ).fetchone() is not None:
+                raise KeyError(run_id)
+            if max_outstanding is not None:
                 count = connection.execute(
                     """
                     SELECT COUNT(*) FROM agent_run_queue_tenants t
@@ -491,6 +506,7 @@ class SQLiteRunQueue:
                 ).fetchone()[0]
                 if count >= max_outstanding:
                     raise TenantQuotaExceeded("tenant outstanding-run quota reached")
+            if tenant_id is not None:
                 connection.execute(
                     "INSERT INTO agent_run_queue_tenants VALUES (?, ?, ?)",
                     (run_id, tenant_id, submitted_by),
@@ -613,43 +629,61 @@ class SQLiteRunQueue:
         _validate_intervention_input(run_id, request_id, actor, reason)
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            existing = self._intervention(connection, run_id, request_id)
-            if existing is not None:
-                if (existing.requested_by, existing.reason, existing.kind) != (actor, reason, kind):
-                    raise InterventionConflict("request ID already used with different data")
-                return existing
-            task = connection.execute(
-                "SELECT status, lease_expires_at, last_error FROM agent_run_queue WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
-            if task is None:
-                raise KeyError(run_id)
-            allowed = (
-                (QueueTaskStatus.DEAD,) if kind == "recovery"
-                else (QueueTaskStatus.PENDING, QueueTaskStatus.CLAIMED)
-            )
-            if task["status"] not in allowed:
-                raise InterventionConflict(f"run state does not support intervention kind: {kind}")
-            if kind == "recovery" and task["last_error"] == "RunCancelledError":
-                raise InterventionConflict("cancelled runs cannot be redriven")
-            if self._intervention(connection, run_id) is not None:
-                raise InterventionConflict("run already has an active pause request")
-            timestamp = time.time()
-            connection.execute(
-                """
-                INSERT INTO agent_run_interventions(
-                    run_id, request_id, kind, requested_by, reason, requested_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (run_id, request_id, kind, actor, reason, timestamp),
-            )
-            if kind == "cancel" and (
-                task["status"] == QueueTaskStatus.PENDING or task["lease_expires_at"] <= timestamp
-            ):
-                self._finalize_cancellation(connection, run_id, timestamp)
-            return self._require_intervention(connection, run_id, request_id)
+            return self._write_intervention(connection, run_id, request_id, actor, reason, kind)
 
-    def active_intervention(self, run_id: str) -> RunIntervention | None:
+    def cancel_owned_host_run(
+        self, connection: sqlite3.Connection, run_id: str, actor: str,
+    ) -> None:
+        """Cancel within an already authorized host write transaction."""
+        self._write_intervention(
+            connection, run_id, "host-cancellation", actor, "Cancellation requested", "cancel",
+        )
+
+    def _write_intervention(
+        self, connection: sqlite3.Connection, run_id: str, request_id: str,
+        actor: str, reason: str, kind: str,
+    ) -> RunIntervention:
+        existing = self._intervention(connection, run_id, request_id)
+        if existing is not None:
+            if (existing.requested_by, existing.reason, existing.kind) != (actor, reason, kind):
+                raise InterventionConflict("request ID already used with different data")
+            return existing
+        task = connection.execute(
+            "SELECT status, lease_expires_at, last_error FROM agent_run_queue WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()
+        if task is None:
+            raise KeyError(run_id)
+        allowed = (
+            (QueueTaskStatus.DEAD,) if kind == "recovery"
+            else (QueueTaskStatus.PENDING, QueueTaskStatus.CLAIMED)
+        )
+        if task["status"] not in allowed:
+            raise InterventionConflict(f"run state does not support intervention kind: {kind}")
+        if kind == "recovery" and task["last_error"] == "RunCancelledError":
+            raise InterventionConflict("cancelled runs cannot be redriven")
+        if self._intervention(connection, run_id) is not None:
+            raise InterventionConflict("run already has an active pause request")
+        timestamp = time.time()
+        connection.execute(
+            """
+            INSERT INTO agent_run_interventions(
+                run_id, request_id, kind, requested_by, reason, requested_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (run_id, request_id, kind, actor, reason, timestamp),
+        )
+        if kind == "cancel" and (
+            task["status"] == QueueTaskStatus.PENDING or task["lease_expires_at"] <= timestamp
+        ):
+            self._finalize_cancellation(connection, run_id, timestamp)
+        return self._require_intervention(connection, run_id, request_id)
+
+    def active_intervention(
+        self, run_id: str, *, connection: sqlite3.Connection | None = None,
+    ) -> RunIntervention | None:
+        if connection is not None:
+            return self._intervention(connection, run_id)
         with self._connection() as connection:
             return self._intervention(connection, run_id)
 
@@ -910,12 +944,35 @@ class SQLiteRunQueue:
         ):
             raise QueueLeaseLost(f"queue claim lost for run: {task.run_id}")
 
-    def load(self, run_id: str) -> QueueTask | None:
-        with self._connection() as connection:
-            row = connection.execute(
-                "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
-            ).fetchone()
+    def load(
+        self, run_id: str, *, connection: sqlite3.Connection | None = None,
+    ) -> QueueTask | None:
+        if connection is None:
+            with self._connection() as connection:
+                return self.load(run_id, connection=connection)
+        row = connection.execute(
+            "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,),
+        ).fetchone()
         return _from_row(row) if row else None
+
+    @contextmanager
+    def owned_host_run(
+        self, run_id: str, tenant_id: str, actor: str, *, write: bool = False,
+    ) -> Iterator[tuple[sqlite3.Connection, QueueTask]]:
+        """Use one SQLite snapshot for ownership, run state and host operations."""
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            row = connection.execute(
+                """
+                SELECT q.* FROM agent_run_queue q
+                JOIN agent_run_queue_tenants t ON t.run_id = q.run_id
+                WHERE q.run_id = ? AND t.tenant_id = ? AND t.submitted_by = ?
+                """,
+                (run_id, tenant_id, actor),
+            ).fetchone()
+            if row is None:
+                raise KeyError(run_id)
+            yield connection, _from_row(row)
 
     def summarize(self, *, now: float | None = None) -> QueueSummary:
         timestamp = _resolve_timestamp(now)

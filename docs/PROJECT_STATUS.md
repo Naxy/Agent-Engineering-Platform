@@ -24,7 +24,11 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 **Phase 11.2 已合并并完成本地复验。** [实施 PR #126](https://github.com/Naxy/Agent-Engineering-Platform/pull/126) 合并提交 `6c1d28ec73ebb8d9e839c6614eaec4f840f7c62d`。该提交专项 103 通过，全量 817 通过、3 项 Windows 符号链接权限跳过、0 失败，包含 Java 管道和真实 Docker。Maven 5 通过，Ruff 通过，GitHub Actions 未运行。审计账本为 v2，过期待派发重试转入人工核对，现有 JSON 宿主接口未开放外部操作管理。 [设计及验收](phase-11/11.2-external-tool-side-effects.md) · [运维手册](phase-11/operations/external-tools.md)。
 
-**当前工作：Phase 11.3-A 版本化身份通道。** 设计 [PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127) 基于远端 main `6c1d28e`。小G第三轮复审确认设计可进入 A 阶段。独立实施分支为 `codex/phase-11-3-a-trusted-channel`，从受审设计提交 `62b6af4` 开始。A 交付 Spring→Python 认证帧，后续阶段负责对象授权、服务身份、撤权、租户审计及可信库标记。
+**Phase 11.3-A 已合入 main。** [实施 PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) 合并提交 `c8b1b96fab2eeaaaa42cff26cd303468facdfa7a`。小G关闭环境继承与密钥生命周期审查意见，合并基线可信帧与 JSON 宿主专项 16 通过。设计记录保留在随实施进入 main 的 [PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127)。
+
+**当前工作：Phase 11.3-B Python 对象授权。** 分支 `codex/phase-11-3-b-object-authorization` 从 A 的合并提交启动。可信入口按租户和提交人检查对象，独立存放新可信任务的内部键，历史任务需后续显式迁移。
+
+2026-12-08 B 阶段本地验收：受测提交 `3a600a137d4eb4e3ccc393aadca1300675c3143d` 已交付 [草稿 PR #129](https://github.com/Naxy/Agent-Engineering-Platform/pull/129)，待小G独立审查。Python 专项 40 通过，全量 829 通过、3 项 Windows 符号链接权限跳过、0 失败，启用本机 Java 与 Docker 29.9.3。Maven 7 项通过，覆盖 Spring→Python 同租户异主体、跨租户及共享配额。Ruff 和 Git diff 检查通过，GitHub Actions 未运行。
 
 小G第二轮复审指出策略版本历史引用和撤销后重新授权两项阻断，第三轮确认已解决。B–D 验收须检查递归触发器及不可变表冲突替换、策略指针只从 v 推进到 v+1，以及 owner 范围直接绑定受让主体。
 
@@ -185,4 +189,4 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 - Phase 11.1-B 已合并并通过合并后验收。
 - Phase 11.1-C 已合并，合并后回归通过。
 - Phase 11.1-D 已合并并通过合并后回归。
-- Phase 11.1-E、11.1-F 和 11.2 均已合入远端 main。当前推进 Phase 11.3-A 实施交付和独立审查。
+- Phase 11.1-E、11.1-F、11.2 和 11.3-A 均已合入远端 main。当前推进 Phase 11.3-B。
