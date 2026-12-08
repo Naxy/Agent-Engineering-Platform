@@ -74,5 +74,6 @@ Explicit Jon approval remains required before:
 ## Immediate next actions
 
 1. [Draft PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127) carries the Phase 11.3 plan. The second revision specifies immutable policy version history, transactional pointer updates and database constraints for re-granting revoked permissions. It also clarifies tenant-scoped foreign keys and authorization of requests from stale policy snapshots.
-2. [Phase 11.3-A PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) passed independent code review and merged at `c8b1b96fab2eeaaaa42cff26cd303468facdfa7a`. Python object ownership checks are ready for independent review in [Phase 11.3-B draft PR #129](https://github.com/Naxy/Agent-Engineering-Platform/pull/129).
-3. Track the separate Phase 11.1-F budget lifecycle audit ordering follow-up.
+2. [Phase 11.3-A PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) merged at `c8b1b96fab2eeaaaa42cff26cd303468facdfa7a`. [Phase 11.3-B PR #129](https://github.com/Naxy/Agent-Engineering-Platform/pull/129) passed independent review and merged at `0240c263b233c343b494c2af97839eab47bd32cd`.
+3. Phase 11.3-C starts on `codex/phase-11-3-c-service-authorization`. The first work item is the SQLite policy history and transaction checks documented in the [C kickoff](phase-11/11.3-trusted-identity.md#c-阶段启动).
+4. Track the separate Phase 11.1-F budget lifecycle audit ordering follow-up.

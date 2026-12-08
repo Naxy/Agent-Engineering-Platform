@@ -26,9 +26,13 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 **Phase 11.3-A 已合入 main。** [实施 PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) 合并提交 `c8b1b96fab2eeaaaa42cff26cd303468facdfa7a`。小G关闭环境继承与密钥生命周期审查意见，合并基线可信帧与 JSON 宿主专项 16 通过。设计记录保留在随实施进入 main 的 [PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127)。
 
-**当前工作：Phase 11.3-B Python 对象授权。** 分支 `codex/phase-11-3-b-object-authorization` 从 A 的合并提交启动。可信入口按租户和提交人检查对象，独立存放新可信任务的内部键，历史任务需后续显式迁移。
+**Phase 11.3-B 已合入 main。** [PR #129](https://github.com/Naxy/Agent-Engineering-Platform/pull/129) 在受审 HEAD `9b28a79` 通过独立复审，经 Jon 授权合并为 `0240c263b233c343b494c2af97839eab47bd32cd`。可信入口按租户和提交人检查对象。历史 A/v1 任务留待 D 阶段显式迁移。
 
-2026-12-08 B 阶段本地验收：受测提交 `3a600a137d4eb4e3ccc393aadca1300675c3143d` 已交付 [草稿 PR #129](https://github.com/Naxy/Agent-Engineering-Platform/pull/129)，待小G独立审查。Python 专项 40 通过，全量 829 通过、3 项 Windows 符号链接权限跳过、0 失败，启用本机 Java 与 Docker 29.9.3。Maven 7 项通过，覆盖 Spring→Python 同租户异主体、跨租户及共享配额。Ruff 和 Git diff 检查通过，GitHub Actions 未运行。
+合并基线本地复验：Python 专项 40 通过，全量 829 通过、3 项因 Windows 符号链接权限跳过、0 失败。Maven 7 项通过，Ruff 通过。远端 main 已核对，GitHub Actions 未运行。
+
+**当前工作：Phase 11.3-C 服务身份、撤权与外部工具授权。** 从 B 合并提交创建独立分支 `codex/phase-11-3-c-service-authorization`。已确定持久授权、服务身份、Worker 撤权和外部操作的实施顺序及事务验收点。 [C 阶段启动计划](phase-11/11.3-trusted-identity.md#c-阶段启动)
+
+2026-12-08 B 阶段合并前验收：最终受测提交 `9b28a79e6334d8ca812cd5e22e0ba95fbb23776e`，Python 专项 40 通过，全量 829 通过、3 项 Windows 符号链接权限跳过、0 失败，启用本机 Java 与 Docker 29.9.3。Maven 7 项通过，覆盖 Spring→Python 同租户异主体、跨租户及共享配额。Ruff 和 Git diff 检查通过，GitHub Actions 未运行。
 
 小G第二轮复审指出策略版本历史引用和撤销后重新授权两项阻断，第三轮确认已解决。B–D 验收须检查递归触发器及不可变表冲突替换、策略指针只从 v 推进到 v+1，以及 owner 范围直接绑定受让主体。
 
@@ -189,4 +193,4 @@ V2.0 于 2026-12-06 在 `800f33d` 复验。Python 全量 671 通过、3 跳过�
 - Phase 11.1-B 已合并并通过合并后验收。
 - Phase 11.1-C 已合并，合并后回归通过。
 - Phase 11.1-D 已合并并通过合并后回归。
-- Phase 11.1-E、11.1-F、11.2 和 11.3-A 均已合入远端 main。当前推进 Phase 11.3-B。
+- Phase 11.1-E、11.1-F、11.2、11.3-A 和 11.3-B 均已合入远端 main。当前启动 Phase 11.3-C。
