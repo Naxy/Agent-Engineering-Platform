@@ -30,7 +30,7 @@ Phase 11.1-B 已通过 [PR #114](https://github.com/Naxy/Agent-Engineering-Platf
 
 2026-12-08 第二轮方案修订本地回归（仅文档改动）：外部工具、JSON 宿主和账本围栏专项 39 通过。Python 3.14.10 全量 817 通过、3 项因 Windows 符号链接权限跳过、0 失败，使用本机 Java 和 Docker 配置。Ruff 和 Git diff 检查通过。另用临时 SQLite 验证了三个范围的部分唯一索引及授权历史区间。
 
-2026-12-08 A 阶段本地验收：可信帧与 JSON 宿主专项在 Python 3.14.10 和 3.11.18 上各 16 通过；全量 827 通过、3 项因 Windows 符号链接权限跳过、0 失败。Ruff 和 Git diff 检查通过。Maven 5 项通过，覆盖 Spring Security 与真实 Java→Python 子进程。全量启用本机 Java 和 Docker 29.9.3。提交携带 `[skip ci]`，使用本地结果交付独立审查。
+2026-12-08 A 阶段本地验收：受测实现提交 `e6d2f017a768bac07de601e24c5643141847c841`，已通过 [实施草稿 PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) 提交小G独立审查。可信帧与 JSON 宿主专项在 Python 3.14.10 和 3.11.18 上各 16 通过；全量 827 通过、3 项因 Windows 符号链接权限跳过、0 失败。Ruff 和 Git diff 检查通过。Maven 5 项通过，覆盖 Spring Security 与真实 Java→Python 子进程。全量启用本机 Java 和 Docker 29.9.3。GitHub Actions 未运行。
 
 **单独跟踪的技术债。** 11.1-F 生命周期审计需评估显式持久化顺序字段，并增加 VACUUM 和重开数据库的回归测试。
 
