@@ -391,10 +391,13 @@ class SQLiteFencedCheckpointStore:
             )
             return copy.deepcopy(committed)
 
-    def load(self, run_id: str) -> AgentRunState | None:
-        with self._connect() as connection:
-            row = connection.execute(
-                "SELECT state_json FROM agent_checkpoints WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
+    def load(
+        self, run_id: str, *, connection: sqlite3.Connection | None = None,
+    ) -> AgentRunState | None:
+        if connection is None:
+            with self._connect() as connection:
+                return self.load(run_id, connection=connection)
+        row = connection.execute(
+            "SELECT state_json FROM agent_checkpoints WHERE run_id = ?", (run_id,),
+        ).fetchone()
         return AgentRunState.from_dict(json.loads(row["state_json"])) if row else None

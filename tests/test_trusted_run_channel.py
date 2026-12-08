@@ -115,7 +115,7 @@ class Probe:
     def __init__(self, database):
         pass
 
-    def dispatch(self, *args):
+    def dispatch(self, *args, **kwargs):
         child = subprocess.run(
             [sys.executable, "-c", "import os; assert 'AEP_RUN_HOST_V2_KEY' not in os.environ"],
             check=True,

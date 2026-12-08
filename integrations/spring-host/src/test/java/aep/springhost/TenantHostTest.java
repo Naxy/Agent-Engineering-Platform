@@ -53,7 +53,7 @@ class TenantHostTest {
         UserDetailsService tenantTestAccounts() {
             return new InMemoryUserDetailsManager(
                     account("alice", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
-                    account("peer", "RUN_READ"),
+                    account("peer", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
                     account("bob", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
                     account("outsider", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"));
         }
@@ -72,9 +72,12 @@ class TenantHostTest {
         submit("alice", "run-2").andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error").value("tenant_quota_exceeded"));
         mvc.perform(get("/v1/runs/run-1").header("Authorization", auth("peer")))
-                .andExpect(status().isOk());
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/v1/runs/run-1/result").header("Authorization", auth("peer")))
+                .andExpect(status().isNotFound());
         mvc.perform(delete("/v1/runs/run-1").header("Authorization", auth("peer")))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
+        submit("peer", "run-1").andExpect(status().isNotFound());
         mvc.perform(get("/v1/runs/run-1").header("Authorization", auth("bob")))
                 .andExpect(status().isNotFound());
         submit("bob", "run-1").andExpect(status().isAccepted());

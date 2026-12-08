@@ -6,11 +6,12 @@ import argparse
 import hashlib
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
 
-from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
+from agent_engineering.checkpoint import AgentRunState, RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.coding_host_json import (
     _invalid_constant,
     _object,
@@ -35,6 +36,9 @@ from agent_engineering.trusted_run_channel import (
     decode_frame,
     decode_key,
 )
+
+# This internal account-scoped tenant cannot be selected by a trusted tenant frame.
+_LOCAL_OWNER_TENANT = "local:"
 
 
 class RunHostJsonAdapter:
@@ -93,12 +97,14 @@ class RunHostJsonAdapter:
 
     def dispatch(
         self, request_id: str, method: str, params: object, actor: str,
-        tenant_id: str | None, max_outstanding: int | None,
+        tenant_id: str | None, max_outstanding: int | None, *, trusted: bool = False,
     ) -> bytes:
         try:
             return _response(
                 request_id,
-                result=self._dispatch(method, params, actor, tenant_id, max_outstanding),
+                result=self._dispatch(
+                    method, params, actor, tenant_id, max_outstanding, trusted=trusted,
+                ),
             )
         except KeyError:
             return _response(request_id, error="not_found")
@@ -113,7 +119,7 @@ class RunHostJsonAdapter:
 
     def _dispatch(
         self, method: str, raw_params: object, actor: str,
-        tenant_id: str | None, max_outstanding: int | None,
+        tenant_id: str | None, max_outstanding: int | None, *, trusted: bool,
     ) -> dict[str, Any] | None:
         fields = {"run_id", "input"} if method == "submit" else {"run_id"}
         params = _object(raw_params, fields)
@@ -122,24 +128,27 @@ class RunHostJsonAdapter:
             raise ValueError("run ID must be a URL-safe identifier")
         scope = actor if tenant_id is None else tenant_id
         prefix = "spring-" if tenant_id is None else "spring-tenant-"
-        key = prefix + hashlib.sha256(f"{scope}\0{identifier}".encode()).hexdigest()
+        digest = hashlib.sha256(f"{scope}\0{identifier}".encode()).hexdigest()
+        legacy_key, owned_key = prefix + digest, prefix + "owned-" + digest
+        key = owned_key if trusted else legacy_key
+        owner_tenant = (tenant_id or _LOCAL_OWNER_TENANT) if trusted else tenant_id
         if method == "submit":
             task = self.queue.submit(
                 key, _string(params["input"], limit=24 * 1024),
-                tenant_id=tenant_id, submitted_by=actor if tenant_id is not None else None,
-                max_outstanding=max_outstanding,
+                tenant_id=owner_tenant, submitted_by=actor if owner_tenant is not None else None,
+                max_outstanding=max_outstanding, require_owner=trusted,
+                reserved_run_id=legacy_key if trusted else owned_key,
             )
             return self._status(identifier, task)
+        if trusted:
+            assert owner_tenant is not None
+            return self._dispatch_owned(method, identifier, key, owner_tenant, actor)
         task = self.queue.load(key)
         if task is None:
             raise KeyError(identifier)
         state = self.checkpoints.load(key)
         if method == "result":
-            if state is None or state.status != RunStatus.COMPLETED:
-                if task.status == QueueTaskStatus.DEAD:
-                    raise InterventionConflict("run has no result")
-                return None
-            return {"run_id": identifier, "output": state.output or ""}
+            return self._result(identifier, task, state)
         if method == "cancel":
             if state is not None and state.status == RunStatus.COMPLETED:
                 raise InterventionConflict("run already completed")
@@ -148,8 +157,39 @@ class RunHostJsonAdapter:
             assert task is not None
         return self._status(identifier, task)
 
-    def _status(self, identifier: str, task: QueueTask) -> dict[str, Any]:
-        active = self.queue.active_intervention(task.run_id)
+    def _dispatch_owned(
+        self, method: str, identifier: str, key: str, tenant: str, actor: str,
+    ) -> dict[str, Any] | None:
+        with self.queue.owned_host_run(key, tenant, actor, write=method == "cancel") as (
+            connection, task,
+        ):
+            if method == "result":
+                state = self.checkpoints.load(key, connection=connection)
+                return self._result(identifier, task, state)
+            if method == "cancel":
+                state = self.checkpoints.load(key, connection=connection)
+                if state is not None and state.status == RunStatus.COMPLETED:
+                    raise InterventionConflict("run already completed")
+                self.queue.cancel_owned_host_run(connection, key, actor)
+                updated = self.queue.load(key, connection=connection)
+                assert updated is not None
+                task = updated
+            return self._status(identifier, task, connection=connection)
+
+    @staticmethod
+    def _result(
+        identifier: str, task: QueueTask, state: AgentRunState | None,
+    ) -> dict[str, Any] | None:
+        if state is None or state.status != RunStatus.COMPLETED:
+            if task.status == QueueTaskStatus.DEAD:
+                raise InterventionConflict("run has no result")
+            return None
+        return {"run_id": identifier, "output": state.output or ""}
+
+    def _status(
+        self, identifier: str, task: QueueTask, *, connection: sqlite3.Connection | None = None,
+    ) -> dict[str, Any]:
+        active = self.queue.active_intervention(task.run_id, connection=connection)
         status = task.status.value
         if task.status == QueueTaskStatus.DEAD and task.last_error == "RunCancelledError":
             status = "cancelled"
@@ -184,7 +224,7 @@ def main() -> None:
         adapter = RunHostJsonAdapter(args.db)
         response = adapter.dispatch(
             request.id, request.action, request.params, request.actor,
-            request.tenant, request.max_outstanding,
+            request.tenant, request.max_outstanding, trusted=True,
         )
     else:
         args.db.parent.mkdir(parents=True, exist_ok=True)

@@ -74,5 +74,5 @@ Explicit Jon approval remains required before:
 ## Immediate next actions
 
 1. [Draft PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127) carries the Phase 11.3 plan. The second revision specifies immutable policy version history, transactional pointer updates and database constraints for re-granting revoked permissions. It also clarifies tenant-scoped foreign keys and authorization of requests from stale policy snapshots.
-2. 小G's third review approved entry into Phase 11.3-A. [Draft implementation PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) awaits independent review before moving to Python object authorization.
+2. [Phase 11.3-A PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) passed independent code review and merged at `c8b1b96fab2eeaaaa42cff26cd303468facdfa7a`. Phase 11.3-B now implements Python object ownership checks on a separate branch.
 3. Track the separate Phase 11.1-F budget lifecycle audit ordering follow-up.

@@ -142,3 +142,53 @@ def test_legacy_run_namespace_remains_separate_from_enabled_tenants(tmp_path):
     tenant = {"id": "alice", "max_outstanding": 1}
     assert call(host, "status", tenant=tenant, run_id="same")["error"] == "not_found"
     assert call(host, "submit", tenant=tenant, run_id="same", input="tenant")["result"]
+
+
+def test_trusted_tenant_objects_require_owner_and_keep_legacy_rows_isolated(tmp_path):
+    database = tmp_path / "owned.db"
+    host = RunHostJsonAdapter(database)
+    team = {"id": "team-a", "max_outstanding": 5}
+    assert call(host, "submit", tenant=team, run_id="older", input="legacy")["result"]
+
+    def trusted(method, actor="alice", tenant="team-a", run_id="same", **fields):
+        return json.loads(host.dispatch(
+            "test", method, {"run_id": run_id, **fields}, actor, tenant, 5, trusted=True,
+        ))
+
+    assert trusted("status", run_id="older")["error"] == "not_found"
+    assert trusted("submit", run_id="older", input="legacy")["error"] == "not_found"
+    first = trusted("submit", input="owned")
+    assert first["result"]["status"] == "pending"
+    assert trusted("submit", input="owned") == first
+    host = RunHostJsonAdapter(database)
+    for method in ("status", "result", "cancel"):
+        missing = trusted(method, run_id="missing")
+        assert trusted(method, actor="peer") == missing
+        assert trusted(method, tenant="team-b") == missing
+    assert trusted("submit", actor="peer", input="owned")["error"] == "not_found"
+    assert trusted("submit", actor="peer", input="different")["error"] == "not_found"
+    assert trusted("submit", actor="peer", run_id="other", input="peer")["result"]
+    assert trusted("submit", tenant="team-b", input="elsewhere")["result"]
+    assert trusted("status")["result"]["status"] == "pending"
+    assert trusted("result")["result"] is None
+    assert trusted("cancel")["result"]["status"] == "cancelled"
+    assert trusted("cancel")["result"]["status"] == "cancelled"
+    assert call(host, "status", tenant=team, run_id="older")["result"]["status"] == "pending"
+    assert call(host, "status", tenant=team, run_id="other")["error"] == "not_found"
+    assert call(host, "submit", tenant=team, run_id="other", input="peer")["error"] == "not_found"
+
+
+def test_trusted_concurrent_submit_binds_exactly_one_owner(tmp_path):
+    database = tmp_path / "race.db"
+    hosts = [RunHostJsonAdapter(database), RunHostJsonAdapter(database)]
+
+    def submit(index):
+        return json.loads(hosts[index].dispatch(
+            "test", "submit", {"run_id": "same", "input": "shared"},
+            f"actor-{index}", "team", 10, trusted=True,
+        ))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(submit, range(2)))
+    assert sum("result" in response for response in results) == 1
+    assert sum(response.get("error") == "not_found" for response in results) == 1
