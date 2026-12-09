@@ -24,11 +24,9 @@
 
 ## 当前阶段
 
-**当前阶段：Phase 11.0 · 工程基线与 CI 治理。** 正式 main 已包含 Phase 10.5。
+**当前状态（2026-12-09）：** Phase 11.0、11.1、11.2、11.3-A、11.3-B 已合并。Phase 11.3-C 正在规划/启动，PR #130 为 Draft，当前仅含计划文档，尚无 C 阶段运行时代码。GitHub 实时状态与唯一动态状态入口以 [项目状态](docs/PROJECT_STATUS.md) 为准。
 
-Phase 10 已加入 Docker 验证与工具隔离、Spring 租户准入、崩溃回收及沙箱审计。Phase 10.5 补齐 Multi-Agent 对象授权、SQLite 工具账本租约围栏、严格预算和沙箱暂存生命周期。运行存储仍以单机 SQLite 为主，严格预算仍限于对应进程。跨 Worker 预算和生产部署验收见 Phase 11 路线。
-
-[Phase 11 路线](docs/phase-11/README.md) · [本地验收基线](docs/phase-11/acceptance-baseline.md) · [项目状态](docs/PROJECT_STATUS.md)
+项目北极星目标、V1.0 范围和阶段退出条件见 [项目章程](docs/PROJECT_CHARTER.md) 与 [路线图 V2.0](docs/ROADMAP_V2.md)；开发门禁和防偏离规则见 [项目治理规范](docs/PROJECT_GOVERNANCE.md)。[Phase 11 路线](docs/phase-11/README.md) · [本地验收基线](docs/phase-11/acceptance-baseline.md)
 
 ## 已实现能力
 
