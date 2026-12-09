@@ -4,7 +4,7 @@
 **Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
 **Document owner:** Jon (product/engineering sponsor), 小G (architecture and independent quality owner), Codex (implementation owner)  
 **Status:** Active collaboration protocol  
-**Last updated:** 2026-12-06
+**Last updated:** 2026-12-09
 
 > Canonical startup and current-project handoff: [AGENT_HANDOFF.md](AGENT_HANDOFF.md). Read it first; this protocol defines the enduring roles and permission boundaries.
 
@@ -186,7 +186,7 @@ Never report a skipped test as passed. Never report a GitHub Actions job as fail
 
 ## 9. Current project handoff
 
-The live phase, merge SHAs, open documentation PRs, next task and Phase 11.1-C scope are maintained in [AGENT_HANDOFF.md](AGENT_HANDOFF.md). Do not rely on this older protocol document for the current implementation snapshot. Verify all GitHub facts live before acting.
+The live phase and next task are maintained in [PROJECT_STATUS.md](PROJECT_STATUS.md). The project goal and stage boundaries are governed by [PROJECT_CHARTER.md](PROJECT_CHARTER.md), [ROADMAP_V2.md](ROADMAP_V2.md) and [PROJECT_GOVERNANCE.md](PROJECT_GOVERNANCE.md). Verify all GitHub facts live before acting.
 
 ## 10. Communication and reporting cadence
 
@@ -214,3 +214,8 @@ A milestone is complete only when:
 ---
 
 **Operating rule:** Codex owns execution. 小G owns independent technical oversight. Jon owns goals and material approvals. Routine engineering work should flow from task to verified delivery without Jon acting as the message relay.
+
+
+## 12. Goal alignment and anti-drift
+
+Before starting a non-trivial task, identify its V1.0 capability, roadmap milestone, user/system value, scope, non-goals, acceptance evidence and exit condition. Do not expand the current stage merely because a technically interesting issue is discovered. Classify findings as P0, P1 or P2 using `PROJECT_GOVERNANCE.md`; P2 items go to the technical-debt register. Every PR must include both engineering evidence and product-scenario evidence where applicable. Every Phase must pass an explicit exit review before the next Phase is started. If two consecutive work blocks add only infrastructure without advancing a product acceptance milestone, pause and perform a roadmap deviation review.

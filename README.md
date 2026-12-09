@@ -22,14 +22,11 @@
 - 所有工具执行都必须有明确的输入边界、超时和权限控制；高风险操作需要人工审批。
 - 每个阶段都必须有自动化测试、运行说明、设计记录和可验收成果。
 
-## 当前阶段
+## 当前状态
 
-**当前阶段：Phase 11.0 · 工程基线与 CI 治理。** 正式 main 已包含 Phase 10.5。
+项目目标、V1.0 范围和阶段退出条件见 [项目章程](docs/PROJECT_CHARTER.md) 与 [路线图 V2.0](docs/ROADMAP_V2.md)；开发门禁和防偏离规则见 [项目治理规范](docs/PROJECT_GOVERNANCE.md)。实时阶段、活动 PR、技术债和下一步只维护在 [项目状态](docs/PROJECT_STATUS.md)。
 
-Phase 10 已加入 Docker 验证与工具隔离、Spring 租户准入、崩溃回收及沙箱审计。Phase 10.5 补齐 Multi-Agent 对象授权、SQLite 工具账本租约围栏、严格预算和沙箱暂存生命周期。运行存储仍以单机 SQLite 为主，严格预算仍限于对应进程。跨 Worker 预算和生产部署验收见 Phase 11 路线。
-
-[Phase 11 路线](docs/phase-11/README.md) · [本地验收基线](docs/phase-11/acceptance-baseline.md) · [项目状态](docs/PROJECT_STATUS.md)
-
+[Phase 11 路线](docs/phase-11/README.md) · [本地验收基线](docs/phase-11/acceptance-baseline.md)
 ## 已实现能力
 
 - Phase 7.1（已完成）：本地只读 Repository Workspace、WorkspacePolicy 路径边界/敏感路径排除/文件大小与搜索结果上限，以及 list/read/search 工具；本切片不提供文件写入或进程执行。Git status/diff 将在明确的受限 Git 读取适配器中实现，不通过通用 shell 暴露。
