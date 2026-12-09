@@ -4,7 +4,7 @@
 **Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
 **Document owner:** Jon (product/engineering sponsor), 小G (architecture and independent quality owner), Codex (implementation owner)  
 **Status:** Active collaboration protocol  
-**Last updated:** 2026-12-06
+**Last updated:** 2026-12-09
 
 > Canonical startup and current-project handoff: [AGENT_HANDOFF.md](AGENT_HANDOFF.md). Read it first; this protocol defines the enduring roles and permission boundaries.
 
