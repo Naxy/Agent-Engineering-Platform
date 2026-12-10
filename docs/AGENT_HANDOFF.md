@@ -3,17 +3,13 @@
 **Repository:** `Naxy/Agent-Engineering-Platform`  
 **Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
 **Canonical entry point:** this file  
-**Last verified against GitHub:** 2026-12-08
+**Live snapshot:** [Project Status](PROJECT_STATUS.md)
 
-## Start here — mandatory Codex startup procedure
+## Mandatory startup
 
-At every new session, resume, or context reset:
-
-1. Read this file completely.
-2. Read `docs/AI_ENGINEERING_AUTONOMY.md`.
-3. Read `docs/PROJECT_STATUS.md` and `docs/phase-11/README.md`.
-4. Inspect the current phase design, ADRs, acceptance report and active PR.
-5. Verify live Git state; do not trust this snapshot blindly:
+1. Read this file, `docs/PROJECT_CHARTER.md`, `docs/ROADMAP_V2.md`, `docs/PROJECT_GOVERNANCE.md`, `docs/AI_ENGINEERING_AUTONOMY.md` and `docs/PROJECT_STATUS.md`.
+2. Read the active phase design, ADR, acceptance report and PR.
+3. Verify live Git state and do not trust snapshots blindly:
    ```powershell
    git status --short --branch
    git fetch origin
@@ -21,59 +17,43 @@ At every new session, resume, or context reset:
    git log -1 --oneline --decorate
    git stash list
    ```
-6. Query the live PR state, checks, review threads, base/head SHAs and mergeability.
-7. Preserve all existing local changes, stashes, branches and historical work. Never reset, clean, drop stash or delete branches as a shortcut.
-8. Post one concise startup note containing verified branch/HEAD, worktree status, active PR and next authorized task. Then continue execution without asking Jon to repeat known context.
+4. Verify active PR state, base/head SHAs, review threads, checks and mergeability.
+5. Preserve local changes, stashes, historical branches and tags. Never reset/clean/delete as a shortcut.
+6. Confirm the task traces to V1.0 and is within the approved roadmap scope before implementation.
+7. Post one concise verified startup note, then execute authorized work without asking Jon to relay routine details.
 
-## Roles
+## Governance source of truth
 
-- **Jon:** sets product goals, approves material architecture changes, production actions, destructive operations, spending and final merge when not already explicitly authorized.
-- **小G:** owns architecture planning, task orchestration, independent review and quality oversight. Distinguishes reported test evidence from tests independently rerun.
-- **Codex:** owns end-to-end implementation within the approved scope: inspect, plan, code, test, diagnose, repair, self-review, document, commit, push, create/update Draft PR and resolve review findings.
+- [Project Charter](PROJECT_CHARTER.md): North Star, V1.0 scope and architectural boundaries.
+- [Roadmap V2.0](ROADMAP_V2.md): M1–M6 mapping, Phase 11 closeout, productization and exit criteria.
+- [Project Governance](PROJECT_GOVERNANCE.md): task gates, P0/P1/P2, dual acceptance and anti-drift controls.
+- [AI Engineering Autonomy](AI_ENGINEERING_AUTONOMY.md): roles, execution loop and approval boundaries.
+- [Project Status](PROJECT_STATUS.md): sole dynamic status snapshot.
+- [Project History](PROJECT_HISTORY.md): historical status snapshot before governance V2.0.
 
-Jon is not the message relay between Codex and 小G.
+## Roles and authority
 
-## Autonomy rules
+- **Jon:** owns outcomes and priorities; approves material scope/architecture/security changes, main merges, production deployment, destructive operations and material spending.
+- **小G:** owns roadmap alignment, architecture planning, task briefs, independent review, engineering/product acceptance, phase exit and anti-drift checks.
+- **Codex:** owns implementation within approved scope: inspect, plan, code, test, repair, document, commit, push, Draft PR and review fixes.
 
-Codex may autonomously read the repository, create feature branches, edit code/tests/docs, run local tests and safe local integration tests, fix ordinary failures, commit/push feature branches, create/update Draft PRs and respond to review comments.
-
-Codex must not pause for routine file-level decisions, a fixable lint failure, the first test failure, or each implementation subtask. Diagnose, repair and rerun.
-
-Explicit Jon approval remains required before:
-- Merging any PR into `main` unless Jon has authorized that specific merge.
-- Production/shared-environment deployment.
-- Destructive or irreversible data operations.
-- Material architecture/security/tenancy/API changes outside the approved scope.
-- Deleting historical branches, tags, stashes or backups.
-- Material external spending, changing credentials, billing or repository security controls.
-- Disabling required tests or safeguards.
-
-小G review is not merge authorization. Never bypass this boundary.
+小G review is not merge authorization. Codex must not merge main or deploy production without explicit Jon approval.
 
 ## Current verified project state
 
-### Completed
-- Phase 11.0 merged via PR #111.
-- Phase 11.1-A merged via PR #112 at `cdbbe4e67906e3fd00c95305013f168a255997f0`.
-- Phase 11.1-B merged via PR #114 at `eaefa84bdbc9bfcf3e84177aac1c3b4c64e91019`.
-- Jon-provided post-merge acceptance for 11.1-B: budget focused suite 96 passed; full Python suite 749 passed, 3 skipped, 0 failed; Ruff passed. Schema v3 upgrade/rollback/reopen/audit and ResourceBudget/strict-budget/Runtime compatibility passed.
-- Three test skips were Windows symlink permission limitations.
-- GitHub Actions did not execute test steps due to account billing restrictions. Remote CI is **not verified** and must not be described as passing.
+- For the verified main baseline and active PR state, see [Project Status](PROJECT_STATUS.md).
+- Phase 11.0, 11.1, 11.2, 11.3-A (#128) and 11.3-B (#129) are merged.
+- Phase 11.3-C PR #130 is Draft and currently contains plan/handoff documentation only; runtime implementation is not yet delivered.
+- GitHub Actions is not available due to account billing limits. Use local verification and state remote CI as not run.
+- Current SQLite/Worker architecture is single-host oriented; do not describe it as multi-host distributed scheduling.
+- Track TD-11.1-F ordering verification, Coding Agent E2E, Multi-Agent E2E, Platform Registry/UI and Memory/RAG gaps in `PROJECT_STATUS.md`.
 
-### Documentation PRs needing reconciliation
-- Jon authorized merging the open historical documentation PRs #113, #115, #118 and #121.
-  The integrations preserve the current canonical handoff and the historical acceptance records.
+## Next authorized engineering action
 
-### Current main snapshot
-- Phase 11.1-C merged via [#117](https://github.com/Naxy/Agent-Engineering-Platform/pull/117) at `4e73f83597217e81282de8c857d834c4a3586685`; reported post-merge regression: 110 focused, 759 full, 3 Windows symlink permission skips, Ruff passed.
-- Phase 11.1-D merged via [#119](https://github.com/Naxy/Agent-Engineering-Platform/pull/119) at `aa2b7925bf77404e742b71a7c6374ced501d6cb8`; reported post-merge regression: 115 focused, 764 full, 3 skips, Ruff passed.
-- Phase 11.1-E merged via [#120](https://github.com/Naxy/Agent-Engineering-Platform/pull/120) at `1e50163c79e4130f636f9f95da6524bc5fe9cc17`; reported post-merge regression: 78 focused, 773 full, 3 skips, Ruff passed. [Post-merge acceptance PR #121](https://github.com/Naxy/Agent-Engineering-Platform/pull/121) records the evidence.
-- Phase 11.2 merged via [#126](https://github.com/Naxy/Agent-Engineering-Platform/pull/126) at `6c1d28ec73ebb8d9e839c6614eaec4f840f7c62d`, the latest verified remote main. Post-merge: 103 focused, 817 full passed, 3 Windows symlink permission skips, Maven 5 passed and Ruff passed. Remote Actions did not run.
-- The external-operation ledger is v2. Expired pending retries enter manual reconciliation with audit evidence. Existing JSON host routes do not expose external-operation administration.
+Review PR #130 against `ROADMAP_V2.md` and `PROJECT_GOVERNANCE.md`. Keep the C scope bounded. Start with C1 persistent authorization core only after its task brief contains V1.0 traceability, non-goals, schema/transaction acceptance, tests and exit criteria. Do not count plan-only commits as implementation.
 
-## Immediate next actions
+## Autonomous execution rules
 
-1. [Draft PR #127](https://github.com/Naxy/Agent-Engineering-Platform/pull/127) carries the Phase 11.3 plan. The second revision specifies immutable policy version history, transactional pointer updates and database constraints for re-granting revoked permissions. It also clarifies tenant-scoped foreign keys and authorization of requests from stale policy snapshots.
-2. [Phase 11.3-A PR #128](https://github.com/Naxy/Agent-Engineering-Platform/pull/128) merged at `c8b1b96fab2eeaaaa42cff26cd303468facdfa7a`. [Phase 11.3-B PR #129](https://github.com/Naxy/Agent-Engineering-Platform/pull/129) passed independent review and merged at `0240c263b233c343b494c2af97839eab47bd32cd`.
-3. Phase 11.3-C starts on `codex/phase-11-3-c-service-authorization`. The first work item is the SQLite policy history and transaction checks documented in the [C kickoff](phase-11/11.3-trusted-identity.md#c-阶段启动).
-4. Track the separate Phase 11.1-F budget lifecycle audit ordering follow-up.
+Codex may autonomously implement, test, repair, document and create/update Draft PRs within the approved scope. 小G must review the actual diff and final tested SHA, distinguish reported tests from independently rerun evidence, and classify findings as blockers, non-blocking suggestions or P2 debt.
+
+Stop and escalate only for P0 security/data risks, destructive actions, material architecture/scope changes, required unavailable credentials/spending, or unsafe branch/migration conditions. Routine failures should be diagnosed and repaired without asking Jon to relay each step.
