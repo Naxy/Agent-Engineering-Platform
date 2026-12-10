@@ -25,14 +25,14 @@
 - 11.2：已合并。
 - 11.3-A：已合并（PR #128）。
 - 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
-- 11.3-C：小G已复审通过 C1 的 `05601d0`，PR #130 保持 Draft。C2 在独立分支实施服务身份和入口授权。C3/C4 尚未开始。
+- 11.3-C：小G已复审通过 C1 的 `05601d0`，PR #130 保持 Draft。C2 本地验收通过，等待独立审查。C3/C4 尚未开始。
 - 11.3-D/E、11.4、11.5：待实施。按 [路线图 V2.0](ROADMAP_V2.md) 的边界和退出条件执行。
 
 ## 当前活动 PR 与下一步
 
 - [PR #130：Phase 11.3-C](https://github.com/Naxy/Agent-Engineering-Platform/pull/130)：Draft，基于治理 V2.0 合并提交 `bb15936`。C1 任务书与证据见 [11.3 实施方案](phase-11/11.3-trusted-identity.md#c1--持久化授权核心任务书)。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
-- C2 分支 `codex/phase-11-3-c2-service-identity` 从 C1 的 `05601d0` 派生。按 [C2 任务书](https://github.com/Naxy/Agent-Engineering-Platform/pull/130#issuecomment-7586377528) 实施并以 C1 分支为 base 提交独立 Draft。Jon 授权范围仅含 C2。
+- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为独立 Draft，以 C1 分支 `05601d0` 为基线。受测实现为 `3ddb322`。下一步为小G独立审查。Jon 授权范围仅含 C2。
 
 ## 已知项目约束
 
