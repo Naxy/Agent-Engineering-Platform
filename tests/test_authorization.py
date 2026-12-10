@@ -14,9 +14,7 @@ def database(tmp_path):
     path = tmp_path / "queue.sqlite"
     queue = SQLiteRunQueue(path)
     for tenant, owner in (("one", "service"), ("two", "other")):
-        queue.submit(
-            tenant, tenant, tenant_id=tenant, submitted_by=owner, max_outstanding=10
-        )
+        queue.submit(tenant, tenant, tenant_id=tenant, submitted_by=owner, max_outstanding=10)
     queue.submit("peer", "task", tenant_id="one", submitted_by="other", max_outstanding=10)
     store = SQLiteAuthorizationStore(path)
     for tenant in ("one", "two"):
@@ -66,6 +64,8 @@ def test_restart_revocation_and_regrant(database):
     reopened.set_membership("one", "service", "disabled")
     assert not allows(reopened, replacement)
     reopened.set_membership("one", "service")
+    assert allows(reopened, replacement)
+    assert not allows(reopened, grant)
     reopened.set_principal("service", "service", "disabled")
     assert not allows(reopened, replacement)
     with pytest.raises(PermissionError):
@@ -98,6 +98,66 @@ def test_scopes_actions_and_membership_constraints(database):
     grant = create_grant(store, scope="tenant", action="submit")
     assert allows(store, grant, action="submit", run_id=None)
     assert not allows(store, grant, action="submit")
+
+
+@pytest.mark.parametrize("scope", ("owner", "run", "tenant"))
+@pytest.mark.parametrize(
+    ("action", "permitted"),
+    (
+        ("submit", {"tenant"}),
+        ("status", {"owner", "run", "tenant"}),
+        ("result", {"owner", "run", "tenant"}),
+        ("cancel", {"owner", "run"}),
+        ("resume", {"owner", "run"}),
+        ("external_query", {"owner", "run"}),
+        ("external_approve", {"run"}),
+        ("external_reconcile", {"run"}),
+        ("external_retry", {"run"}),
+        ("external_execute", {"run"}),
+    ),
+)
+def test_action_scope_matrix(database, action, permitted, scope):
+    store = SQLiteAuthorizationStore(database)
+    version = store.current_version()
+    params = {"action": action, "scope": scope, "run_id": "peer" if scope == "run" else None}
+    if scope not in permitted:
+        with pytest.raises(sqlite3.IntegrityError, match="scope not permitted for action"):
+            create_grant(store, **params)
+        assert store.current_version() == version
+        with closing(sqlite3.connect(database)) as db:
+            for table in ("authorization_policy_versions", "authorization_change_audit"):
+                assert db.execute(f"SELECT MAX(version) FROM {table}").fetchone() == (version,)
+        return
+    grant = create_grant(store, **params)
+    assert store.current_version() == version + 1
+    if action == "submit":
+        assert allows(store, grant, action=action, run_id=None)
+        assert not allows(store, grant, action=action, run_id="one")
+    else:
+        assert allows(store, grant, action=action, run_id="one") == (scope != "run")
+        assert allows(store, grant, action=action, run_id="peer") == (scope != "owner")
+        assert not allows(store, grant, action=action, run_id="two")
+        assert not allows(store, grant, action=action, run_id=None)
+
+
+def test_reopen_applies_scope_policy_to_existing_database(database):
+    store = SQLiteAuthorizationStore(database)
+    read_grant = create_grant(store, scope="tenant")
+    # Simulate a database populated by the earlier C1 draft.
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("DROP TRIGGER authorization_grant_scope_insert")
+    old_grant = create_grant(store, scope="tenant", action="external_execute")
+    version = store.current_version()
+
+    reopened = SQLiteAuthorizationStore(database)
+    assert allows(reopened, read_grant, run_id="peer")
+    assert not allows(reopened, old_grant, action="external_execute")
+    assert reopened.grant_effective_at("one", old_grant, version)
+    assert reopened.current_version() == version
+    with pytest.raises(sqlite3.IntegrityError, match="scope not permitted for action"):
+        create_grant(reopened, scope="tenant", action="external_retry")
+    assert reopened.revoke_grant("one", old_grant, actor_id="admin") == version + 1
+    assert not reopened.grant_effective_at("one", old_grant, version + 1)
 
 
 def test_concurrent_duplicate_has_one_committed_version(database):

@@ -8,6 +8,22 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+# Used both by the insert guard and by current authorization decisions. The
+# guard also applies to databases initialized before the scope policy existed.
+_ALLOWED_SCOPE = """
+    CASE
+        WHEN {row}.action = 'submit' THEN {row}.scope_kind = 'tenant'
+        WHEN {row}.action IN ('status', 'result')
+            THEN {row}.scope_kind IN ('owner', 'run', 'tenant')
+        WHEN {row}.action IN ('cancel', 'resume', 'external_query')
+            THEN {row}.scope_kind IN ('owner', 'run')
+        WHEN {row}.action IN (
+            'external_approve', 'external_reconcile', 'external_retry', 'external_execute'
+        ) THEN {row}.scope_kind = 'run'
+        ELSE 0
+    END
+"""
+
 _SCHEMA = (
     """CREATE UNIQUE INDEX IF NOT EXISTS idx_authorization_run_scope
        ON agent_run_queue_tenants(tenant_id, run_id)""",
@@ -54,7 +70,6 @@ _SCHEMA = (
            CHECK (created_version > 0),
            CHECK (revoked_version IS NULL OR revoked_version > created_version),
            CHECK ((scope_kind = 'run') = (scope_run_id IS NOT NULL)),
-           CHECK (action <> 'submit' OR scope_kind = 'tenant'),
            FOREIGN KEY (tenant_id, grantee_id) REFERENCES authorization_memberships,
            FOREIGN KEY (tenant_id, grantor_id) REFERENCES authorization_memberships,
            FOREIGN KEY (tenant_id, scope_run_id)
@@ -77,6 +92,10 @@ _SCHEMA = (
 )
 
 _GUARDS = (
+    f"""CREATE TRIGGER IF NOT EXISTS authorization_grant_scope_insert
+        BEFORE INSERT ON authorization_grants
+        WHEN NOT ({_ALLOWED_SCOPE.format(row="NEW")})
+        BEGIN SELECT RAISE(ABORT, 'scope not permitted for action'); END""",
     """CREATE TRIGGER IF NOT EXISTS authorization_version_insert
        BEFORE INSERT ON authorization_policy_versions
        WHEN NEW.version <> COALESCE(
@@ -222,6 +241,7 @@ class SQLiteAuthorizationStore:
             return version
 
     def set_membership(self, tenant_id: str, principal_id: str, state: str = "active") -> int:
+        """Suspend or restore membership without changing any grant's revocation state."""
         with self._transaction(write=True) as db:
             if db.execute(
                 """
@@ -267,6 +287,7 @@ class SQLiteAuthorizationStore:
         scope_kind: str,
         scope_run_id: str | None = None,
     ) -> str:
+        """Persist a grant after the caller has authorized the administrator for this tenant."""
         with self._transaction(write=True) as db:
             if not all(
                 self._active_member(db, tenant_id, member) for member in (grantor_id, grantee_id)
@@ -300,6 +321,11 @@ class SQLiteAuthorizationStore:
             return grant_id
 
     def revoke_grant(self, tenant_id: str, grant_id: str, *, actor_id: str) -> int:
+        """Revoke a grant after the caller checks the actor's tenant administrator authority.
+
+        The store verifies active membership and grant tenancy. Active membership
+        alone does not authorize management, so callers must perform that check first.
+        """
         with self._transaction(write=True) as db:
             if not self._active_member(db, tenant_id, actor_id):
                 raise PermissionError("revocation requires an active tenant member")
@@ -362,13 +388,14 @@ class SQLiteAuthorizationStore:
                 return False
             return (
                 db.execute(
-                    """
+                    f"""
                 SELECT 1 FROM authorization_grants g
                 LEFT JOIN agent_run_queue_tenants r ON r.tenant_id = g.tenant_id AND r.run_id = ?
                 JOIN authorization_current_policy p
                   ON g.created_version <= p.version
                  AND (g.revoked_version IS NULL OR p.version < g.revoked_version)
                 WHERE g.tenant_id = ? AND g.grant_id = ? AND g.grantee_id = ? AND g.action = ?
+                  AND ({_ALLOWED_SCOPE.format(row="g")})
                   AND ((g.action = 'submit' AND ? IS NULL) OR (
                     g.action <> 'submit' AND r.run_id IS NOT NULL AND (
                        g.scope_kind = 'tenant'
