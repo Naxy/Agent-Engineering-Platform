@@ -1,21 +1,30 @@
 package aep.springhost;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Base64;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.userdetails.User;
@@ -26,7 +35,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 class TenantHostTest {
     @TempDir
@@ -35,16 +44,37 @@ class TenantHostTest {
     @Autowired
     private MockMvc mvc;
 
+    @LocalServerPort
+    private int port;
+
     @DynamicPropertySource
     static void configure(DynamicPropertyRegistry registry) throws Exception {
         Path file = Files.writeString(temp.resolve("tenants.json"), """
-                {"members":{"alice":"alpha","peer":"alpha","bob":"beta"},
+                {"members":{"alice":"alpha","peer":"alpha",
+                 "bob":{"tenant":"beta","principal_id":"beta-alice","kind":"human"},
+                 "robot":{"tenant":"alpha","principal_id":"build-service","kind":"service"},
+                 "observer":"alpha"},
                  "quotas":{"alpha":1,"beta":1}}
+                """);
+        provision("""
+                from agent_engineering.queue import SQLiteRunQueue
+                SQLiteRunQueue(database)
+                store = SQLiteAuthorizationStore(database)
+                for tenant in ('alpha', 'beta'):
+                    store.add_tenant(tenant)
+                for tenant, principal, kind in (
+                    ('alpha', 'alice', 'human'), ('alpha', 'peer', 'human'),
+                    ('alpha', 'observer', 'human'), ('beta', 'beta-alice', 'human'),
+                    ('alpha', 'build-service', 'service'),
+                ):
+                    store.set_principal(principal, kind)
+                    store.set_membership(tenant, principal)
                 """);
         registry.add("aep.host.tenancy-file", file::toString);
         registry.add("aep.host.database", () -> temp.resolve("tenant.db").toString());
         registry.add("aep.host.python", () -> System.getProperty("aep.test.python", "python"));
         registry.add("aep.host.timeout", () -> "15s");
+        registry.add("server.address", () -> "127.0.0.1");
     }
 
     @TestConfiguration
@@ -55,6 +85,8 @@ class TenantHostTest {
                     account("alice", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
                     account("peer", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
                     account("bob", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
+                    account("robot", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
+                    account("observer", "RUN_READ"),
                     account("outsider", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"));
         }
 
@@ -78,12 +110,93 @@ class TenantHostTest {
         mvc.perform(delete("/v1/runs/run-1").header("Authorization", auth("peer")))
                 .andExpect(status().isNotFound());
         submit("peer", "run-1").andExpect(status().isNotFound());
-        mvc.perform(get("/v1/runs/run-1").header("Authorization", auth("bob")))
-                .andExpect(status().isNotFound());
+        assertEquals(404, readStatus("bob", "run-1").statusCode());
         submit("bob", "run-1").andExpect(status().isAccepted());
+        submit("observer", "run-2").andExpect(status().isForbidden());
+        mvc.perform(post("/v1/runs").header("Authorization", auth("robot"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"run_id":"fake","input":"demo","actor":"alice",
+                                 "tenant":"beta","role":"RUN_SUBMIT","action":"status"}
+                                """))
+                .andExpect(status().isBadRequest());
+        submit("robot", "robot-run").andExpect(status().isNotFound());
+        provision("""
+                store = SQLiteAuthorizationStore(database)
+                import hashlib
+                run = 'spring-tenant-owned-' + hashlib.sha256(b'alpha\\0run-1').hexdigest()
+                for grantee, action in (
+                    ('peer', 'result'), ('build-service', 'status'), ('observer', 'cancel'),
+                ):
+                    store.create_grant('alpha', grantor_id='alice', grantee_id=grantee,
+                                       action=action, scope_kind='run', scope_run_id=run)
+                store.create_grant('alpha', grantor_id='alice', grantee_id='build-service',
+                                   action='submit', scope_kind='tenant')
+                """);
+        mvc.perform(get("/v1/runs/run-1/result").header("Authorization", auth("peer")))
+                .andExpect(status().isAccepted());
+        assertEquals(200, readStatus("robot", "run-1").statusCode());
+        assertEquals(404, readStatus("peer", "run-1").statusCode());
+        assertEquals(200, readStatus("bob", "run-1").statusCode());
+        mvc.perform(get("/v1/runs/run-1").header("Authorization", auth("peer")))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete("/v1/runs/run-1").header("Authorization", auth("observer")))
+                .andExpect(status().isForbidden());
         mvc.perform(delete("/v1/runs/run-1").header("Authorization", auth("alice")))
                 .andExpect(status().isOk());
+        submit("robot", "robot-run").andExpect(status().isAccepted());
+        mvc.perform(get("/v1/runs/robot-run").header("Authorization", auth("robot")))
+                .andExpect(status().isNotFound());
+        submit("robot", "robot-run").andExpect(status().isNotFound());
+        mvc.perform(delete("/v1/runs/robot-run").header("Authorization", auth("robot")))
+                .andExpect(status().isNotFound());
+        provision("""
+                store = SQLiteAuthorizationStore(database)
+                import hashlib
+                run = 'spring-tenant-owned-' + hashlib.sha256(b'alpha\\0robot-run').hexdigest()
+                store.create_grant('alpha', grantor_id='alice', grantee_id='build-service',
+                                   action='cancel', scope_kind='run', scope_run_id=run)
+                store.set_membership('alpha', 'build-service', 'disabled')
+                """);
+        mvc.perform(delete("/v1/runs/robot-run").header("Authorization", auth("robot")))
+                .andExpect(status().isNotFound());
+        provision("""
+                store = SQLiteAuthorizationStore(database)
+                store.set_membership('alpha', 'build-service')
+                store.set_principal('build-service', 'service', 'disabled')
+                """);
+        mvc.perform(delete("/v1/runs/robot-run").header("Authorization", auth("robot")))
+                .andExpect(status().isNotFound());
+        provision("""
+                SQLiteAuthorizationStore(database).set_principal('build-service', 'service')
+                """);
+        mvc.perform(delete("/v1/runs/robot-run").header("Authorization", auth("robot")))
+                .andExpect(status().isOk());
         submit("alice", "run-2").andExpect(status().isAccepted());
+    }
+
+    private HttpResponse<String> readStatus(String actor, String id) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + "/v1/runs/" + id))
+                .timeout(Duration.ofSeconds(20)).header("Authorization", auth(actor)).GET().build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void provision(String script) throws Exception {
+        String imports = """
+                import sys
+                from agent_engineering.authorization import SQLiteAuthorizationStore
+                database = sys.argv[1]
+                """;
+        Path output = temp.resolve("provision.log");
+        Process child = new ProcessBuilder(System.getProperty("aep.test.python", "python"),
+                "-c", imports + script, temp.resolve("tenant.db").toString())
+                .redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        if (!child.waitFor(20, TimeUnit.SECONDS)) {
+            child.destroyForcibly();
+            fail("provisioning timed out");
+        }
+        assertEquals(0, child.exitValue(), Files.readString(output));
     }
 
     private ResultActions submit(String actor, String runId) throws Exception {

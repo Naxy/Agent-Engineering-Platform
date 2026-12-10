@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from agent_engineering.authorization import SQLiteAuthorizationStore
+from agent_engineering.queue import SQLiteRunQueue
 from agent_engineering.trusted_run_channel import DOMAIN, KEY_ENV, WIRE_LIMIT, decode_frame
 
 
@@ -97,6 +99,12 @@ def test_trusted_host_rejects_invalid_frames_before_opening_database(tmp_path):
         assert json.loads(process.stdout)["error"] == "invalid_request"
         assert not process.stderr
         assert not db.parent.exists()
+    db.parent.mkdir()
+    SQLiteRunQueue(db)
+    store = SQLiteAuthorizationStore(db)
+    store.add_tenant("team")
+    store.set_principal("alice", "human")
+    store.set_membership("team", "alice")
     process = subprocess.run(
         command, input=frame + b"\n", capture_output=True, timeout=10, check=True,
         env=os.environ | {KEY_ENV: _token(key)},
@@ -132,6 +140,48 @@ run_host_json.main()
     )
     assert json.loads(process.stdout) == {"ok": True}
     assert not process.stderr
+
+
+def test_service_signed_scope_kind_and_current_policy(tmp_path):
+    database = tmp_path / "runtime.db"
+    SQLiteRunQueue(database)
+    store = SQLiteAuthorizationStore(database)
+    store.add_tenant("team")
+    store.add_tenant("other")
+    for actor, kind in (("alice", "human"), ("bot", "service")):
+        store.set_principal(actor, kind)
+        store.set_membership("team", actor)
+    grant = store.create_grant(
+        "team", grantor_id="alice", grantee_id="bot", action="submit", scope_kind="tenant",
+    )
+    payload = _payload()
+    principal = payload["principal"]
+    principal.update(actor="bot", kind="service")
+
+    def exchange():
+        key = secrets.token_bytes(32)
+        process = subprocess.run(
+            [sys.executable, "-m", "agent_engineering.run_host_json",
+             "--mode", "trusted-v2", "--db", str(database)],
+            input=_frame(payload, key) + b"\n", capture_output=True, timeout=10, check=True,
+            env=os.environ | {KEY_ENV: _token(key)},
+        )
+        assert not process.stderr
+        return json.loads(process.stdout)
+
+    principal["kind"] = "human"
+    assert exchange()["error"] == "not_found"
+    principal.update(kind="service", tenant={"id": "other", "max_outstanding": 5})
+    assert exchange()["error"] == "not_found"
+    principal.update(scope="owner", tenant=None)
+    assert exchange()["error"] == "invalid_request"
+    principal.update(scope="tenant", tenant={"id": "team", "max_outstanding": 5})
+    assert exchange()["result"]["status"] == "pending"
+    store.revoke_grant("team", grant, actor_id="alice")
+    for version in (0, 2**63 - 1):
+        principal["policy_version"] = version
+        payload["params"]["run_id"] = "revoked"
+        assert exchange()["error"] == "not_found"
 
 
 def test_protocol_mode_is_explicit_and_legacy_preserves_local_calls(tmp_path):

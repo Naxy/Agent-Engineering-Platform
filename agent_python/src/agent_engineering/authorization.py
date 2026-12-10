@@ -150,7 +150,7 @@ class SQLiteAuthorizationStore:
 
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
-        with self._transaction(write=True) as db:
+        with self.transaction(write=True) as db:
             for statement in _SCHEMA:
                 db.execute(statement)
             if db.execute("SELECT 1 FROM authorization_current_policy").fetchone() is None:
@@ -172,7 +172,8 @@ class SQLiteAuthorizationStore:
                     """)
 
     @contextmanager
-    def _transaction(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+    def transaction(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+        """Share the policy snapshot with related operations on the same database."""
         with closing(sqlite3.connect(self.database, timeout=10)) as db, db:
             db.execute("PRAGMA foreign_keys = ON")
             db.execute("PRAGMA recursive_triggers = ON")
@@ -186,7 +187,7 @@ class SQLiteAuthorizationStore:
         ).fetchone()[0]
 
     def current_version(self) -> int:
-        with self._transaction() as db:
+        with self.transaction() as db:
             return self._version(db)
 
     def _begin_change(self, db: sqlite3.Connection, change_type: str) -> int:
@@ -213,14 +214,14 @@ class SQLiteAuthorizationStore:
         db.execute("UPDATE authorization_current_policy SET version = ?", (version,))
 
     def add_tenant(self, tenant_id: str) -> int:
-        with self._transaction(write=True) as db:
+        with self.transaction(write=True) as db:
             version = self._begin_change(db, "tenant_added")
             db.execute("INSERT INTO authorization_tenants VALUES (?)", (tenant_id,))
             self._finish_change(db, version, tenant_id=tenant_id)
             return version
 
     def set_principal(self, principal_id: str, kind: str, state: str = "active") -> int:
-        with self._transaction(write=True) as db:
+        with self.transaction(write=True) as db:
             existing = db.execute(
                 "SELECT kind, state FROM authorization_principals WHERE principal_id = ?",
                 (principal_id,),
@@ -242,7 +243,7 @@ class SQLiteAuthorizationStore:
 
     def set_membership(self, tenant_id: str, principal_id: str, state: str = "active") -> int:
         """Suspend or restore membership without changing any grant's revocation state."""
-        with self._transaction(write=True) as db:
+        with self.transaction(write=True) as db:
             if db.execute(
                 """
                 SELECT 1 FROM authorization_memberships
@@ -263,7 +264,13 @@ class SQLiteAuthorizationStore:
             return version
 
     @staticmethod
-    def _active_member(db: sqlite3.Connection, tenant_id: str, principal_id: str) -> bool:
+    def active_member(
+        db: sqlite3.Connection,
+        tenant_id: str,
+        principal_id: str,
+        *,
+        kind: str | None = None,
+    ) -> bool:
         return (
             db.execute(
                 """
@@ -271,8 +278,9 @@ class SQLiteAuthorizationStore:
             JOIN authorization_principals p USING (principal_id)
             WHERE m.tenant_id = ? AND m.principal_id = ?
               AND m.state = 'active' AND p.state = 'active'
+              AND (? IS NULL OR p.kind = ?)
             """,
-                (tenant_id, principal_id),
+                (tenant_id, principal_id, kind, kind),
             ).fetchone()
             is not None
         )
@@ -288,9 +296,9 @@ class SQLiteAuthorizationStore:
         scope_run_id: str | None = None,
     ) -> str:
         """Persist a grant after the caller has authorized the administrator for this tenant."""
-        with self._transaction(write=True) as db:
+        with self.transaction(write=True) as db:
             if not all(
-                self._active_member(db, tenant_id, member) for member in (grantor_id, grantee_id)
+                self.active_member(db, tenant_id, member) for member in (grantor_id, grantee_id)
             ):
                 raise PermissionError("grant requires active tenant members")
             version = self._begin_change(db, "grant_created")
@@ -326,8 +334,8 @@ class SQLiteAuthorizationStore:
         The store verifies active membership and grant tenancy. Active membership
         alone does not authorize management, so callers must perform that check first.
         """
-        with self._transaction(write=True) as db:
-            if not self._active_member(db, tenant_id, actor_id):
+        with self.transaction(write=True) as db:
+            if not self.active_member(db, tenant_id, actor_id):
                 raise PermissionError("revocation requires an active tenant member")
             grant = db.execute(
                 """
@@ -358,7 +366,7 @@ class SQLiteAuthorizationStore:
 
     def grant_effective_at(self, tenant_id: str, grant_id: str, version: int) -> bool:
         """Check a historical grant interval independently of current membership."""
-        with self._transaction() as db:
+        with self.transaction() as db:
             if not 0 <= version <= self._version(db):
                 raise ValueError("unknown committed policy version")
             return (
@@ -383,28 +391,49 @@ class SQLiteAuthorizationStore:
         run_id: str | None = None,
     ) -> bool:
         """Inspect one grant in a read snapshot, without performing a protected write."""
-        with self._transaction() as db:
-            if not self._active_member(db, tenant_id, principal_id):
+        with self.transaction() as db:
+            if grant_id is None or not self.active_member(db, tenant_id, principal_id):
                 return False
-            return (
-                db.execute(
-                    f"""
-                SELECT 1 FROM authorization_grants g
-                LEFT JOIN agent_run_queue_tenants r ON r.tenant_id = g.tenant_id AND r.run_id = ?
-                JOIN authorization_current_policy p
-                  ON g.created_version <= p.version
-                 AND (g.revoked_version IS NULL OR p.version < g.revoked_version)
-                WHERE g.tenant_id = ? AND g.grant_id = ? AND g.grantee_id = ? AND g.action = ?
-                  AND ({_ALLOWED_SCOPE.format(row="g")})
-                  AND ((g.action = 'submit' AND ? IS NULL) OR (
-                    g.action <> 'submit' AND r.run_id IS NOT NULL AND (
-                       g.scope_kind = 'tenant'
-                       OR (g.scope_kind = 'owner' AND r.submitted_by = g.grantee_id)
-                       OR (g.scope_kind = 'run' AND r.run_id = g.scope_run_id)
-                    )
-                  ))
-                """,
-                    (run_id, tenant_id, grant_id, principal_id, action, run_id),
-                ).fetchone()
-                is not None
+            return self.has_grant(
+                db,
+                tenant_id,
+                principal_id,
+                action,
+                run_id=run_id,
+                grant_id=grant_id,
             )
+
+    @staticmethod
+    def has_grant(
+        db: sqlite3.Connection,
+        tenant_id: str,
+        principal_id: str,
+        action: str,
+        *,
+        run_id: str | None,
+        grant_id: str | None = None,
+    ) -> bool:
+        """Match a grant in the caller's snapshot after active membership is checked."""
+        return (
+            db.execute(
+                f"""
+            SELECT 1 FROM authorization_grants g
+            LEFT JOIN agent_run_queue_tenants r ON r.tenant_id = g.tenant_id AND r.run_id = ?
+            JOIN authorization_current_policy p
+              ON g.created_version <= p.version
+             AND (g.revoked_version IS NULL OR p.version < g.revoked_version)
+            WHERE g.tenant_id = ? AND (? IS NULL OR g.grant_id = ?)
+              AND g.grantee_id = ? AND g.action = ?
+              AND ({_ALLOWED_SCOPE.format(row="g")})
+              AND ((g.action = 'submit' AND ? IS NULL) OR (
+                g.action <> 'submit' AND r.run_id IS NOT NULL AND (
+                   g.scope_kind = 'tenant'
+                   OR (g.scope_kind = 'owner' AND r.submitted_by = g.grantee_id)
+                   OR (g.scope_kind = 'run' AND r.run_id = g.scope_run_id)
+                )
+              ))
+            """,
+                (run_id, tenant_id, grant_id, grant_id, principal_id, action, run_id),
+            ).fetchone()
+            is not None
+        )

@@ -49,7 +49,7 @@
 
 ## Next authorized engineering action
 
-Follow the next action in [Project Status](PROJECT_STATUS.md) and keep work within the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md).
+Follow the next action in [Project Status](PROJECT_STATUS.md) and the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md). Verify the active Draft's base and reviewed prerequisite HEAD before editing a stacked branch.
 
 ## Autonomous execution rules
 

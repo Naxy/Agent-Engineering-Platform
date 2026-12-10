@@ -11,6 +11,7 @@ from agent_engineering import (
     Message,
     SQLiteWorkerLeaseStore,
 )
+from agent_engineering.authorization import SQLiteAuthorizationStore
 from agent_engineering.run_host_json import RunHostJsonAdapter
 
 
@@ -147,6 +148,13 @@ def test_legacy_run_namespace_remains_separate_from_enabled_tenants(tmp_path):
 def test_trusted_tenant_objects_require_owner_and_keep_legacy_rows_isolated(tmp_path):
     database = tmp_path / "owned.db"
     host = RunHostJsonAdapter(database)
+    store = SQLiteAuthorizationStore(database)
+    for tenant in ("team-a", "team-b"):
+        store.add_tenant(tenant)
+    for actor in ("alice", "peer"):
+        store.set_principal(actor, "human")
+        store.set_membership("team-a", actor)
+    store.set_membership("team-b", "alice")
     team = {"id": "team-a", "max_outstanding": 5}
     assert call(host, "submit", tenant=team, run_id="older", input="legacy")["result"]
 
@@ -181,6 +189,11 @@ def test_trusted_tenant_objects_require_owner_and_keep_legacy_rows_isolated(tmp_
 def test_trusted_concurrent_submit_binds_exactly_one_owner(tmp_path):
     database = tmp_path / "race.db"
     hosts = [RunHostJsonAdapter(database), RunHostJsonAdapter(database)]
+    store = SQLiteAuthorizationStore(database)
+    store.add_tenant("team")
+    for actor in ("actor-0", "actor-1"):
+        store.set_principal(actor, "human")
+        store.set_membership("team", actor)
 
     def submit(index):
         return json.loads(hosts[index].dispatch(

@@ -69,8 +69,10 @@ class PythonRunHost {
         try {
             ObjectNode request = mapper.createObjectNode().put("id", id).put("method", method);
             request.set("params", params);
-            ObjectNode principal = request.putObject("principal").put("actor", actor)
-                    .put("kind", "human").put("action", method).put("policy_version", 0)
+            ObjectNode principal = request.putObject("principal")
+                    .put("actor", tenant == null ? actor : tenant.principalId())
+                    .put("kind", tenant == null ? "human" : tenant.kind())
+                    .put("action", method).put("policy_version", 0)
                     .put("scope", tenant == null ? "owner" : "tenant");
             if (tenant == null) {
                 principal.putNull("tenant");
