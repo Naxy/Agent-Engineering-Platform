@@ -50,7 +50,7 @@
 
 ## Next authorized engineering action
 
-Review PR #130 against `ROADMAP_V2.md` and `PROJECT_GOVERNANCE.md`. Keep the C scope bounded. Start with C1 persistent authorization core only after its task brief contains V1.0 traceability, non-goals, schema/transaction acceptance, tests and exit criteria. Do not count plan-only commits as implementation.
+Follow the next action in [Project Status](PROJECT_STATUS.md) and keep work within the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md).
 
 ## Autonomous execution rules
 

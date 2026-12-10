@@ -25,12 +25,12 @@
 - 11.2：已合并。
 - 11.3-A：已合并（PR #128）。
 - 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
-- 11.3-C：实施计划 PR #130 为 Draft，当前提交仅更新计划/交接文档；C 运行时代码尚未交付。
+- 11.3-C：PR #130 保持 Draft。C1 持久化授权核心已实现，待小G独立审查；C2–C4 尚未实施。
 - 11.3-D/E、11.4、11.5：待实施。按 [路线图 V2.0](ROADMAP_V2.md) 的边界和退出条件执行。
 
 ## 当前活动 PR 与下一步
 
-- [PR #130：Phase 11.3-C](https://github.com/Naxy/Agent-Engineering-Platform/pull/130)：Draft，基于 `0240c263`。先从 C1 持久化授权核心开始；每个切片须附目标追踪、范围、测试证据和受测 SHA。
+- [PR #130：Phase 11.3-C](https://github.com/Naxy/Agent-Engineering-Platform/pull/130)：Draft，基于治理 V2.0 合并提交 `bb15936`。C1 任务书与证据见 [11.3 实施方案](phase-11/11.3-trusted-identity.md#c1--持久化授权核心任务书)。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
 - #130 保持 Draft。本分支已同步治理基线并解决状态与交接文档冲突。
 - Jon 已授权仅实施 C1 持久化授权核心。C2–C4 留待后续，C1 交付需经小G独立审查。
