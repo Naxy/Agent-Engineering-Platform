@@ -128,7 +128,9 @@
     const items = await api("/api/agents");
     const label = items.length ? "Select an agent" : "Register your first agent below";
     agents.replaceChildren(new Option(label, ""),
-      ...items.map(agent => new Option(agent.name, agent.id)));
+      ...items.map(agent => new Option(
+        agent.name + (agent.tools.length ? " · " + agent.tools.join(", ") : ""), agent.id,
+      )));
     agents.value = selected;
     byId("agent-status").textContent = items.length === 1 ? "1 agent" : items.length + " agents";
     clearRun();
