@@ -34,6 +34,7 @@
 - [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 已合入 main，合并提交为 `1711b3f`。
 - [PR #136：M5 本地 Agent 控制台](https://github.com/Naxy/Agent-Engineering-Platform/pull/136) 已合入 main，合并提交为 `d813441`。
 - [PR #137：M6 候选包冒烟验收](https://github.com/Naxy/Agent-Engineering-Platform/pull/137) 已合入 main，合并提交为 `df245bd`。
+- [PR #138：M6 本地集成候选](https://github.com/Naxy/Agent-Engineering-Platform/pull/138) 为 Draft，等待用户验收。
 - [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
 - [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 已解除冻结并合入 main，合并提交为 `40ff61c`。
