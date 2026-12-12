@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -457,7 +457,9 @@ class SQLiteRunQueue:
         max_outstanding: int | None = None,
         require_owner: bool = False,
         reserved_run_id: str | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> QueueTask:
+        """Submit, optionally inside a caller-owned immediate write transaction."""
         _validate_submission(run_id, user_input, max_attempts)
         scoped = (tenant_id, submitted_by, max_outstanding)
         if any(value is not None for value in scoped) and (
@@ -472,9 +474,15 @@ class SQLiteRunQueue:
         if require_owner and tenant_id is None:
             raise ValueError("owned submissions require a tenant and actor")
         timestamp = _resolve_timestamp(now)
-        with self._lock, self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
+        if connection is not None and not connection.in_transaction:
+            raise ValueError("submission requires an active transaction")
+        with (
+            self._lock if connection is None else nullcontext(),
+            self._connection() if connection is None else nullcontext(connection) as db,
+        ):
+            if connection is None:
+                db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
                 """
                 SELECT q.*, t.tenant_id, t.submitted_by FROM agent_run_queue q
                 LEFT JOIN agent_run_queue_tenants t ON t.run_id = q.run_id
@@ -491,12 +499,12 @@ class SQLiteRunQueue:
                 if row["tenant_id"] != tenant_id or existing.user_input != user_input:
                     raise RunQueueConflict(f"run_id already exists with another payload: {run_id}")
                 return existing
-            if reserved_run_id is not None and connection.execute(
+            if reserved_run_id is not None and db.execute(
                 "SELECT 1 FROM agent_run_queue WHERE run_id = ?", (reserved_run_id,),
             ).fetchone() is not None:
                 raise KeyError(run_id)
             if max_outstanding is not None:
-                count = connection.execute(
+                count = db.execute(
                     """
                     SELECT COUNT(*) FROM agent_run_queue_tenants t
                     JOIN agent_run_queue q ON q.run_id = t.run_id
@@ -507,11 +515,11 @@ class SQLiteRunQueue:
                 if count >= max_outstanding:
                     raise TenantQuotaExceeded("tenant outstanding-run quota reached")
             if tenant_id is not None:
-                connection.execute(
+                db.execute(
                     "INSERT INTO agent_run_queue_tenants VALUES (?, ?, ?)",
                     (run_id, tenant_id, submitted_by),
                 )
-            connection.execute(
+            db.execute(
                 """
                 INSERT INTO agent_run_queue(
                     run_id, user_input, status, attempts, max_attempts,
@@ -524,7 +532,7 @@ class SQLiteRunQueue:
                     max_attempts, timestamp, timestamp, timestamp,
                 ),
             )
-            row = connection.execute(
+            row = db.execute(
                 "SELECT * FROM agent_run_queue WHERE run_id = ?", (run_id,)
             ).fetchone()
             return _from_row(row)
