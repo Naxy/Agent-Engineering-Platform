@@ -1,7 +1,7 @@
 # M5 · 本地 Agent 控制台
 
 通过浏览器注册 Agent，提交任务，查看运行状态与输出。注册项保存名称和系统指令。
-各 Agent 的运行进入独立的 SQLite 队列，由现有 Async Runtime、Worker 和
+各 Agent 版本的运行进入独立的 SQLite 队列，由现有 Async Runtime、Worker 和
 Checkpoint 执行。关掉浏览器或重启控制台后，可用原 Agent 和运行 ID 查看结果。
 
 ## 启动
@@ -29,8 +29,24 @@ Demo 模式使用本地回显提供方。用 `--env-file C:/config/model.env` �
 
 写请求需要页面提供的 `X-Console-Token`。相同 Agent 下重复提交同一运行 ID
 与输入会复用已入队运行，提交不同输入返回 409。控制台绑定 `127.0.0.1`，
-供单机操作者使用。本次覆盖 Agent 注册、执行和结果查询。成本展示、工具绑定、
-版本编辑、Workflow 管理和 Memory/RAG 仍是 M5 后续工作。
+供单机操作者使用。成本展示、Workflow 管理和 Memory/RAG 仍是后续工作。
+
+## Agent Workspace 演示
+
+1. 用 Demo 模式启动。在 **Agent name** 填写 `Budget calculator`，输入运算指令，
+   选中 **calculator** 后点击 **Register agent**。页面显示当前使用的模型与配置来源。
+2. 在 **Task** 输入 `Calculate: (1250 + 875) * 1.08`，点击 **Start run**。
+   Demo 会调用绑定的本地计算器，结果为 `Calculation result: 2295.0`。
+3. 点击 **Edit current version**，修改名称或指令后点击 **Save new version**。
+   可查看旧版本、发起新版本任务，或从 **Run history** 打开旧运行查看原来的版本和结果。
+4. 使用原数据目录重启，选择同一个 Agent，从历史重新打开两个版本的运行。
+   选中的排队或执行中运行可点击 **Cancel run**。执行中的取消在安全边界生效。
+
+API 用 `GET/POST /api/agents/{id}/versions` 读取版本配置和追加版本。追加时提供
+字符串 `base_version`、名称、指令与可选工具。过期编辑返回 409。提交可显式指定字符串
+`version`，省略时使用当前版本。同 Agent 的旧运行 ID 可重复查询及幂等提交。
+`GET /api/agents/{id}/runs` 返回最新 50 条记录，`DELETE /api/agents/{id}/runs/{run_id}`
+请求取消。`GET /api/configuration` 返回提供方类型、模型名称和配置来源。
 
 ## 浏览器验收
 

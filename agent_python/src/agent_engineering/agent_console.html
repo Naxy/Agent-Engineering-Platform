@@ -33,15 +33,23 @@
   [role=alert] { color: #9a2630; }
   pre { padding: 13px; background: #f3f5f7; white-space: pre-wrap; overflow-wrap: anywhere;
     min-height: 64px; margin-bottom: 0; }
+  #history { list-style: none; padding: 0; }
+  #history button { width: 100%; text-align: left; color: #155877; background: #f3f5f7; }
+  #edit-agent, #reset-form, #stop-run { color: #155877; background: #e9f1f5; }
   @media (max-width: 680px) { main { grid-template-columns: minmax(0, 1fr); } }
 </style>
 <header><h1>Agent Console</h1></header>
 <main>
   <section aria-labelledby="registry">
     <h2 id="registry">Agent registry</h2>
+    <output id="model-configuration" aria-live="polite"></output>
     <label for="agents">Saved agents</label>
     <select id="agents"><option value="">Loading…</option></select>
     <output id="agent-status" aria-live="polite"></output>
+    <label for="version">Agent version</label>
+    <select id="version" disabled></select>
+    <output id="agent-definition" aria-live="polite"></output>
+    <button id="edit-agent" type="button" disabled>Edit current version</button>
     <hr>
     <form id="register">
       <label for="name">Agent name</label>
@@ -50,7 +58,8 @@
       <textarea id="instructions" name="instructions" required maxlength="4000"></textarea>
       <label>Available tools</label>
       <div id="tool-options" aria-label="Available tools">Loading tools…</div>
-      <button type="submit">Register agent</button>
+      <button id="save-agent" type="submit">Register agent</button>
+      <button id="reset-form" type="button" hidden>Discard changes</button>
       <output id="registry-error" role="alert"></output>
     </form>
   </section>
@@ -70,15 +79,23 @@
       </form>
     </details>
     <output id="progress" aria-live="polite"></output>
+    <button id="stop-run" type="button" hidden>Cancel run</button>
     <output id="run-error" role="alert"></output>
     <h2>Result</h2>
     <pre id="result" aria-live="polite"></pre>
+    <hr>
+    <h2>Run history</h2>
+    <ul id="history"></ul>
   </section>
 </main>
 <script nonce="__CONSOLE_TOKEN__">
   const token = "__CONSOLE_TOKEN__";
   const byId = id => document.getElementById(id);
   const agents = byId("agents");
+  const version = byId("version");
+  let definitions = [];
+  let editing = null;
+  let currentRun = null;
   let watch = 0;
   let pending = false;
 
@@ -99,11 +116,12 @@
     }));
   }
 
-  async function api(path, data) {
-    const options = data === undefined ? {} : {
-      method: "POST", headers: {"Content-Type": "application/json", "X-Console-Token": token},
-      body: JSON.stringify(data)
+  async function api(path, data, method = data === undefined ? "GET" : "POST") {
+    const options = {method};
+    if (method !== "GET") options.headers = {
+      "Content-Type": "application/json", "X-Console-Token": token
     };
+    if (data !== undefined) options.body = JSON.stringify(data);
     const response = await fetch(path, options);
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Request failed.");
@@ -111,12 +129,15 @@
   }
 
   function setButtons() {
-    byId("run-button").disabled = !agents.value || pending;
+    byId("run-button").disabled = !agents.value || !version.value || pending;
     byId("inspect-button").disabled = !agents.value;
+    byId("edit-agent").disabled = !definitions.length;
   }
 
   function clearRun() {
     watch += 1;
+    currentRun = null;
+    byId("stop-run").hidden = true;
     byId("run-id").value = "";
     byId("progress").textContent = "";
     byId("result").textContent = "";
@@ -133,11 +154,71 @@
       )));
     agents.value = selected;
     byId("agent-status").textContent = items.length === 1 ? "1 agent" : items.length + " agents";
-    clearRun();
+    await selectAgent();
   }
 
   function runPath(agent, id = "") {
     return "/api/agents/" + agent + "/runs" + (id ? "/" + id : "");
+  }
+
+  function versionPath(agent) {
+    return "/api/agents/" + agent + "/versions";
+  }
+
+  function describeVersion() {
+    const definition = definitions.find(item => String(item.version) === version.value);
+    byId("agent-definition").textContent = definition ?
+      definition.instructions + " · Tools: " + (definition.tools.join(", ") || "None") : "";
+    setButtons();
+  }
+
+  function resetForm() {
+    editing = null;
+    byId("register").reset();
+    byId("save-agent").textContent = "Register agent";
+    byId("reset-form").hidden = true;
+  }
+
+  async function refreshHistory(agent) {
+    if (!agent) {
+      byId("history").replaceChildren();
+      return;
+    }
+    const items = await api(runPath(agent));
+    if (agents.value !== agent) return;
+    byId("history").replaceChildren(...items.map(item => {
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      button.textContent = new Date(item.created_at * 1000).toLocaleString() +
+        " · v" + item.version + " · " + item.status + " · " + item.id.slice(0, 8);
+      button.addEventListener("click", () => {
+        clearRun();
+        showRun(agent, item.id, watch);
+      });
+      row.append(button);
+      return row;
+    }));
+  }
+
+  async function selectAgent() {
+    const agent = agents.value;
+    definitions = [];
+    version.replaceChildren();
+    version.disabled = true;
+    byId("history").replaceChildren();
+    describeVersion();
+    clearRun();
+    resetForm();
+    if (!agent) return;
+    const items = await api(versionPath(agent));
+    if (agent !== agents.value) return;
+    definitions = items;
+    version.replaceChildren(...definitions.map(item => new Option(
+      "v" + item.version + " · " + item.name, String(item.version)
+    )));
+    version.disabled = false;
+    describeVersion();
+    await refreshHistory(agent);
   }
 
   async function showRun(agent, id, current) {
@@ -146,19 +227,38 @@
     try {
       const run = await api(runPath(agent, id));
       if (current !== watch) return;
-      byId("progress").textContent = "Status: " + run.status + " · Attempts: " + run.attempts;
+      currentRun = id;
+      byId("progress").textContent = "Status: " + run.status + " · Version: " + run.version +
+        " · Attempts: " + run.attempts;
       byId("result").textContent = run.output || "";
-      if (run.status === "pending" || run.status === "claimed") {
+      byId("run-error").textContent = run.failure || "";
+      byId("stop-run").hidden = !["pending", "claimed"].includes(run.status);
+      if (["pending", "claimed", "cancelling"].includes(run.status)) {
         setTimeout(() => { if (current === watch) showRun(agent, id, current); }, 500);
-      } else if (run.status === "dead") {
-        byId("run-error").textContent = "The run failed. Check the provider and start a new run.";
+      } else {
+        await refreshHistory(agent);
       }
     } catch (error) {
       if (current === watch) byId("run-error").textContent = error.message;
     }
   }
 
-  agents.addEventListener("change", clearRun);
+  agents.addEventListener("change", () => selectAgent().catch(error => {
+    byId("registry-error").textContent = error.message;
+  }));
+  version.addEventListener("change", describeVersion);
+  byId("reset-form").addEventListener("click", resetForm);
+  byId("edit-agent").addEventListener("click", () => {
+    editing = definitions[0];
+    byId("name").value = editing.name;
+    byId("instructions").value = editing.instructions;
+    document.querySelectorAll('[name="tools"]').forEach(input => {
+      input.checked = editing.tools.includes(input.value);
+    });
+    byId("save-agent").textContent = "Save new version";
+    byId("reset-form").hidden = false;
+    byId("name").focus();
+  });
   byId("register").addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -167,11 +267,12 @@
     byId("registry-error").textContent = "";
     try {
       const values = new FormData(form);
-      const agent = await api("/api/agents", {
+      const data = {
         name: values.get("name"), instructions: values.get("instructions"),
         tools: values.getAll("tools")
-      });
-      form.reset();
+      };
+      if (editing) data.base_version = String(editing.version);
+      const agent = await api(editing ? versionPath(editing.id) : "/api/agents", data);
       await refreshAgents(agent.id);
     } catch (error) {
       byId("registry-error").textContent = error.message;
@@ -192,7 +293,9 @@
     byId("run-id").value = id;
     byId("lookup").open = true;
     try {
-      await api(runPath(agent), {prompt: byId("prompt").value, run_id: id});
+      await api(runPath(agent), {
+        prompt: byId("prompt").value, run_id: id, version: version.value
+      });
       if (current === watch) await showRun(agent, id, current);
     } catch (error) {
       if (current === watch) byId("run-error").textContent = error.message;
@@ -208,7 +311,27 @@
     clearRun();
     showRun(agents.value, id, watch);
   });
-  Promise.all([refreshTools(), refreshAgents()]).catch(error => {
+  byId("stop-run").addEventListener("click", async () => {
+    const agent = agents.value;
+    const id = currentRun;
+    const current = ++watch;
+    byId("stop-run").hidden = true;
+    try {
+      await api(runPath(agent, id), undefined, "DELETE");
+      if (current === watch) await showRun(agent, id, current);
+    } catch (error) {
+      if (current === watch) {
+        await showRun(agent, id, current);
+        byId("run-error").textContent = error.message;
+      }
+    }
+  });
+  async function showConfiguration() {
+    const config = await api("/api/configuration");
+    byId("model-configuration").textContent =
+      [config.provider, config.model, config.source].filter(Boolean).join(" · ");
+  }
+  Promise.all([refreshTools(), refreshAgents(), showConfiguration()]).catch(error => {
     byId("registry-error").textContent = error.message;
   });
 </script>

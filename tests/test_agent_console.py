@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -93,3 +95,45 @@ def test_http_registry_and_run_survive_restart(tmp_path):
     assert reopened.status(agent["id"], identifier)["output"] == "Review this / one test"
     with pytest.raises(ValueError, match="different provider"):
         AgentConsole(tmp_path, InstructionProvider, profile="another")
+
+
+def test_legacy_pending_run_retains_its_version_after_edit(tmp_path):
+    agent_id = uuid4().hex
+    with closing(sqlite3.connect(tmp_path / "registry.sqlite")) as db, db:
+        db.execute(
+            "CREATE TABLE definitions (id TEXT PRIMARY KEY, name TEXT UNIQUE, instructions TEXT)"
+        )
+        db.execute("INSERT INTO definitions VALUES (?, ?, ?)", (agent_id, "Agent", "Original"))
+
+    console = AgentConsole(tmp_path, InstructionProvider, profile="test")
+    original, revised, cancelled = (uuid4().hex for _ in range(3))
+    console.submit(agent_id, "first", original)
+    console.revise(agent_id, base_version="1", name="Edited", instructions="New")
+    assert console.submit(agent_id, "first", original)["status"] == "pending"
+    console.submit(agent_id, "second", revised)
+    console.submit(agent_id, "third", cancelled)
+    assert console.cancel(agent_id, cancelled)["status"] == "cancelled"
+    assert [(item.version, item.name) for item in console.versions(agent_id)] == [
+        (2, "Edited"), (1, "Agent"),
+    ]
+
+    stop = threading.Event()
+    worker = threading.Thread(target=console.run_worker, args=(stop,))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 8
+        while console.status(agent_id, revised)["status"] != "completed":
+            assert time.monotonic() < deadline
+            stop.wait(0.05)
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+
+    reopened = AgentConsole(tmp_path, InstructionProvider, profile="test")
+    assert reopened.status(agent_id, original)["output"] == "Original / first"
+    assert reopened.status(agent_id, revised)["output"] == "New / second"
+    history = {item["id"]: (item["version"], item["status"])
+               for item in reopened.history(agent_id)}
+    assert history == {
+        original: (1, "completed"), revised: (2, "completed"), cancelled: (2, "cancelled"),
+    }

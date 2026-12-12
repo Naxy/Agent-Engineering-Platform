@@ -982,6 +982,17 @@ class SQLiteRunQueue:
                 raise KeyError(run_id)
             yield connection, _from_row(row)
 
+    def recent(self, limit: int) -> list[QueueTask]:
+        """Read a bounded page of recent runs without claiming or updating them."""
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM agent_run_queue ORDER BY created_at DESC, run_id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [_from_row(row) for row in rows]
+
     def summarize(self, *, now: float | None = None) -> QueueSummary:
         timestamp = _resolve_timestamp(now)
         # Counts are maintained transactionally by SQLite triggers; oldest ages

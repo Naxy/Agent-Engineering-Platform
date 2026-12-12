@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 from agent_engineering.agent_console import AgentConsole, ConsoleServer
-from agent_engineering.console_tools import calculate, build_console_tool_registry
+from agent_engineering.console_tools import build_console_tool_registry, calculate
 from agent_engineering.models import Message, ToolCall
 
 
