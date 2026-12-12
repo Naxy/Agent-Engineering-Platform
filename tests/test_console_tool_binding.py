@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import asyncio
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -78,8 +78,6 @@ def test_console_http_exposes_catalog_and_persists_tool_bindings(tmp_path):
         try:
             with urlopen(address + "/") as response:
                 page = response.read().decode()
-            import re
-
             token = re.search(r'<script nonce="([a-f0-9]{64})">', page)[1]
 
             def request(path, body=None):
