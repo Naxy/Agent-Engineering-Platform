@@ -1,65 +1,36 @@
 # Agent Handoff — Agent Engineering Platform
 
-**Repository:** `Naxy/Agent-Engineering-Platform`  
-**Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
-**Canonical entry point:** this file  
+**Repository:** \`Naxy/Agent-Engineering-Platform\`
+**Canonical entry point:** this file
 **Live snapshot:** [Project Status](PROJECT_STATUS.md)
 
-## 当前交付
+## 当前交付与下一任务
 
-M3 已合并。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent。
-M4 的多角色审查见 [场景与对照结果](m4-release-review.md)。M5 本地控制台已通过 PR #136 合并。
-当前验收点是 [M6 本地集成候选](v1-spring-runtime-smoke.md)。
-C1 和 C2 均已进入 main，C3/C4 与 D/E 暂停。
+- M3 Coding Agent：已有真实 Git 仓库任务闭环证据。
+- M4 Multi-Agent：已有多角色交付审查及单 Agent 对照。
+- M5 Agent Console：已有基础浏览器控制台。
+- M6 集成候选 PR #138 已合并，main 为 \`5e6bf870fa6b46c317f9f851bbea18a36d0e6896\`。
+- **当前产品任务：M5.1 Agent Workspace 产品闭环**，范围见 [路线图 V2.1](ROADMAP_V2.md)。
+- **Phase 11.3-C3/C4、11.3-D/E、11.4、11.5 暂停**；仅 P0 例外。
 
 ## Mandatory startup
 
-1. Read this file, `docs/PROJECT_CHARTER.md`, `docs/ROADMAP_V2.md`, `docs/PROJECT_GOVERNANCE.md`, `docs/AI_ENGINEERING_AUTONOMY.md` and `docs/PROJECT_STATUS.md`.
-2. Read the active phase design, ADR, acceptance report and PR.
-3. Verify live Git state and do not trust snapshots blindly:
-   ```powershell
-   git status --short --branch
-   git fetch origin
-   git branch -vv
-   git log -1 --oneline --decorate
-   git stash list
-   ```
-4. Verify active PR state, base/head SHAs, review threads, checks and mergeability.
-5. Preserve local changes, stashes, historical branches and tags. Never reset/clean/delete as a shortcut.
-6. Confirm the task traces to V1.0 and is within the approved roadmap scope before implementation.
-7. Post one concise verified startup note, then execute authorized work without asking Jon to relay routine details.
+1. 读取本文件、\`PROJECT_CHARTER.md\`、\`ROADMAP_V2.md\`、\`PROJECT_GOVERNANCE.md\`、\`AI_ENGINEERING_AUTONOMY.md\` 和 \`PROJECT_STATUS.md\`。
+2. 核对当前 main、分支、活动 PR/Issue 和受测 SHA；不要信任过期摘要。
+3. 检查当前代码和测试，优先复用现有实现。
+4. 确认任务属于当前路线图的 M5.1 范围。
+5. 一次性记录已确认的任务范围后，连续实施，不为普通子任务等待 Jon。
 
-## Governance source of truth
+## 当前最高优先级规则
 
-- [Project Charter](PROJECT_CHARTER.md): North Star, V1.0 scope and architectural boundaries.
-- [Roadmap V2.0](ROADMAP_V2.md): M1–M6 mapping, Phase 11 closeout, productization and exit criteria.
-- [Project Governance](PROJECT_GOVERNANCE.md): task gates, P0/P1/P2, dual acceptance and anti-drift controls.
-- [AI Engineering Autonomy](AI_ENGINEERING_AUTONOMY.md): roles, execution loop and approval boundaries.
-- [Project Status](PROJECT_STATUS.md): sole dynamic status snapshot.
-- [Project History](PROJECT_HISTORY.md): historical status snapshot before governance V2.0.
+- 产品主线优先；非 P0 工程治理暂停。
+- Jon 选择唯一执行者（Codex 或小G）；不得自行交接。
+- 执行者负责实现、测试、修复、文档和交付。
+- 普通任务不重复确认、不逐项打断 Jon。
+- 只有产品里程碑、重大范围/架构变化、P0 风险及必须授权的操作才提交 Jon。
+- 旧 PR/Issue 不自动构成当前授权；与路线图 V2.1 冲突的旧任务不得继续执行。
+- 代码未实际运行、测试未实际执行时必须明确标记，不能声称完成。
 
-## Roles and authority
+## 权限边界
 
-- **Jon:** owns outcomes and priorities; approves material scope/architecture/security changes, main merges, production deployment, destructive operations and material spending.
-- **小G:** owns roadmap alignment, architecture planning, task briefs, independent review, engineering/product acceptance, phase exit and anti-drift checks.
-- **Codex:** owns implementation within approved scope: inspect, plan, code, test, repair, document, commit, push, Draft PR and review fixes.
-
-小G review is not merge authorization. Codex must not merge main or deploy production without explicit Jon approval.
-
-## Current verified project state
-
-- For the verified main baseline and active PR state, see [Project Status](PROJECT_STATUS.md).
-- Phase 11.0, 11.1, 11.2, 11.3-A (#128) and 11.3-B (#129) are merged.
-- GitHub Actions is not available due to account billing limits. Use local verification and state remote CI as not run.
-- Current SQLite/Worker architecture is single-host oriented; do not describe it as multi-host distributed scheduling.
-- Track TD-11.1-F ordering verification, Coding Agent E2E, Multi-Agent E2E, Platform Registry/UI and Memory/RAG gaps in `PROJECT_STATUS.md`.
-
-## Next authorized engineering action
-
-Follow the next action in [Project Status](PROJECT_STATUS.md) and keep work within the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md).
-
-## Autonomous execution rules
-
-Codex may autonomously implement, test, repair, document and create/update Draft PRs within the approved scope. 小G must review the actual diff and final tested SHA, distinguish reported tests from independently rerun evidence, and classify findings as blockers, non-blocking suggestions or P2 debt.
-
-Stop and escalate only for P0 security/data risks, destructive actions, material architecture/scope changes, required unavailable credentials/spending, or unsafe branch/migration conditions. Routine failures should be diagnosed and repaired without asking Jon to relay each step.
+未经 Jon 明确授权，不得合并 main、部署生产、执行破坏性数据操作、改变凭据/权限、产生重大外部成本或实施重大架构/产品范围变化。
