@@ -23,7 +23,6 @@ from dotenv import load_dotenv
 
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
-from agent_engineering.async_tools import AsyncToolRegistry
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.models import Message
