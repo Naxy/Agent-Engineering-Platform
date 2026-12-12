@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import platform
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
@@ -17,6 +20,8 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import agent_engineering
+from agent_engineering.coding_backup import backup_coding_database
+from agent_engineering.coding_operations import inspect_coding_run
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -79,40 +84,72 @@ def _api(url: str, path: str, body: dict | None = None, *, token: str = ""):
         return json.load(reply)
 
 
+def _token(url: str) -> str:
+    with urlopen(url, timeout=5) as reply:
+        page = reply.read().decode("utf-8")
+    match = re.search(r'<script nonce="([a-f0-9]{64})">', page)
+    if match is None:
+        raise RuntimeError("installed console page did not contain the authorization token")
+    return match[1]
+
+
+def _await_output(url: str, endpoint: str, run_id: str, prompt: str) -> dict:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        result = _api(url, f"{endpoint}/{run_id}")
+        if result["status"] == "completed" and result["output"] == f"Demo response: {prompt}":
+            return result
+        if result["status"] in {"completed", "dead"}:
+            raise RuntimeError(f"unexpected console result: {result}")
+        time.sleep(0.25)
+    raise RuntimeError(f"console run {run_id} did not finish in time")
+
+
+def _console_burst(url: str, endpoint: str) -> dict:
+    token = _token(url)
+    requests = [{"run_id": uuid4().hex, "prompt": f"Release smoke task {i}"} for i in range(8)]
+
+    def submit_and_check(data: dict) -> dict:
+        submitted = _api(url, endpoint, data, token=token)
+        if submitted["id"] != data["run_id"]:
+            raise RuntimeError("concurrent console submission returned the wrong run ID")
+        return _await_output(url, endpoint, submitted["id"], data["prompt"])
+
+    started = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        completed = list(pool.map(submit_and_check, requests))
+    return {
+        "clients": 4, "submitted": len(requests), "completed": len(completed),
+        "run_ids": [item["id"] for item in completed],
+        "seconds": round(time.perf_counter() - started, 3),
+    }
+
+
 def _agent_journey(output: Path) -> dict:
     prompt = "V1.0 release smoke"
     run_id = uuid4().hex
     with _console(output, "first") as url:
-        with urlopen(url, timeout=5) as reply:
-            page = reply.read().decode("utf-8")
-        token = re.search(r'<script nonce="([a-f0-9]{64})">', page)
-        if token is None:
-            raise RuntimeError("installed console page did not contain the authorization token")
+        token = _token(url)
         definition = _api(url, "/api/agents", {
             "name": "Release smoke", "instructions": "Return the smoke test result.",
-        }, token=token[1])
+        }, token=token)
         endpoint = f"/api/agents/{definition['id']}/runs"
         data = {"prompt": prompt, "run_id": run_id}
-        first = _api(url, endpoint, data, token=token[1])
-        repeated = _api(url, endpoint, data, token=token[1])
+        first = _api(url, endpoint, data, token=token)
+        repeated = _api(url, endpoint, data, token=token)
         if first["id"] != run_id or repeated["id"] != run_id:
             raise RuntimeError("console did not preserve the run ID across repeated submission")
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            result = _api(url, f"{endpoint}/{run_id}")
-            if result["status"] in {"completed", "dead"}:
-                break
-            time.sleep(0.25)
-        else:
-            raise RuntimeError("console run did not finish in time")
-        if result["status"] != "completed" or result["output"] != f"Demo response: {prompt}":
-            raise RuntimeError(f"unexpected console result: {result}")
+        result = _await_output(url, endpoint, run_id, prompt)
     with _console(output, "restarted") as url:
         registered = _api(url, "/api/agents")
         reopened = _api(url, f"{endpoint}/{run_id}")
         if registered != [definition] or reopened != result:
             raise RuntimeError("registered agent or run result changed after restart")
-    return {**result, "idempotent_submission": True, "reopened_after_restart": True}
+        burst = _console_burst(url, endpoint)
+    return {
+        **result, "idempotent_submission": True, "reopened_after_restart": True,
+        "concurrent_smoke": burst,
+    }
 
 
 def _coding_journey(repo: Path, output: Path) -> dict:
@@ -136,6 +173,55 @@ def _coding_journey(repo: Path, output: Path) -> dict:
         "base_commit": delivery["base_commit"],
         "run_ids": [row["run_id"] for row in reviewed],
         "status": delivery["status"],
+    }
+
+
+def _recovery_journey(repo: Path, output: Path) -> dict:
+    source = output / "recovery-source"
+    target = output / "recovery-target"
+    script = repo / "examples" / "durable_coding_end_to_end.py"
+
+    def invoke(mode: str, destination: Path, user_input: str) -> list[dict]:
+        command = [sys.executable, "-I", str(script), mode, str(destination)]
+        result = subprocess.run(
+            command, input=user_input, text=True, capture_output=True, timeout=45,
+        )
+        (output / f"{destination.name}.jsonl").write_text(result.stdout, encoding="utf-8")
+        (output / f"{destination.name}.stderr.log").write_text(result.stderr, encoding="utf-8")
+        result.check_returncode()
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    prepared = invoke("--prepare-recovery", source, "approve\n")[-1]
+    if prepared.get("event") != "submitted" or prepared.get("queue_status") != "pending":
+        raise RuntimeError("backup fixture did not leave an approved pending run")
+    run_id = prepared["run_id"]
+    source_db = source / "coding.sqlite"
+    source_digest = hashlib.sha256(source_db.read_bytes()).hexdigest()
+    archive = backup_coding_database(source_db, output / "coding-snapshot.sqlite")
+    archive_digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    target.mkdir()
+    shutil.copytree(source / "workspace", target / "workspace")
+    restored = backup_coding_database(archive, target / "coding.sqlite")
+    before = inspect_coding_run(restored, run_id)
+    resumed = invoke("--resume-recovery", target, "")[-1]
+    after = inspect_coding_run(restored, run_id)
+    original = inspect_coding_run(source_db, run_id)
+    if (
+        before is None or before.final_report_committed or before.queue_status != "pending"
+        or resumed.get("event") != "report" or resumed.get("run_id") != run_id
+        or resumed["report"]["status"] != "succeeded"
+        or after is None or not after.final_report_committed or after.queue_status != "completed"
+        or after.attempts != 1 or after.unresolved_operations != 0
+        or original != before or hashlib.sha256(source_db.read_bytes()).hexdigest() != source_digest
+        or hashlib.sha256(archive.read_bytes()).hexdigest() != archive_digest
+    ):
+        raise RuntimeError("backup recovery did not preserve and complete the approved run")
+    return {
+        "run_id": run_id, "snapshot_sha256": archive_digest,
+        "queue_before": before.queue_status, "queue_after": after.queue_status,
+        "attempts": after.attempts, "unresolved_operations": after.unresolved_operations,
+        "validation_status": resumed["report"]["validation_results"][0]["status"],
+        "final_report_committed": after.final_report_committed, "source_unchanged": True,
     }
 
 
@@ -163,6 +249,8 @@ def main() -> int:
         report["checks"][stage] = _agent_journey(output)
         stage = "coding_workflow"
         report["checks"][stage] = _coding_journey(repo, output)
+        stage = "backup_recovery"
+        report["checks"][stage] = _recovery_journey(repo, output)
         stage = "checkout"
         if commit != _git(repo, "rev-parse", "HEAD").strip() or _git(
             repo, "status", "--porcelain", "--untracked-files=no",
