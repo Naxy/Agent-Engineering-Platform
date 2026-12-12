@@ -26,8 +26,10 @@ _UNARY_OPERATORS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 
 def _bounded_number(value: int | float) -> int | float:
-    if type(value) not in (int, float) or not math.isfinite(value):
-        raise ValueError("calculator result must be a finite number")
+    if type(value) not in (int, float):
+        raise ValueError("calculator result must be a number")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("calculator result must be finite")
     if abs(value) > _MAX_ABS_VALUE:
         raise ValueError("calculator result exceeds the supported range")
     return value
