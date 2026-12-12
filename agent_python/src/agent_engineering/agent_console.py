@@ -25,6 +25,7 @@ from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
 from agent_engineering.async_tools import AsyncToolRegistry
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
+from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider, OpenAICompatibleChatClient
 from agent_engineering.queue import RunQueueConflict, SQLiteRunQueue
@@ -40,6 +41,7 @@ class Definition:
     id: str
     name: str
     instructions: str
+    tools: tuple[str, ...] = ()
 
 
 class _AsyncProvider:
@@ -62,8 +64,12 @@ class AgentConsole:
         with closing(self._connect()) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS definitions ("
-                "id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, instructions TEXT NOT NULL)"
+                "id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, instructions TEXT NOT NULL, "
+                "tools_json TEXT NOT NULL DEFAULT '[]')"
             )
+            columns = {row[1] for row in db.execute("PRAGMA table_info(definitions)")}
+            if "tools_json" not in columns:
+                db.execute("ALTER TABLE definitions ADD COLUMN tools_json TEXT NOT NULL DEFAULT '[]'")
             db.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, profile TEXT)")
             db.execute("INSERT OR IGNORE INTO settings VALUES (1, ?)", (profile,))
             if db.execute("SELECT profile FROM settings WHERE id = 1").fetchone() != (profile,):
@@ -75,17 +81,34 @@ class AgentConsole:
     def list_agents(self) -> list[Definition]:
         with closing(self._connect()) as db:
             return [
-                Definition(*row) for row in db.execute(
-                    "SELECT id, name, instructions FROM definitions ORDER BY name"
+                Definition(row[0], row[1], row[2], tuple(json.loads(row[3])))
+                for row in db.execute(
+                    "SELECT id, name, instructions, tools_json FROM definitions ORDER BY name"
                 )
             ]
 
-    def register(self, name: str, instructions: str) -> Definition:
-        definition = Definition(uuid4().hex, _value(name, 80), _value(instructions, 4000))
+    def register(
+        self, name: str, instructions: str, tools: tuple[str, ...] | list[str] = (),
+    ) -> Definition:
+        if not isinstance(tools, (tuple, list)) or any(
+            not isinstance(item, str) for item in tools
+        ):
+            raise ValueError("tools must be a list of tool names")
+        tool_names = tuple(tools)
+        if len(set(tool_names)) != len(tool_names):
+            raise ValueError("tool names must be unique")
+        unknown = set(tool_names) - build_console_tool_registry().names
+        if unknown:
+            raise ValueError(f"unknown tools: {', '.join(sorted(unknown))}")
+        definition = Definition(
+            uuid4().hex, _value(name, 80), _value(instructions, 4000), tool_names,
+        )
         with closing(self._connect()) as db, db:
             db.execute(
-                "INSERT INTO definitions (id, name, instructions) VALUES (?, ?, ?)",
-                (definition.id, definition.name, definition.instructions),
+                "INSERT INTO definitions (id, name, instructions, tools_json) "
+                "VALUES (?, ?, ?, ?)",
+                (definition.id, definition.name, definition.instructions,
+                 json.dumps(definition.tools)),
             )
         return definition
 
@@ -134,8 +157,10 @@ class AgentConsole:
                     if definition.id not in dispatchers:
                         database = self._database(definition.id)
                         agent = AsyncAgent(
-                            provider=_AsyncProvider(self.provider()), tools=AsyncToolRegistry(),
+                            provider=_AsyncProvider(self.provider()),
+                            tools=build_console_tool_registry(),
                             system_prompt=definition.instructions,
+                            allowed_tools=definition.tools,
                             checkpoint_store=SQLiteFencedCheckpointStore(database),
                         )
                         dispatchers[definition.id] = AsyncRunDispatcher(
@@ -215,28 +240,42 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             return
         self._api()
 
-    def _body(self, keys: set[str]) -> dict[str, str]:
+    def _body(
+        self, keys: set[str], *, optional: set[str] | None = None,
+        list_fields: set[str] | None = None,
+    ) -> dict:
         if self.headers.get_content_type() != "application/json":
             raise ValueError("expected application/json")
         length = int(self.headers.get("Content-Length", "0"))
         if not 0 < length <= 64 * 1024:
             raise ValueError("invalid request size")
         body = json.loads(self.rfile.read(length).decode("utf-8"))
-        if (
-            not isinstance(body, dict) or body.keys() != keys
-            or any(not isinstance(value, str) for value in body.values())
-        ):
+        optional = optional or set()
+        list_fields = list_fields or set()
+        if not isinstance(body, dict) or not keys <= body.keys() or body.keys() - keys - optional:
             raise ValueError("invalid request fields")
+        for key, value in body.items():
+            if key in list_fields:
+                if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+                    raise ValueError(f"{key} must be a list of strings")
+            elif not isinstance(value, str):
+                raise ValueError(f"{key} must be a string")
         return body
 
     def _api(self) -> None:
         console = self.server.console
         route = _AGENT_ROUTE.fullmatch(self.path)
         try:
-            if self.path == "/api/agents" and self.command == "GET":
+            if self.path == "/api/tools" and self.command == "GET":
+                self._json(200, list_console_tools())
+            elif self.path == "/api/agents" and self.command == "GET":
                 self._json(200, [asdict(item) for item in console.list_agents()])
             elif self.path == "/api/agents" and self.command == "POST":
-                self._json(201, asdict(console.register(**self._body({"name", "instructions"}))))
+                body = self._body(
+                    {"name", "instructions"}, optional={"tools"}, list_fields={"tools"},
+                )
+                body.setdefault("tools", [])
+                self._json(201, asdict(console.register(**body)))
             elif route and self.command == "POST" and route[2] is None:
                 self._json(202, console.submit(route[1], **self._body({"prompt", "run_id"})))
             elif route and self.command == "GET" and route[2] is not None:
