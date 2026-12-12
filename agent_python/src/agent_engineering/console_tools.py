@@ -49,7 +49,7 @@ def _evaluate(node: ast.AST, depth: int = 0) -> int | float:
             raise ValueError("calculator exponent magnitude must not exceed 12")
         try:
             return _bounded_number(_BINARY_OPERATORS[type(node.op)](left, right))
-        except (ArithmeticError, OverflowError) as exc:
+        except ArithmeticError as exc:
             raise ValueError("calculator expression is not defined") from exc
     raise ValueError("calculator supports only numeric literals and basic arithmetic")
 
