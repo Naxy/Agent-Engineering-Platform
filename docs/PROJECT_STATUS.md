@@ -16,7 +16,7 @@
 | M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
 | M4 Multi-Agent | 首个场景本地验收通过 | 真实交付审查和单 Agent 对照，见 Draft #135 |
 | M5 Agent Platform | 首个场景已合并 | 浏览器注册与运行 Agent，支持重启后查询结果，见 [本地控制台](m5-agent-console.md) |
-| M6 / V1.0 生产交付 | 首个候选包冒烟通过 | 安装包校验、Agent 重启后查询与 Coding 失败修复，见 [发布冒烟](v1-release-smoke.md) |
+| M6 / V1.0 生产交付 | 候选包本地冒烟与恢复演练通过 | 安装包校验、备份后续跑、并发提交和 Java/Docker 回归，见 [发布冒烟](v1-release-smoke.md) |
 
 ## Phase 11 当前状态
 
