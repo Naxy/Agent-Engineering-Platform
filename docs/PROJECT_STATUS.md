@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-12
-- 本次核对的远端 main：`29d09e982e7e736648c25b8fad174c5d8e764298`
+- 本次核对的远端 main：`ffa5d8bee26320b0884feafd04d177798d166fd9`
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -13,8 +13,8 @@
 | --- | --- | --- |
 | M1 Agent 基础 | 核心已实现 | Provider、Agent Loop、Tool Calling；持续维护 |
 | M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
-| M3 Workflow / Coding Agent | 本地产品验收通过，待 Draft 审阅 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
-| M4 Multi-Agent | 基础框架已实现，场景验收待完成 | 需要复杂任务多角色协作端到端证据 |
+| M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
+| M4 Multi-Agent | 开发中 | 复用协调器审查真实交付记录，与单 Agent 比较，见 [M4 实例](m4-release-review.md) |
 | M5 Agent Platform | 部分实现 | 需补齐 Registry、统一 API/UI、Workflow 管理、Tool/MCP、Memory/RAG 产品能力 |
 | M6 / V1.0 生产交付 | 进行中 | Phase 11 必要治理完成后统一验收 |
 
@@ -26,14 +26,15 @@
 - 11.3-A：已合并（PR #128）。
 - 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
 - 11.3-C：C1 已通过 PR #130 合并。C2 的 PR #132 冻结，C3/C4 暂停。
-- 11.3-D/E、11.4、11.5：待实施。M3 优先，P0 安全、数据完整性或核心功能问题可打断产品开发。
+- 11.3-D/E、11.4、11.5：待实施。优先推进产品主线，P0 安全、数据完整性或核心功能问题可打断产品开发。
 
 ## 当前活动 PR 与下一步
 
-- [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 为 Draft，来源分支为 `codex/m3-coding-workflow`。以本地验收为准。
+- [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合入 main，合并提交为 `ffa5d8b`。
+- M4 在独立分支 `codex/m4-multi-agent-workflow` 开发。
 - [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
-- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为冻结的 Draft，目标分支为 main，远端 HEAD 为 `98ed7d0`。M3 可独立交付。
+- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为冻结的 Draft，目标分支为 main，远端 HEAD 为 `98ed7d0`。
 - [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 为独立演示文档归档 Draft。
 
 ## 已知项目约束

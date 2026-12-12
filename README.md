@@ -118,6 +118,7 @@ agent-engineering-platform/
 ## 文档
 
 - [M3 · 在真实 Git 仓库运行 Coding Agent](docs/m3-coding-workflow.md)
+- [M4 · 多角色交付审查与单 Agent 对照](docs/m4-release-review.md)
 - [Phase 10 · Coding Agent 运维检查与数据库备份恢复](docs/phase-10/coding-operations.md)
 - [Phase 9 · Coding Agent 宿主接入](docs/phase-9/coding-host.md)
 - [Phase 8.6.1 · Resource Budget Foundation](docs/phase-8/resource-budgets.md)
