@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | M1 Agent 基础 | 核心已实现 | Provider、Agent Loop、Tool Calling；持续维护 |
 | M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
-| M3 Workflow / Coding Agent | 当前第一优先级 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) |
+| M3 Workflow / Coding Agent | 本地产品验收通过，待 Draft 审阅 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
 | M4 Multi-Agent | 基础框架已实现，场景验收待完成 | 需要复杂任务多角色协作端到端证据 |
 | M5 Agent Platform | 部分实现 | 需补齐 Registry、统一 API/UI、Workflow 管理、Tool/MCP、Memory/RAG 产品能力 |
 | M6 / V1.0 生产交付 | 进行中 | Phase 11 必要治理完成后统一验收 |
@@ -30,6 +30,7 @@
 
 ## 当前活动 PR 与下一步
 
+- M3 独立分支 `codex/m3-coding-workflow` 进入 Draft 交付。以本地验收为准。
 - [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
 - [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为冻结的 Draft，目标分支为 main，远端 HEAD 为 `98ed7d0`。M3 可独立交付。
@@ -47,7 +48,7 @@
 | ID | 项目 | 级别 | 处理方式 |
 | --- | --- | --- | --- |
 | TD-11.1-F-ORDER | 预算生命周期审计排序是否依赖 SQLite 隐式 rowid；核对显式顺序字段、VACUUM 与重开回归 | 待核实，预置 P1 | 先查当前 main 和相关测试；若已解决则关闭并附证据，否则安排最小修复 PR |
-| TD-PLATFORM-CODING-E2E | Coding Agent 真实仓库端到端产品验收 | P1 | 纳入 M3 产品化里程碑 |
+| TD-PLATFORM-CODING-E2E | Coding Agent 真实仓库端到端产品验收 | P1 | 本地验收通过，证据见 [M3 交付报告](m3-delivery.md) |
 | TD-MULTIAGENT-E2E | Multi-Agent 复杂任务协作与单 Agent 基线比较 | P1 | 纳入 M4 产品化里程碑 |
 | TD-PLATFORM-REGISTRY-UI | Agent Registry、统一 API 和管理界面缺口评估 | P1 | 纳入 M5 产品化路线，按真实场景拆分 |
 | TD-MEMORY-RAG | 长期 Memory / RAG 能力及权限边界评估 | P1 | 先定义场景和验收，不为技术名词单独建设 |

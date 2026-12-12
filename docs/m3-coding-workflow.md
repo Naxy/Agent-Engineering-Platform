@@ -52,3 +52,5 @@ Pop-Location
 `$demo/run.sqlite` 保存两次运行。`$demo.jsonl` 保存计划、测试输出、Review diff
 和最终报告。加 `--env-file` 以实时模型运行，使用交互审批，模型可在首轮完成任务。
 可使用 `examples/coding_run_status.py` 和报告中的 `run_id` 检查单次运行。
+
+本次交付的受测提交和实际执行结果见 [交付报告](m3-delivery.md)。
