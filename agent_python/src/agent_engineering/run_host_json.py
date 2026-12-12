@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from agent_engineering.authorization import SQLiteAuthorizationStore
 from agent_engineering.checkpoint import AgentRunState, RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.coding_host_json import (
     _invalid_constant,
@@ -45,6 +46,7 @@ class RunHostJsonAdapter:
     """Handle a trusted host frame containing an authenticated principal and request."""
 
     def __init__(self, database: Path) -> None:
+        self.database = database
         self.queue = SQLiteRunQueue(database)
         self.checkpoints = SQLiteFencedCheckpointStore(database)
 
@@ -98,12 +100,14 @@ class RunHostJsonAdapter:
     def dispatch(
         self, request_id: str, method: str, params: object, actor: str,
         tenant_id: str | None, max_outstanding: int | None, *, trusted: bool = False,
+        principal_kind: str = "human",
     ) -> bytes:
         try:
             return _response(
                 request_id,
                 result=self._dispatch(
                     method, params, actor, tenant_id, max_outstanding, trusted=trusted,
+                    principal_kind=principal_kind,
                 ),
             )
         except KeyError:
@@ -119,7 +123,7 @@ class RunHostJsonAdapter:
 
     def _dispatch(
         self, method: str, raw_params: object, actor: str,
-        tenant_id: str | None, max_outstanding: int | None, *, trusted: bool,
+        tenant_id: str | None, max_outstanding: int | None, *, trusted: bool, principal_kind: str,
     ) -> dict[str, Any] | None:
         fields = {"run_id", "input"} if method == "submit" else {"run_id"}
         params = _object(raw_params, fields)
@@ -132,6 +136,11 @@ class RunHostJsonAdapter:
         legacy_key, owned_key = prefix + digest, prefix + "owned-" + digest
         key = owned_key if trusted else legacy_key
         owner_tenant = (tenant_id or _LOCAL_OWNER_TENANT) if trusted else tenant_id
+        if trusted and tenant_id is not None:
+            return self._dispatch_tenant(
+                method, identifier, key, legacy_key, params, tenant_id, actor,
+                principal_kind, max_outstanding,
+            )
         if method == "submit":
             task = self.queue.submit(
                 key, _string(params["input"], limit=24 * 1024),
@@ -157,24 +166,69 @@ class RunHostJsonAdapter:
             assert task is not None
         return self._status(identifier, task)
 
+    def _dispatch_tenant(
+        self, method: str, identifier: str, key: str, legacy_key: str, params: dict[str, Any],
+        tenant: str, actor: str, kind: str, max_outstanding: int | None,
+    ) -> dict[str, Any] | None:
+        store = SQLiteAuthorizationStore(self.database)
+        with store.transaction(write=method in {"submit", "cancel"}) as connection:
+            connection.row_factory = sqlite3.Row
+            if not store.active_member(connection, tenant, actor, kind=kind):
+                raise KeyError(identifier)
+            human = kind == "human"
+            if method == "submit":
+                if not human:
+                    if not store.has_grant(connection, tenant, actor, method, run_id=None):
+                        raise KeyError(identifier)
+                    if self.queue.load(key, connection=connection) is not None and (
+                        not store.has_grant(connection, tenant, actor, "status", run_id=key)
+                    ):
+                        raise KeyError(identifier)
+                task = self.queue.submit(
+                    key, _string(params["input"], limit=24 * 1024), tenant_id=tenant,
+                    submitted_by=actor, max_outstanding=max_outstanding, require_owner=True,
+                    reserved_run_id=legacy_key, connection=connection,
+                )
+                return self._status(identifier, task, connection=connection)
+            owner = connection.execute(
+                "SELECT submitted_by FROM agent_run_queue_tenants "
+                "WHERE run_id = ? AND tenant_id = ?",
+                (key, tenant),
+            ).fetchone()
+            if owner is None or (
+                not (human and owner[0] == actor)
+                and not store.has_grant(connection, tenant, actor, method, run_id=key)
+            ):
+                raise KeyError(identifier)
+            task = self.queue.load(key, connection=connection)
+            if task is None:
+                raise KeyError(identifier)
+            return self._dispatch_run(connection, method, identifier, key, actor, task)
+
     def _dispatch_owned(
         self, method: str, identifier: str, key: str, tenant: str, actor: str,
     ) -> dict[str, Any] | None:
         with self.queue.owned_host_run(key, tenant, actor, write=method == "cancel") as (
             connection, task,
         ):
-            if method == "result":
-                state = self.checkpoints.load(key, connection=connection)
-                return self._result(identifier, task, state)
-            if method == "cancel":
-                state = self.checkpoints.load(key, connection=connection)
-                if state is not None and state.status == RunStatus.COMPLETED:
-                    raise InterventionConflict("run already completed")
-                self.queue.cancel_owned_host_run(connection, key, actor)
-                updated = self.queue.load(key, connection=connection)
-                assert updated is not None
-                task = updated
-            return self._status(identifier, task, connection=connection)
+            return self._dispatch_run(connection, method, identifier, key, actor, task)
+
+    def _dispatch_run(
+        self, connection: sqlite3.Connection, method: str, identifier: str, key: str,
+        actor: str, task: QueueTask,
+    ) -> dict[str, Any] | None:
+        if method == "result":
+            state = self.checkpoints.load(key, connection=connection)
+            return self._result(identifier, task, state)
+        if method == "cancel":
+            state = self.checkpoints.load(key, connection=connection)
+            if state is not None and state.status == RunStatus.COMPLETED:
+                raise InterventionConflict("run already completed")
+            self.queue.cancel_owned_host_run(connection, key, actor)
+            updated = self.queue.load(key, connection=connection)
+            assert updated is not None
+            task = updated
+        return self._status(identifier, task, connection=connection)
 
     @staticmethod
     def _result(
@@ -224,7 +278,7 @@ def main() -> None:
         adapter = RunHostJsonAdapter(args.db)
         response = adapter.dispatch(
             request.id, request.action, request.params, request.actor,
-            request.tenant, request.max_outstanding, trusted=True,
+            request.tenant, request.max_outstanding, trusted=True, principal_kind=request.kind,
         )
     else:
         args.db.parent.mkdir(parents=True, exist_ok=True)

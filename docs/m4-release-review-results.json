@@ -1,0 +1,150 @@
+[
+  {
+    "mode": "local",
+    "multi": {
+      "report": {
+        "execution_id": "multi-agent:v1:ab03924c21fef61daaa19cb3690392dfa436a35bc98e067a05e595771cbdbfc4",
+        "status": "succeeded",
+        "tasks": [
+          {
+            "task_id": "implementation",
+            "role": "engineer",
+            "status": "completed",
+            "result": "{\"patch\": \"by_key\"}",
+            "error": null
+          },
+          {
+            "task_id": "validation",
+            "role": "tester",
+            "status": "completed",
+            "result": "{\"replay_exits\": [1, 0], \"live_exit\": 0, \"accepted\": true}",
+            "error": null
+          },
+          {
+            "task_id": "review",
+            "role": "reviewer",
+            "status": "completed",
+            "result": "{\"patch\": \"by_key\", \"replay_exits\": [1, 0], \"live_exit\": 0, \"accepted\": true}",
+            "error": null
+          }
+        ],
+        "blocked_task_ids": []
+      },
+      "checks": {
+        "patch": true,
+        "replay_exits": true,
+        "live_exit": true,
+        "accepted": true
+      },
+      "seconds": 0.14258300000801682
+    },
+    "single": {
+      "result": "{\"patch\": \"by_key\", \"replay_exits\": [1, 0], \"live_exit\": 0, \"accepted\": true}",
+      "checks": {
+        "patch": true,
+        "replay_exits": true,
+        "live_exit": true,
+        "accepted": true
+      },
+      "seconds": 0.00019049999536946416
+    },
+    "recovery": {
+      "before": {
+        "execution_id": "multi-agent:v1:ab03924c21fef61daaa19cb3690392dfa436a35bc98e067a05e595771cbdbfc4",
+        "status": "in_progress",
+        "ready": 1,
+        "waiting": 1,
+        "leased": 0,
+        "reclaimable": 1,
+        "blocked": 0,
+        "completed": 0,
+        "failed": 0
+      },
+      "after": {
+        "execution_id": "multi-agent:v1:ab03924c21fef61daaa19cb3690392dfa436a35bc98e067a05e595771cbdbfc4",
+        "status": "succeeded",
+        "ready": 0,
+        "waiting": 0,
+        "leased": 0,
+        "reclaimable": 0,
+        "blocked": 0,
+        "completed": 3,
+        "failed": 0
+      }
+    }
+  },
+  {
+    "mode": "live",
+    "multi": {
+      "report": {
+        "execution_id": "multi-agent:v1:ab03924c21fef61daaa19cb3690392dfa436a35bc98e067a05e595771cbdbfc4",
+        "status": "succeeded",
+        "tasks": [
+          {
+            "task_id": "implementation",
+            "role": "engineer",
+            "status": "completed",
+            "result": "{\"patch\": \"by_key\"}",
+            "error": null
+          },
+          {
+            "task_id": "validation",
+            "role": "tester",
+            "status": "completed",
+            "result": "{\"patch\": \"other\", \"replay_exits\": [1, 0], \"live_exit\": 0, \"accepted\": true}",
+            "error": null
+          },
+          {
+            "task_id": "review",
+            "role": "reviewer",
+            "status": "completed",
+            "result": "{\"patch\": \"by_key\", \"replay_exits\": [1, 0], \"live_exit\": 0, \"accepted\": true}",
+            "error": null
+          }
+        ],
+        "blocked_task_ids": []
+      },
+      "checks": {
+        "patch": true,
+        "replay_exits": true,
+        "live_exit": true,
+        "accepted": true
+      },
+      "seconds": 51.68351329996949
+    },
+    "single": {
+      "result": "{\"patch\": \"by_key\", \"replay_exits\": [1, 0], \"live_exit\": 0, \"accepted\": true}",
+      "checks": {
+        "patch": true,
+        "replay_exits": true,
+        "live_exit": true,
+        "accepted": true
+      },
+      "seconds": 9.384004999999888
+    },
+    "recovery": {
+      "before": {
+        "execution_id": "multi-agent:v1:ab03924c21fef61daaa19cb3690392dfa436a35bc98e067a05e595771cbdbfc4",
+        "status": "in_progress",
+        "ready": 1,
+        "waiting": 1,
+        "leased": 0,
+        "reclaimable": 1,
+        "blocked": 0,
+        "completed": 0,
+        "failed": 0
+      },
+      "after": {
+        "execution_id": "multi-agent:v1:ab03924c21fef61daaa19cb3690392dfa436a35bc98e067a05e595771cbdbfc4",
+        "status": "succeeded",
+        "ready": 0,
+        "waiting": 0,
+        "leased": 0,
+        "reclaimable": 0,
+        "blocked": 0,
+        "completed": 3,
+        "failed": 0
+      }
+    }
+  }
+]

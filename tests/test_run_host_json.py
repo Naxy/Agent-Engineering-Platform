@@ -3,6 +3,8 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 from agent_engineering import (
     AsyncAgent,
     AsyncAgentWorker,
@@ -11,6 +13,7 @@ from agent_engineering import (
     Message,
     SQLiteWorkerLeaseStore,
 )
+from agent_engineering.authorization import SQLiteAuthorizationStore
 from agent_engineering.run_host_json import RunHostJsonAdapter
 
 
@@ -147,6 +150,13 @@ def test_legacy_run_namespace_remains_separate_from_enabled_tenants(tmp_path):
 def test_trusted_tenant_objects_require_owner_and_keep_legacy_rows_isolated(tmp_path):
     database = tmp_path / "owned.db"
     host = RunHostJsonAdapter(database)
+    store = SQLiteAuthorizationStore(database)
+    for tenant in ("team-a", "team-b"):
+        store.add_tenant(tenant)
+    for actor in ("alice", "peer"):
+        store.set_principal(actor, "human")
+        store.set_membership("team-a", actor)
+    store.set_membership("team-b", "alice")
     team = {"id": "team-a", "max_outstanding": 5}
     assert call(host, "submit", tenant=team, run_id="older", input="legacy")["result"]
 
@@ -181,6 +191,11 @@ def test_trusted_tenant_objects_require_owner_and_keep_legacy_rows_isolated(tmp_
 def test_trusted_concurrent_submit_binds_exactly_one_owner(tmp_path):
     database = tmp_path / "race.db"
     hosts = [RunHostJsonAdapter(database), RunHostJsonAdapter(database)]
+    store = SQLiteAuthorizationStore(database)
+    store.add_tenant("team")
+    for actor in ("actor-0", "actor-1"):
+        store.set_principal(actor, "human")
+        store.set_membership("team", actor)
 
     def submit(index):
         return json.loads(hosts[index].dispatch(
@@ -192,3 +207,54 @@ def test_trusted_concurrent_submit_binds_exactly_one_owner(tmp_path):
         results = list(pool.map(submit, range(2)))
     assert sum("result" in response for response in results) == 1
     assert sum(response.get("error") == "not_found" for response in results) == 1
+
+
+def test_service_submit_revocation_serializes_with_queue_write(tmp_path, monkeypatch):
+    """A revocation cannot commit between authorization and the protected insert."""
+    import sqlite3
+    from contextlib import closing
+    from threading import Event
+
+    database = tmp_path / "service-race.db"
+    host = RunHostJsonAdapter(database)
+    store = SQLiteAuthorizationStore(database)
+    store.add_tenant("team")
+    for actor, kind in (("admin", "human"), ("bot", "service")):
+        store.set_principal(actor, kind)
+        store.set_membership("team", actor)
+    grant = store.create_grant(
+        "team", grantor_id="admin", grantee_id="bot",
+        action="submit", scope_kind="tenant",
+    )
+    entered, release = Event(), Event()
+    original = host.queue.submit
+
+    def paused_submit(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return original(*args, **kwargs)
+
+    def submit(identifier):
+        return json.loads(host.dispatch(
+            "test", "submit", {"run_id": identifier, "input": "work"},
+            "bot", "team", 5, trusted=True, principal_kind="service",
+        ))
+
+    def probe_writer():
+        with closing(sqlite3.connect(database, timeout=0)) as connection:
+            with pytest.raises(sqlite3.OperationalError) as error:
+                connection.execute("BEGIN IMMEDIATE")
+            assert error.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+
+    monkeypatch.setattr(host.queue, "submit", paused_submit)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = pool.submit(submit, "before")
+        try:
+            assert entered.wait(5)
+            pool.submit(probe_writer).result(timeout=5)
+            revoked = pool.submit(store.revoke_grant, "team", grant, actor_id="admin")
+        finally:
+            release.set()
+        assert pending.result(timeout=10)["result"]["status"] == "pending"
+        revoked.result(timeout=10)
+    assert submit("after")["error"] == "not_found"

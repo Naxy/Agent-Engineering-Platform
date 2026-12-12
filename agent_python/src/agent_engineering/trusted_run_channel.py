@@ -77,7 +77,7 @@ def decode_frame(frame: bytes, key: bytes) -> TrustedRunRequest:
     kind = principal["kind"]
     policy_version = principal["policy_version"]
     if (
-        kind != "human" or action not in ACTIONS or action != request["method"]
+        kind not in ("human", "service") or action not in ACTIONS or action != request["method"]
         or type(policy_version) is not int or not 0 <= policy_version <= 2**63 - 1
     ):
         raise ValueError("invalid identity")
@@ -94,7 +94,9 @@ def decode_frame(frame: bytes, key: bytes) -> TrustedRunRequest:
             or type(max_outstanding) is not int or not 1 <= max_outstanding <= 100_000
         ):
             raise ValueError("invalid tenant")
-    if scope != ("owner" if tenant_id is None else "tenant"):
+    if scope != ("owner" if tenant_id is None else "tenant") or (
+        kind == "service" and tenant_id is None
+    ):
         raise ValueError("invalid scope")
     return TrustedRunRequest(
         request_id, actor, kind, action, tenant_id, max_outstanding, policy_version,
