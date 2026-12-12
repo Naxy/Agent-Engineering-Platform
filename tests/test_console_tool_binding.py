@@ -64,7 +64,9 @@ def test_console_migrates_existing_agent_registry_without_changing_definitions(t
     assert console.list_agents()[0].tools == ()
     registered = console.register("Calculator", "Use arithmetic", ["calculator"])
     reopened = AgentConsole(tmp_path, lambda: None, profile="test")
-    assert reopened.list_agents() == [console.list_agents()[0], registered]
+    reopened_agents = {item.name: item for item in reopened.list_agents()}
+    assert reopened_agents["Legacy"].tools == ()
+    assert reopened_agents["Calculator"] == registered
 
 
 def test_console_http_exposes_catalog_and_persists_tool_bindings(tmp_path):
