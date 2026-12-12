@@ -51,7 +51,7 @@
 
 Follow the next action in [Project Status](PROJECT_STATUS.md) and the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md). Verify the active Draft's base and reviewed prerequisite HEAD before editing a stacked branch.
 
-For C2, the implementation at tested SHA `06c30cf483e50d180bb4d46a8b5a0c747eea7bda` passed 小G's source-level independent review on 2026-12-12. Codex reported Python focused/full tests, Docker validation, Maven and Ruff passing; 小G did not independently rerun them. PR #132 remains Draft and stacked on C1 branch; C1 PR #130 is also still Draft. Do not merge either PR or start C3 until Jon authorizes the next step. The initial duplicate-submit finding was withdrawn after confirming that the queue checks tenant and submitter before comparing payloads.
+For C2, the implementation at tested SHA `06c30cf483e50d180bb4d46a8b5a0c747eea7bda` passed 小G's source-level independent review on 2026-12-12. Codex reported Python focused/full tests, Docker validation, Maven and Ruff passing; 小G did not independently rerun them. PR #132 remains Draft and stacked on C1 branch; C1 PR #130 is Ready for review; Jon retains the merge decision. Do not merge either PR or start C3 until Jon authorizes the next step. The initial duplicate-submit finding was withdrawn after confirming that the queue checks tenant and submitter before comparing payloads.
 
 ## Autonomous execution rules
 
