@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-12
-- 本次核对的远端 main：`ffa5d8bee26320b0884feafd04d177798d166fd9`
+- 本次核对的远端 main：`d813441f20b6a92f016b629ed902450cef557471`
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -15,8 +15,8 @@
 | M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
 | M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
 | M4 Multi-Agent | 首个场景本地验收通过 | 真实交付审查和单 Agent 对照，见 Draft #135 |
-| M5 Agent Platform | 首个场景本地验收通过 | 浏览器注册与运行 Agent，支持重启后查询结果，见 [本地控制台](m5-agent-console.md) |
-| M6 / V1.0 生产交付 | 进行中 | Phase 11 必要治理完成后统一验收 |
+| M5 Agent Platform | 首个场景已合并 | 浏览器注册与运行 Agent，支持重启后查询结果，见 [本地控制台](m5-agent-console.md) |
+| M6 / V1.0 生产交付 | 候选包本地冒烟与恢复演练通过 | 安装包校验、备份后续跑、并发提交和 Java/Docker 回归，见 [发布冒烟](v1-release-smoke.md) |
 
 ## Phase 11 当前状态
 
@@ -32,7 +32,8 @@
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
 - [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 为 Draft。
-- [PR #136：M5 本地 Agent 控制台](https://github.com/Naxy/Agent-Engineering-Platform/pull/136) 为 Draft，来源分支为 `codex/m5-agent-console`。
+- [PR #136：M5 本地 Agent 控制台](https://github.com/Naxy/Agent-Engineering-Platform/pull/136) 已合入 main，合并提交为 `d813441`。
+- [PR #137：M6 候选包冒烟验收](https://github.com/Naxy/Agent-Engineering-Platform/pull/137) 为 Draft，来源分支为 `codex/m6-release-smoke`。
 - [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
 - [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为冻结的 Draft，目标分支为 main，远端 HEAD 为 `98ed7d0`。M3 可独立交付。

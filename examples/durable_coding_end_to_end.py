@@ -108,7 +108,7 @@ async def _serve_demo(directory: Path) -> int:
     return 0
 
 
-async def _run_demo(directory: Path, *, review: bool) -> int:
+async def _run_demo(directory: Path, *, review: bool, prepare_only: bool = False) -> int:
     workspace = _workspace(directory)
     agent = _build_agent(workspace)
     database = directory / "coding.sqlite"
@@ -145,6 +145,14 @@ async def _run_demo(directory: Path, *, review: bool) -> int:
         "submitted", run_id=submitted.run_id,
         queue_status=submitted.queue_status.value if submitted.queue_status else None,
     )
+    if prepare_only:
+        return 0 if submitted.queue_status is ae.QueueTaskStatus.PENDING else 1
+    return await _complete_demo(host, database, agent)
+
+
+async def _complete_demo(
+    host: ae.CodingHostService, database: Path, agent: ae.CodingAgentOrchestrator,
+) -> int:
     dispatched = await host.dispatcher.run_once()
     if dispatched is None or dispatched.task.status is not ae.QueueTaskStatus.COMPLETED:
         _emit("dispatch_incomplete", run_id=_RUN_ID, error=dispatched.error if dispatched else None)
@@ -161,6 +169,26 @@ async def _run_demo(directory: Path, *, review: bool) -> int:
     return 0 if report["status"] == "succeeded" else 1
 
 
+async def _resume_demo(directory: Path) -> int:
+    database = directory / "coding.sqlite"
+    # Require the recovery files to exist before opening the host's writable stores.
+    if not database.is_file():
+        raise ValueError("recovery directory must contain an existing coding.sqlite")
+    inspection = ae.inspect_coding_run(database, _RUN_ID)
+    workspace = ae.LocalRepositoryWorkspace(directory / "workspace")
+    if (
+        inspection is None or inspection.status is not ae.CodingRunStatus.APPROVED
+        or inspection.queue_status is not ae.QueueTaskStatus.PENDING
+        or workspace.read_file(_PATH) != _ORIGINAL
+    ):
+        raise ValueError("expected the approved pending demo and its original workspace")
+    agent = _build_agent(workspace)
+    host = ae.CodingHostService(
+        database, agent, repository_id=_REPOSITORY_ID, owner_id="demo-recovery-worker",
+    )
+    return await _complete_demo(host, database, agent)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
@@ -170,7 +198,16 @@ def main() -> int:
     modes.add_argument(
         "--json-lines", action="store_true", help="serve JSON lines for the disposable workspace",
     )
+    modes.add_argument(
+        "--prepare-recovery", type=Path, help="save an approved run in a new directory",
+    )
+    modes.add_argument("--resume-recovery", type=Path, help="execute a prepared run from this copy")
     arguments = parser.parse_args()
+    if arguments.prepare_recovery:
+        arguments.prepare_recovery.mkdir(parents=True, exist_ok=False)
+        return asyncio.run(_run_demo(arguments.prepare_recovery, review=True, prepare_only=True))
+    if arguments.resume_recovery:
+        return asyncio.run(_resume_demo(arguments.resume_recovery))
     with TemporaryDirectory(prefix="durable-coding-demo-") as directory:
         if arguments.json_lines:
             return asyncio.run(_serve_demo(Path(directory)))
