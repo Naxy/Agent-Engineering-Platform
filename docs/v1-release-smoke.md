@@ -26,3 +26,22 @@ $wheel = (Get-ChildItem "$work/wheels" -Filter "*.whl").FullName
 
 这是候选包的首个冒烟场景。完整 V1.0 验收还包括生产身份边界、备份恢复、
 负载测试、完整产品能力矩阵与目标环境部署验收。
+
+## 本地证据
+
+实际构建并安装了提交 `1c6c3bc24a0fe096209cc5864d3881a0311f9153`
+的 wheel，包元数据版本为 `0.1.0`。本次 wheel 的 SHA-256 为
+`794e12e0f0a44cca0dcb7837cb170127a760ee5e209c647c617ba84b05bf967a`。
+
+[执行报告](v1-release-smoke-results.json) 记录了 75 个匹配的包文件、控制台
+幂等提交及重启后查询、Coding Agent 的退出码序列 `[1, 0]` 和最终验收。
+另对临时虚拟环境里的 HTML 做了内容扰动。脚本在启动产品进程之前以
+`installed_package` 阶段失败并返回 1，测试后还原了临时文件。
+
+合并后针对 `main` 提交 `d813441f20b6a92f016b629ed902450cef557471`，
+控制台、异步派发、Coding Demo 和 Multi-Agent 的相关回归通过 31 项。
+候选分支专项测试通过 22 项，Ruff 通过。
+候选分支全量 `python -m pytest -q` 通过 854 项，跳过 14 项。
+跳过项为 Java 17+ JDK 缺失（1）、未配置预加载的 Docker 校验镜像（10）
+和宿主无法创建符号链接（3）。GitHub 没有为 M5 合并提交运行 push 工作流；
+候选分支采用本地验收。

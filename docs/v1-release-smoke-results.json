@@ -1,0 +1,33 @@
+{
+  "commit": "1c6c3bc24a0fe096209cc5864d3881a0311f9153",
+  "os": "Windows-10-10.0.19045-SP0",
+  "python": "3.14.10",
+  "sqlite": "3.50.4",
+  "package_version": "0.1.0",
+  "checks": {
+    "installed_package": {
+      "matching_files": 75
+    },
+    "agent_console": {
+      "id": "ad58b22c3a0945dc8e2629c56a11021a",
+      "status": "completed",
+      "attempts": 1,
+      "output": "Demo response: V1.0 release smoke",
+      "idempotent_submission": true,
+      "reopened_after_restart": true
+    },
+    "coding_workflow": {
+      "validation_exit_codes": [
+        1,
+        0
+      ],
+      "base_commit": "29d09e982e7e736648c25b8fad174c5d8e764298",
+      "run_ids": [
+        "d1894e24c52544d5a861239b480a5742-1",
+        "d1894e24c52544d5a861239b480a5742-2"
+      ],
+      "status": "accepted"
+    }
+  },
+  "status": "passed"
+}
