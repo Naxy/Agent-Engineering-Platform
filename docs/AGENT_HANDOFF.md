@@ -8,7 +8,8 @@
 ## 当前交付
 
 M3 已合并。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent。
-M4 的多角色审查由 Draft #135 交付。当前任务是 [M5 本地 Agent 控制台](m5-agent-console.md)。
+M4 的多角色审查由 Draft #135 交付。M5 本地控制台已通过 PR #136 合并。
+当前任务是 [M6 候选包冒烟验收](v1-release-smoke.md)。
 C1 已进入 main，C2 的 Draft #132 冻结，C3/C4 与 D/E 暂停。
 
 ## Mandatory startup
