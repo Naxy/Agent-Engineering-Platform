@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-12
-- 本次核对的远端 main：`bb159361e7150f229a5f9b81d9ce15bea884ccb4`
+- 本次核对的远端 main：`e0c8ed4022bb8f3a94040990296a4ddb080452e4`
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -13,10 +13,10 @@
 | --- | --- | --- |
 | M1 Agent 基础 | 核心已实现 | Provider、Agent Loop、Tool Calling；持续维护 |
 | M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
-| M3 Workflow / Coding Agent | 组件已实现，产品验收待完成 | 需要真实仓库需求到代码交付闭环 |
-| M4 Multi-Agent | 基础框架已实现，场景验收待完成 | 需要复杂任务多角色协作端到端证据 |
-| M5 Agent Platform | 部分实现 | 需补齐 Registry、统一 API/UI、Workflow 管理、Tool/MCP、Memory/RAG 产品能力 |
-| M6 / V1.0 生产交付 | 进行中 | Phase 11 必要治理完成后统一验收 |
+| M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
+| M4 Multi-Agent | 首个场景本地验收通过 | 真实交付审查和单 Agent 对照，见 [M4 验收](m4-release-review.md) |
+| M5 Agent Platform | 首个场景已合并 | 浏览器注册与运行 Agent，支持重启后查询结果，见 [本地控制台](m5-agent-console.md) |
+| M6 / V1.0 生产交付 | 候选包本地冒烟与恢复演练通过 | 安装包校验、备份后续跑、并发提交和 Java/Docker 回归，见 [发布冒烟](v1-release-smoke.md) |
 
 ## Phase 11 当前状态
 
@@ -25,16 +25,19 @@
 - 11.2：已合并。
 - 11.3-A：已合并（PR #128）。
 - 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
-- 11.3-C：C1 PR #130 已于 2026-12-12 合并 main，合并提交 `29d09e9`（保留 C1 HEAD `05601d0` 的祖先关系）。C2 代码审查已于 2026-12-12 在实现受测 SHA `06c30cf` 上通过；Codex 本机专项/全量/Maven/Ruff 报告见 PR #132，小G未在本环境独立重跑。PR #132 已从 C1 stacked base 调整为 main，保持 Draft；最新文档 HEAD `97d192c`，运行时代码受测 SHA 不变。C3/C4 尚未开始，需另行授权。
-- 11.3-D/E、11.4、11.5：待实施。按 [路线图 V2.0](ROADMAP_V2.md) 的边界和退出条件执行。
+- 11.3-C：C1 已通过 PR #130 合并。C2 的 PR #132 冻结，C3/C4 暂停。
+- 11.3-D/E、11.4、11.5：待实施。优先推进产品主线，P0 安全、数据完整性或核心功能问题可打断产品开发。
 
 ## 当前活动 PR 与下一步
 
-- [PR #130：Phase 11.3-C](https://github.com/Naxy/Agent-Engineering-Platform/pull/130)：已合并，merge commit `29d09e9`。C1 任务书与证据见 [11.3 实施方案](phase-11/11.3-trusted-identity.md#c1--持久化授权核心任务书)。
+- [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
+- [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 为 Draft。
+- [PR #136：M5 本地 Agent 控制台](https://github.com/Naxy/Agent-Engineering-Platform/pull/136) 已合入 main，合并提交为 `d813441`。
+- [PR #137：M6 候选包冒烟验收](https://github.com/Naxy/Agent-Engineering-Platform/pull/137) 已合入 main，合并提交为 `df245bd`。
+- [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
-- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为独立 Draft，以 C1 分支 `05601d0` 为基线。最终受测 SHA 与复审请求见 PR 描述和讨论。Jon 授权范围仅含 C2。
-
-- [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 为独立的项目演示文档归档 Draft。
+- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为冻结的 Draft，目标分支为 main，远端 HEAD 为 `98ed7d0`。M3 可独立交付。
+- [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 已合入 main，合并提交为 `e0c8ed4`。
 
 ## 已知项目约束
 
@@ -48,7 +51,7 @@
 | ID | 项目 | 级别 | 处理方式 |
 | --- | --- | --- | --- |
 | TD-11.1-F-ORDER | 预算生命周期审计排序是否依赖 SQLite 隐式 rowid；核对显式顺序字段、VACUUM 与重开回归 | 待核实，预置 P1 | 先查当前 main 和相关测试；若已解决则关闭并附证据，否则安排最小修复 PR |
-| TD-PLATFORM-CODING-E2E | Coding Agent 真实仓库端到端产品验收 | P1 | 纳入 M3 产品化里程碑 |
+| TD-PLATFORM-CODING-E2E | Coding Agent 真实仓库端到端产品验收 | P1 | 本地验收通过，证据见 [M3 交付报告](m3-delivery.md) |
 | TD-MULTIAGENT-E2E | Multi-Agent 复杂任务协作与单 Agent 基线比较 | P1 | 纳入 M4 产品化里程碑 |
 | TD-PLATFORM-REGISTRY-UI | Agent Registry、统一 API 和管理界面缺口评估 | P1 | 纳入 M5 产品化路线，按真实场景拆分 |
 | TD-MEMORY-RAG | 长期 Memory / RAG 能力及权限边界评估 | P1 | 先定义场景和验收，不为技术名词单独建设 |

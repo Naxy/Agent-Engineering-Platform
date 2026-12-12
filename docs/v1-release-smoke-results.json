@@ -1,0 +1,60 @@
+{
+  "commit": "1cd786628d2c6f1311ad18074df9358426f3dfda",
+  "os": "Windows-10-10.0.19045-SP0",
+  "python": "3.14.10",
+  "sqlite": "3.50.4",
+  "package_version": "0.1.0",
+  "checks": {
+    "installed_package": {
+      "matching_files": 75
+    },
+    "agent_console": {
+      "id": "e69849445b614fdf9fbb142b4caa84de",
+      "status": "completed",
+      "attempts": 1,
+      "output": "Demo response: V1.0 release smoke",
+      "idempotent_submission": true,
+      "reopened_after_restart": true,
+      "concurrent_smoke": {
+        "clients": 4,
+        "submitted": 8,
+        "completed": 8,
+        "run_ids": [
+          "6d7a49e088ef4d01886ee1eca9487038",
+          "415bfa90ae78440787999d1c8ce9d8f6",
+          "29c2b665786e4218ba47e3f64fa3d312",
+          "a63cd723ec56462187c1ea2b0552d1b5",
+          "fff4c0aca1d449fe90fd29e3e9ff4556",
+          "c4c5948c00534043a9c690df96da14c3",
+          "6a04f859f1f542ac85ffa4f14e899898",
+          "0d98a50949ef4d8d95aa568a3df983b1"
+        ],
+        "seconds": 2.978
+      }
+    },
+    "coding_workflow": {
+      "validation_exit_codes": [
+        1,
+        0
+      ],
+      "base_commit": "29d09e982e7e736648c25b8fad174c5d8e764298",
+      "run_ids": [
+        "59b1c16f6535427fa0769c78f35a70bd-1",
+        "59b1c16f6535427fa0769c78f35a70bd-2"
+      ],
+      "status": "accepted"
+    },
+    "backup_recovery": {
+      "run_id": "offline-greeting-demo",
+      "snapshot_sha256": "9188d2b6d9574dbbd3987ad9ff091b6e2c17127a0e48eef39d275a79e2c7e83a",
+      "queue_before": "pending",
+      "queue_after": "completed",
+      "attempts": 1,
+      "unresolved_operations": 0,
+      "validation_status": "passed",
+      "final_report_committed": true,
+      "source_unchanged": true
+    }
+  },
+  "status": "passed"
+}

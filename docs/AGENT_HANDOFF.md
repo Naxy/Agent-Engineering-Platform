@@ -5,6 +5,13 @@
 **Canonical entry point:** this file  
 **Live snapshot:** [Project Status](PROJECT_STATUS.md)
 
+## 当前交付
+
+M3 已合并。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent。
+M4 的多角色审查见 [场景与对照结果](m4-release-review.md)。M5 本地控制台已通过 PR #136 合并。
+当前任务是 [M6 候选包冒烟验收](v1-release-smoke.md)。
+C1 已进入 main，C2 的 Draft #132 冻结，C3/C4 与 D/E 暂停。
+
 ## Mandatory startup
 
 1. Read this file, `docs/PROJECT_CHARTER.md`, `docs/ROADMAP_V2.md`, `docs/PROJECT_GOVERNANCE.md`, `docs/AI_ENGINEERING_AUTONOMY.md` and `docs/PROJECT_STATUS.md`.
@@ -49,9 +56,7 @@
 
 ## Next authorized engineering action
 
-Follow the next action in [Project Status](PROJECT_STATUS.md) and the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md). Verify the active Draft's base and reviewed prerequisite HEAD before editing a stacked branch.
-
-For C2, the implementation at tested SHA `06c30cf483e50d180bb4d46a8b5a0c747eea7bda` passed 小G's source-level independent review on 2026-12-12. Codex reported Python focused/full tests, Docker validation, Maven and Ruff passing; 小G did not independently rerun them. PR #132 remains Draft and now targets main after C1 was merged; C1 PR #130 was merged to main on 2026-12-12 as merge commit `29d09e982e7e736648c25b8fad174c5d8e764298`. Do not merge PR #132 or start C3 until Jon authorizes the next step. The initial duplicate-submit finding was withdrawn after confirming that the queue checks tenant and submitter before comparing payloads.
+Follow the next action in [Project Status](PROJECT_STATUS.md) and keep work within the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md).
 
 ## Autonomous execution rules
 
