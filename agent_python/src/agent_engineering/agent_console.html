@@ -16,6 +16,9 @@
     align-items: start; gap: 24px; max-width: 1168px; margin: 28px auto; padding: 0 24px; }
   section { background: white; border: 1px solid #d9e0e8; border-radius: 10px; padding: 23px; }
   label { display: block; font-weight: 600; margin: 14px 0 5px; }
+  .tool-option { display: flex; align-items: flex-start; gap: 9px; margin: 9px 0;
+    font-weight: 400; }
+  .tool-option input { width: auto; margin-top: 4px; }
   button, select, input, textarea { font: inherit; }
   select, input, textarea { width: 100%; border-radius: 5px; background: #fff;
     border: 1px solid #8795a5; color: inherit; padding: 8px 10px; }
@@ -45,6 +48,8 @@
       <input id="name" name="name" required maxlength="80">
       <label for="instructions">Instructions</label>
       <textarea id="instructions" name="instructions" required maxlength="4000"></textarea>
+      <label>Available tools</label>
+      <div id="tool-options" aria-label="Available tools">Loading tools…</div>
       <button type="submit">Register agent</button>
       <output id="registry-error" role="alert"></output>
     </form>
@@ -76,6 +81,23 @@
   const agents = byId("agents");
   let watch = 0;
   let pending = false;
+
+  async function refreshTools() {
+    const items = await api("/api/tools");
+    const container = byId("tool-options");
+    container.replaceChildren(...items.map(tool => {
+      const label = document.createElement("label");
+      label.className = "tool-option";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.name = "tools";
+      input.value = tool.name;
+      const description = document.createElement("span");
+      description.textContent = tool.name + " — " + tool.description;
+      label.append(input, description);
+      return label;
+    }));
+  }
 
   async function api(path, data) {
     const options = data === undefined ? {} : {
@@ -142,7 +164,11 @@
     button.disabled = true;
     byId("registry-error").textContent = "";
     try {
-      const agent = await api("/api/agents", Object.fromEntries(new FormData(form)));
+      const values = new FormData(form);
+      const agent = await api("/api/agents", {
+        name: values.get("name"), instructions: values.get("instructions"),
+        tools: values.getAll("tools")
+      });
       form.reset();
       await refreshAgents(agent.id);
     } catch (error) {
@@ -180,6 +206,8 @@
     clearRun();
     showRun(agents.value, id, watch);
   });
-  refreshAgents().catch(error => { byId("registry-error").textContent = error.message; });
+  Promise.all([refreshTools(), refreshAgents()]).catch(error => {
+    byId("registry-error").textContent = error.message;
+  });
 </script>
 </html>
