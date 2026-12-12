@@ -1,64 +1,61 @@
 # Agent Engineering Platform 项目状态
 
-> 唯一动态状态入口。目标与边界见 [项目章程](PROJECT_CHARTER.md)，阶段规划见 [路线图 V2.0](ROADMAP_V2.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
+> 唯一动态状态入口。目标与边界见 [项目章程](PROJECT_CHARTER.md)，当前执行路线见 [路线图 V2.1](ROADMAP_V2.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
-- 最后核对：2026-12-12
-- 本次核对的远端 main：`40ff61cd3c86a6b9e9d9cdf8f23124abb947677f`
-- 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
+- 最后核对：2026-12-12（UTC）
+- 当前 main：\`5e6bf870fa6b46c317f9f851bbea18a36d0e6896\`
+- 当前目标：Agent Engineering Platform V1.0；产品主线优先，按路线图 V2.1 执行。
 
-## 当前项目状态（权威快照）
+## 当前最高优先级决策
 
-| 工作流 | 状态 | 说明 |
-| --- | --- | --- |
-| M1 Agent 基础 | 核心已实现 | Provider、Agent Loop、Tool Calling；持续维护 |
-| M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
-| M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
-| M4 Multi-Agent | 首个场景已合并 | 真实交付审查和单 Agent 对照，见 [M4 验收](m4-release-review.md) |
-| M5 Agent Platform | 首个场景已合并 | 浏览器注册与运行 Agent，支持重启后查询结果，见 [本地控制台](m5-agent-console.md) |
-| M6 / V1.0 生产交付 | 本地集成候选已验证 | 安装包校验、备份后续跑、Spring 取消与 [本地负载基线](v1-spring-runtime-smoke.md) 已完成 |
+- 产品开发优先；Phase 11.3-C3/C4、11.3-D/E、11.4、11.5 及其他非阻断性工程治理暂停。
+- 只有 P0 安全、数据完整性、凭据泄露、越权、错误副作用或核心功能不可用可打断产品开发。
+- Jon 决定由 Codex 或小G担任当前任务的唯一执行者；执行者自主完成实现、测试、修复和交付，不做常规来回交接。
+- 普通开发不逐项请求 Jon 确认；仅关键产品里程碑和重大风险/授权事项提交 Jon。
+- PR/Issue/分支/文档/测试数量不作为产品完成证明。
 
-## Phase 11 当前状态
+## 已交付产品基线
 
-- 11.0：已合并。
-- 11.1-A 至 11.1-F：已合并；11.1-F 生命周期审计显式排序字段、VACUUM 和数据库重开测试仍列为待核查技术债，需先核对当前 main 是否已解决。
-- 11.2：已合并。
-- 11.3-A：已合并（PR #128）。
-- 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
-- 11.3-C：C1 已通过 PR #130 合并。C2 已通过 PR #132 合并，C3/C4 暂停。
-- 11.3-D/E、11.4、11.5：待实施。优先推进产品主线，P0 安全、数据完整性或核心功能问题可打断产品开发。
+| 能力 | 已有证据 | 当前判断 |
+|---|---|---|
+| M1 Agent 基础 | Provider、Agent Loop、Tool Calling | 核心基础已实现 |
+| M2 Runtime | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation | 核心基础已实现；不扩建非 P0 治理 |
+| M3 Coding Agent | [M3 交付报告](m3-delivery.md) | 已有真实仓库任务闭环本地证据；后续以产品入口集成为主 |
+| M4 Multi-Agent | [M4 验收](m4-release-review.md) | 已有多角色交付审查及单 Agent 对照；后续集成至 Workflow 场景 |
+| M5 Agent Console | [控制台说明](m5-agent-console.md) | 已有单机 Agent 注册、运行、查询和重启后查询；仍缺完整产品化 |
+| M6 集成 | [PR #138](https://github.com/Naxy/Agent-Engineering-Platform/pull/138) | 已合并，merge commit 为当前 main；不代表 V1.0 全部验收 |
 
-## 当前活动 PR 与下一步
+## 当前产品阶段
 
-- [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
-- [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 已合入 main，合并提交为 `1711b3f`。
-- [PR #136：M5 本地 Agent 控制台](https://github.com/Naxy/Agent-Engineering-Platform/pull/136) 已合入 main，合并提交为 `d813441`。
-- [PR #137：M6 候选包冒烟验收](https://github.com/Naxy/Agent-Engineering-Platform/pull/137) 已合入 main，合并提交为 `df245bd`。
-- [PR #138：M6 本地集成候选](https://github.com/Naxy/Agent-Engineering-Platform/pull/138) 为 Draft，包含取消场景和本地负载基线。
-- [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
-- [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
-- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 已解除冻结并合入 main，合并提交为 `40ff61c`。
-- [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 已合入 main，合并提交为 `e0c8ed4`。
+**当前执行阶段：M5.1 Agent Workspace 产品闭环。**
 
-## 已知项目约束
+目标：在现有 Agent Console 上做最小增量，使用户能在浏览器创建/配置可复用 Agent、提交任务、查看状态/结果和历史。优先复用现有 Runtime 与 Tool 能力；不引入新 Worker/Lease/Fencing/IAM 基建。
 
-- GitHub Actions 当前受账户计费限制，未运行的远程 CI 必须标记为未运行；使用本地验收并记录 OS、Python、Java/Maven、Docker、SQLite、命令、跳过原因和受测 SHA。
-- 当前 SQLite/Worker 方案以单机或单主机可靠执行为边界，不宣称多主机分布式调度。
-- 合并 main、生产部署、破坏性操作、重大架构/安全范围变更仍需 Jon 明确授权。
-- P2 未来扩展进入技术债，不自动插入当前阶段。
+下一阶段顺序：
+1. M5.1 Agent Workspace 产品闭环。
+2. M5.2 Workflow 最小可用产品切片。
+3. M5.3 Tool 集成与可控执行。
+4. M5.4 Context / Memory / RAG 真实场景。
+5. M6 统一部署、演示和 V1.0 八项验收。
 
-## 正式技术债台账
+## 暂停的工程治理
 
-| ID | 项目 | 级别 | 处理方式 |
-| --- | --- | --- | --- |
-| TD-11.1-F-ORDER | 预算生命周期审计排序是否依赖 SQLite 隐式 rowid；核对显式顺序字段、VACUUM 与重开回归 | 待核实，预置 P1 | 先查当前 main 和相关测试；若已解决则关闭并附证据，否则安排最小修复 PR |
-| TD-PLATFORM-CODING-E2E | Coding Agent 真实仓库端到端产品验收 | P1 | 本地验收通过，证据见 [M3 交付报告](m3-delivery.md) |
-| TD-MULTIAGENT-E2E | Multi-Agent 复杂任务协作与单 Agent 基线比较 | P1 | 纳入 M4 产品化里程碑 |
-| TD-PLATFORM-REGISTRY-UI | Agent Registry、统一 API 和管理界面缺口评估 | P1 | 纳入 M5 产品化路线，按真实场景拆分 |
-| TD-MEMORY-RAG | 长期 Memory / RAG 能力及权限边界评估 | P1 | 先定义场景和验收，不为技术名词单独建设 |
+- Phase 11.3-C3/C4、11.3-D/E、11.4、11.5：暂停。
+- 通用 IAM、租户审计泛化、多主机调度、额外治理门禁和非阻断性能优化：暂停。
+- 仅 P0 风险允许最小范围修复，修复后回到原产品任务。
 
-## 更新规则
+## GitHub 当前工作项（需区分历史提案与当前授权）
 
-- 每次 PR 合并、阶段验收或路线决策后更新本文件。
-- 本文件只保留当前快照、活动工作、阻塞项和技术债；详细历史测试数字写入阶段验收报告或历史归档。
-- 若与 GitHub 实时状态不一致，以实时状态为准并立即修订本文件。
+- PR #138：已合并；merge commit \`5e6bf870fa6b46c317f9f851bbea18a36d0e6896\`。
+- PR #139 / Issue #140：此前的 M5 Workflow V1 规格和实施任务未合并、未实现；其原范围含较重的租约/Fencing/恢复专项。**按路线图 V2.1 重新收敛前，不得按旧 Issue 直接实施。**
+- PR #141：旧版状态同步文档 PR，内容与本状态文件及 V2.1 决策更新需重新对齐；不得当作产品交付。
+- GitHub Actions 受账户计费限制，远程 CI 未运行；本地验证须记录环境和受测 SHA。
+
+## 下一执行任务
+
+M5.1 Agent Workspace 产品闭环。具体任务拆分及验收以路线图 V2.1 为准。代码执行必须由 Jon 选择的唯一执行者完成；当前环境无法运行本地构建/测试时，必须明确说明，不得声称完成。
+
+## 状态更新规则
+
+每次产品里程碑交付、关键 PR 合并、P0 修复或用户批准的路线变化后更新本文件。以 GitHub 实时状态为准；过期记录及时修订。
