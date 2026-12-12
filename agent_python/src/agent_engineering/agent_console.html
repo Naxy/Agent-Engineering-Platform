@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Console</title>
+<style>
+  :root { color-scheme: light; font-family: "Segoe UI", system-ui, sans-serif;
+    color: #242c38; background: #f3f5f7; line-height: 1.45; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { background: #182839; padding: 24px max(24px, calc((100% - 1120px) / 2));
+    color: #fff; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { margin: 0 0 16px; font-size: 19px; }
+  main { display: grid; grid-template-columns: minmax(270px, 1fr) minmax(0, 1.8fr);
+    align-items: start; gap: 24px; max-width: 1168px; margin: 28px auto; padding: 0 24px; }
+  section { background: white; border: 1px solid #d9e0e8; border-radius: 10px; padding: 23px; }
+  label { display: block; font-weight: 600; margin: 14px 0 5px; }
+  button, select, input, textarea { font: inherit; }
+  select, input, textarea { width: 100%; border-radius: 5px; background: #fff;
+    border: 1px solid #8795a5; color: inherit; padding: 8px 10px; }
+  textarea { resize: vertical; min-height: 95px; }
+  button { cursor: pointer; border: 0; color: white; background: #155877;
+    border-radius: 5px; font-weight: 600; padding: 9px 14px; margin-top: 12px; }
+  button:disabled { cursor: default; opacity: .55; }
+  details { margin-top: 23px; }
+  summary { cursor: pointer; font-weight: 600; }
+  hr { border: 0; border-top: 1px solid #dde4eb; margin: 24px 0; }
+  output { display: block; min-height: 1em; margin-top: 10px; }
+  [role=alert] { color: #9a2630; }
+  pre { padding: 13px; background: #f3f5f7; white-space: pre-wrap; overflow-wrap: anywhere;
+    min-height: 64px; margin-bottom: 0; }
+  @media (max-width: 680px) { main { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<header><h1>Agent Console</h1></header>
+<main>
+  <section aria-labelledby="registry">
+    <h2 id="registry">Agent registry</h2>
+    <label for="agents">Saved agents</label>
+    <select id="agents"><option value="">Loading…</option></select>
+    <output id="agent-status" aria-live="polite"></output>
+    <hr>
+    <form id="register">
+      <label for="name">Agent name</label>
+      <input id="name" name="name" required maxlength="80">
+      <label for="instructions">Instructions</label>
+      <textarea id="instructions" name="instructions" required maxlength="4000"></textarea>
+      <button type="submit">Register agent</button>
+      <output id="registry-error" role="alert"></output>
+    </form>
+  </section>
+  <section aria-labelledby="run">
+    <h2 id="run">Run an agent</h2>
+    <form id="submit">
+      <label for="prompt">Task</label>
+      <textarea id="prompt" required maxlength="8000"></textarea>
+      <button id="run-button" type="submit" disabled>Start run</button>
+    </form>
+    <details id="lookup">
+      <summary>Open a saved run</summary>
+      <form id="inspect">
+        <label for="run-id">Run ID</label>
+        <input id="run-id" minlength="32" maxlength="32" pattern="[a-f0-9]{32}" required>
+        <button id="inspect-button" type="submit" disabled>Open run</button>
+      </form>
+    </details>
+    <output id="progress" aria-live="polite"></output>
+    <output id="run-error" role="alert"></output>
+    <h2>Result</h2>
+    <pre id="result" aria-live="polite"></pre>
+  </section>
+</main>
+<script nonce="__CONSOLE_TOKEN__">
+  const token = "__CONSOLE_TOKEN__";
+  const byId = id => document.getElementById(id);
+  const agents = byId("agents");
+  let watch = 0;
+  let pending = false;
+
+  async function api(path, data) {
+    const options = data === undefined ? {} : {
+      method: "POST", headers: {"Content-Type": "application/json", "X-Console-Token": token},
+      body: JSON.stringify(data)
+    };
+    const response = await fetch(path, options);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Request failed.");
+    return payload;
+  }
+
+  function setButtons() {
+    byId("run-button").disabled = !agents.value || pending;
+    byId("inspect-button").disabled = !agents.value;
+  }
+
+  function clearRun() {
+    watch += 1;
+    byId("run-id").value = "";
+    byId("progress").textContent = "";
+    byId("result").textContent = "";
+    byId("run-error").textContent = "";
+    setButtons();
+  }
+
+  async function refreshAgents(selected = "") {
+    const items = await api("/api/agents");
+    const label = items.length ? "Select an agent" : "Register your first agent below";
+    agents.replaceChildren(new Option(label, ""),
+      ...items.map(agent => new Option(agent.name, agent.id)));
+    agents.value = selected;
+    byId("agent-status").textContent = items.length === 1 ? "1 agent" : items.length + " agents";
+    clearRun();
+  }
+
+  function runPath(agent, id = "") {
+    return "/api/agents/" + agent + "/runs" + (id ? "/" + id : "");
+  }
+
+  async function showRun(agent, id, current) {
+    byId("run-id").value = id;
+    byId("lookup").open = true;
+    try {
+      const run = await api(runPath(agent, id));
+      if (current !== watch) return;
+      byId("progress").textContent = "Status: " + run.status + " · Attempts: " + run.attempts;
+      byId("result").textContent = run.output || "";
+      if (run.status === "pending" || run.status === "claimed") {
+        setTimeout(() => { if (current === watch) showRun(agent, id, current); }, 500);
+      } else if (run.status === "dead") {
+        byId("run-error").textContent = "The run failed. Check the provider and start a new run.";
+      }
+    } catch (error) {
+      if (current === watch) byId("run-error").textContent = error.message;
+    }
+  }
+
+  agents.addEventListener("change", clearRun);
+  byId("register").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector("button");
+    button.disabled = true;
+    byId("registry-error").textContent = "";
+    try {
+      const agent = await api("/api/agents", Object.fromEntries(new FormData(form)));
+      form.reset();
+      await refreshAgents(agent.id);
+    } catch (error) {
+      byId("registry-error").textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  byId("submit").addEventListener("submit", async event => {
+    event.preventDefault();
+    const agent = agents.value;
+    const id = crypto.randomUUID().replaceAll("-", "");
+    clearRun();
+    const current = watch;
+    pending = true;
+    setButtons();
+    // Keep the identifier even when the submission reply is interrupted.
+    byId("run-id").value = id;
+    byId("lookup").open = true;
+    try {
+      await api(runPath(agent), {prompt: byId("prompt").value, run_id: id});
+      if (current === watch) await showRun(agent, id, current);
+    } catch (error) {
+      if (current === watch) byId("run-error").textContent = error.message;
+    } finally {
+      pending = false;
+      setButtons();
+    }
+  });
+
+  byId("inspect").addEventListener("submit", event => {
+    event.preventDefault();
+    const id = byId("run-id").value;
+    clearRun();
+    showRun(agents.value, id, watch);
+  });
+  refreshAgents().catch(error => { byId("registry-error").textContent = error.message; });
+</script>
+</html>

@@ -7,8 +7,9 @@
 
 ## 当前交付
 
-M3 已通过 PR #134 合并 main。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent
-和复现真实 Git 仓库案例。当前产品任务是 [M4 多角色交付审查](m4-release-review.md)。
+M3 已合并。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent。
+M4 的多角色审查见 [场景与对照结果](m4-release-review.md)。M5 本地控制台已通过 PR #136 合并。
+当前任务是 [M6 候选包冒烟验收](v1-release-smoke.md)。
 C1 已进入 main，C2 的 Draft #132 冻结，C3/C4 与 D/E 暂停。
 
 ## Mandatory startup
