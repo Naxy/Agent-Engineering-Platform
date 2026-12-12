@@ -3,8 +3,8 @@
 > 唯一动态状态入口。目标与边界见 [项目章程](PROJECT_CHARTER.md)，阶段规划见 [路线图 V2.0](ROADMAP_V2.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
-- 最后核对：2026-12-10
-- 本次核对的远端 main：`bb159361e7150f229a5f9b81d9ce15bea884ccb4`
+- 最后核对：2026-12-12
+- 本次核对的远端 main：`29d09e982e7e736648c25b8fad174c5d8e764298`
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | M1 Agent 基础 | 核心已实现 | Provider、Agent Loop、Tool Calling；持续维护 |
 | M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
-| M3 Workflow / Coding Agent | 组件已实现，产品验收待完成 | 需要真实仓库需求到代码交付闭环 |
+| M3 Workflow / Coding Agent | 当前第一优先级 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) |
 | M4 Multi-Agent | 基础框架已实现，场景验收待完成 | 需要复杂任务多角色协作端到端证据 |
 | M5 Agent Platform | 部分实现 | 需补齐 Registry、统一 API/UI、Workflow 管理、Tool/MCP、Memory/RAG 产品能力 |
 | M6 / V1.0 生产交付 | 进行中 | Phase 11 必要治理完成后统一验收 |
@@ -25,14 +25,15 @@
 - 11.2：已合并。
 - 11.3-A：已合并（PR #128）。
 - 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
-- 11.3-C：PR #130 保持 Draft。C1 已按小G首轮意见修订，待复审。C2–C4 尚未实施。
-- 11.3-D/E、11.4、11.5：待实施。按 [路线图 V2.0](ROADMAP_V2.md) 的边界和退出条件执行。
+- 11.3-C：C1 已通过 PR #130 合并。C2 的 PR #132 冻结，C3/C4 暂停。
+- 11.3-D/E、11.4、11.5：待实施。M3 优先，P0 安全、数据完整性或核心功能问题可打断产品开发。
 
 ## 当前活动 PR 与下一步
 
-- [PR #130：Phase 11.3-C](https://github.com/Naxy/Agent-Engineering-Platform/pull/130)：Draft，基于治理 V2.0 合并提交 `bb15936`。C1 任务书与证据见 [11.3 实施方案](phase-11/11.3-trusted-identity.md#c1--持久化授权核心任务书)。
+- [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
-- 下一步：小G复审 C1 的动作与作用域矩阵、旧 Draft 数据处理和成员恢复语义。Jon 授权范围仅含 C1。
+- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为冻结的 Draft，目标分支为 main，远端 HEAD 为 `98ed7d0`。M3 可独立交付。
+- [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 为独立演示文档归档 Draft。
 
 ## 已知项目约束
 
