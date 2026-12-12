@@ -13,7 +13,7 @@ Python wheel。脚本通过真实 HTTP 和 Java 到 Python 的管道验证以下
 准备 JDK、Maven 和 [已安装候选 wheel 的环境](v1-release-smoke.md)。
 
 ```powershell
-mvn -B -o -f integrations/spring-host/pom.xml verify
+mvn -B -o "-Daep.test.python=$python" -f integrations/spring-host/pom.xml verify
 $output = Join-Path $env:TEMP ("aep-spring-smoke-" + [guid]::NewGuid().ToString("N"))
 & $python -I examples/spring_runtime_smoke.py --java (Get-Command java).Source --jar integrations/spring-host/target/spring-host-0.1.0.jar --output $output
 ```
@@ -21,3 +21,27 @@ $output = Join-Path $env:TEMP ("aep-spring-smoke-" + [guid]::NewGuid().ToString(
 `$python` 指向安装了 wheel 的独立 Python 解释器。Maven 的离线模式需要预先缓存依赖。
 运行目录保留 `report.json`、宿主日志和 SQLite 数据库。脚本使用随机本地凭据及固定模型响应，
 退出时停止验收进程。生产部署验收独立执行。
+
+## 本地集成候选验收
+
+合并基线为 `40ff61cd3c86a6b9e9d9cdf8f23124abb947677f`，
+受测候选为 `6787f5c7b5252e9b613af646f2d012e9962f4226`。
+合并基线已包含 #137、#133、#135 和 #132。
+
+[集成执行报告](v1-integrated-candidate-results.json) 同时记录候选 wheel、
+Spring JAR 的摘要和两个冒烟结果。75 个包文件与候选源码一致。M5 控制台重启后
+读取到原运行，四个客户端提交的八条任务全部完成。M3 修复回放的测试退出码
+从 1 变为 0，备份副本中的原 Coding run 完成并提交报告。
+Spring 取消测试分别覆盖 Worker 领取前和模型调用进行中。
+
+C2 对最新合并基线的授权专项通过 106 项，使用同一候选 wheel 的 Maven
+通过 7 项。M4 演示和 20 项相关专项通过。
+四次合并提交均未运行 GitHub Actions 的 push 工作流。
+
+最终候选的 `python -m pytest -q` 通过 867 项，跳过 3 项。运行环境为
+Windows 10、Python 3.14.10、SQLite 3.50.4、JBR 25.0.4.1 和 Docker 29.9.3，
+配置了本机 Alpine 3.20 镜像。三项均因宿主不允许创建符号链接而跳过。
+此前并跑中超时的租约心跳用例在本次全量中通过。Ruff 通过，真实 Docker
+校验后无验收容器残留。
+
+此处验收本地集成候选及其复现结果。目标负载、生产配置和部署属于后续验收。
