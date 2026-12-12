@@ -3,8 +3,8 @@
 > 唯一动态状态入口。目标与边界见 [项目章程](PROJECT_CHARTER.md)，阶段规划见 [路线图 V2.0](ROADMAP_V2.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
-- 最后核对：2026-12-09
-- 当前 main：`0240c263b233c343b494c2af97839eab47bd32cd`
+- 最后核对：2026-12-10
+- 本次核对的远端 main：`bb159361e7150f229a5f9b81d9ce15bea884ccb4`
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -25,13 +25,14 @@
 - 11.2：已合并。
 - 11.3-A：已合并（PR #128）。
 - 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
-- 11.3-C：实施计划 PR #130 为 Draft，当前提交仅更新计划/交接文档；C 运行时代码尚未交付。
+- 11.3-C：PR #130 保持 Draft。C1 已按小G首轮意见修订，待复审。C2–C4 尚未实施。
 - 11.3-D/E、11.4、11.5：待实施。按 [路线图 V2.0](ROADMAP_V2.md) 的边界和退出条件执行。
 
 ## 当前活动 PR 与下一步
 
-- [PR #130：Phase 11.3-C](https://github.com/Naxy/Agent-Engineering-Platform/pull/130)：Draft，基于 `0240c263`。先从 C1 持久化授权核心开始；每个切片须附目标追踪、范围、测试证据和受测 SHA。
-- 当前下一步：将治理 V2.0 文档合入 main 后，按本路线图复核并收敛 #130 的 C 阶段实施任务书，再启动 C1。不得把文档计划提交计作运行时代码完成。
+- [PR #130：Phase 11.3-C](https://github.com/Naxy/Agent-Engineering-Platform/pull/130)：Draft，基于治理 V2.0 合并提交 `bb15936`。C1 任务书与证据见 [11.3 实施方案](phase-11/11.3-trusted-identity.md#c1--持久化授权核心任务书)。
+- [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
+- 下一步：小G复审 C1 的动作与作用域矩阵、旧 Draft 数据处理和成员恢复语义。Jon 授权范围仅含 C1。
 
 ## 已知项目约束
 

@@ -3,7 +3,7 @@
 **Repository:** `Naxy/Agent-Engineering-Platform`  
 **Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
 **Canonical entry point:** this file  
-**Last verified against GitHub:** 2026-12-09
+**Live snapshot:** [Project Status](PROJECT_STATUS.md)
 
 ## Mandatory startup
 
@@ -41,16 +41,15 @@
 
 ## Current verified project state
 
-- Current main baseline: `0240c263b233c343b494c2af97839eab47bd32cd`.
+- For the verified main baseline and active PR state, see [Project Status](PROJECT_STATUS.md).
 - Phase 11.0, 11.1, 11.2, 11.3-A (#128) and 11.3-B (#129) are merged.
-- Phase 11.3-C PR #130 is Draft and currently contains plan/handoff documentation only; runtime implementation is not yet delivered.
 - GitHub Actions is not available due to account billing limits. Use local verification and state remote CI as not run.
 - Current SQLite/Worker architecture is single-host oriented; do not describe it as multi-host distributed scheduling.
 - Track TD-11.1-F ordering verification, Coding Agent E2E, Multi-Agent E2E, Platform Registry/UI and Memory/RAG gaps in `PROJECT_STATUS.md`.
 
 ## Next authorized engineering action
 
-After this governance PR is merged, review PR #130 against `ROADMAP_V2.md` and `PROJECT_GOVERNANCE.md`. Keep the C scope bounded. Start with C1 persistent authorization core only after its task brief contains V1.0 traceability, non-goals, schema/transaction acceptance, tests and exit criteria. Do not count plan-only commits as implementation.
+Follow the next action in [Project Status](PROJECT_STATUS.md) and keep work within the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md).
 
 ## Autonomous execution rules
 
