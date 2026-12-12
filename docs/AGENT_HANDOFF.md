@@ -5,6 +5,12 @@
 **Canonical entry point:** this file  
 **Live snapshot:** [Project Status](PROJECT_STATUS.md)
 
+## 当前交付
+
+M3 是产品主线。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent
+和复现真实 Git 仓库案例。C1 已进入 main，C2 的 Draft #132 冻结，C3/C4 与 D/E 暂停。
+交付以 M3 Draft PR 和本地验收记录为准，合并与部署需要 Jon 授权。
+
 ## Mandatory startup
 
 1. Read this file, `docs/PROJECT_CHARTER.md`, `docs/ROADMAP_V2.md`, `docs/PROJECT_GOVERNANCE.md`, `docs/AI_ENGINEERING_AUTONOMY.md` and `docs/PROJECT_STATUS.md`.
