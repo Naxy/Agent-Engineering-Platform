@@ -7,9 +7,9 @@
 
 ## 当前交付
 
-M3 是产品主线。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent
-和复现真实 Git 仓库案例。C1 已进入 main，C2 的 Draft #132 冻结，C3/C4 与 D/E 暂停。
-交付以 M3 Draft PR 和本地验收记录为准，合并与部署需要 Jon 授权。
+M3 已合并。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent。
+M4 的多角色审查由 Draft #135 交付。当前任务是 [M5 本地 Agent 控制台](m5-agent-console.md)。
+C1 已进入 main，C2 的 Draft #132 冻结，C3/C4 与 D/E 暂停。
 
 ## Mandatory startup
 

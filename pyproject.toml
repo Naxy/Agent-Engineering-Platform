@@ -25,6 +25,9 @@ package-dir = {"" = "agent_python/src"}
 [tool.setuptools.packages.find]
 where = ["agent_python/src"]
 
+[tool.setuptools.package-data]
+agent_engineering = ["agent_console.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["agent_python/src"]
