@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-12
-- 本次核对的远端 main：`e0c8ed4022bb8f3a94040990296a4ddb080452e4`
+- 本次核对的远端 main：`40ff61cd3c86a6b9e9d9cdf8f23124abb947677f`
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -14,9 +14,9 @@
 | M1 Agent 基础 | 核心已实现 | Provider、Agent Loop、Tool Calling；持续维护 |
 | M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
 | M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
-| M4 Multi-Agent | 首个场景本地验收通过 | 真实交付审查和单 Agent 对照，见 [M4 验收](m4-release-review.md) |
+| M4 Multi-Agent | 首个场景已合并 | 真实交付审查和单 Agent 对照，见 [M4 验收](m4-release-review.md) |
 | M5 Agent Platform | 首个场景已合并 | 浏览器注册与运行 Agent，支持重启后查询结果，见 [本地控制台](m5-agent-console.md) |
-| M6 / V1.0 生产交付 | 候选包本地冒烟与恢复演练通过 | 安装包校验、备份后续跑、并发提交和 Java/Docker 回归，见 [发布冒烟](v1-release-smoke.md) |
+| M6 / V1.0 生产交付 | 本地集成候选已验证 | 安装包校验、备份后续跑、Spring 取消与 [本地负载基线](v1-spring-runtime-smoke.md) 已完成 |
 
 ## Phase 11 当前状态
 
@@ -25,18 +25,19 @@
 - 11.2：已合并。
 - 11.3-A：已合并（PR #128）。
 - 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
-- 11.3-C：C1 已通过 PR #130 合并。C2 的 PR #132 冻结，C3/C4 暂停。
+- 11.3-C：C1 已通过 PR #130 合并。C2 已通过 PR #132 合并，C3/C4 暂停。
 - 11.3-D/E、11.4、11.5：待实施。优先推进产品主线，P0 安全、数据完整性或核心功能问题可打断产品开发。
 
 ## 当前活动 PR 与下一步
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
-- [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 为 Draft。
+- [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 已合入 main，合并提交为 `1711b3f`。
 - [PR #136：M5 本地 Agent 控制台](https://github.com/Naxy/Agent-Engineering-Platform/pull/136) 已合入 main，合并提交为 `d813441`。
 - [PR #137：M6 候选包冒烟验收](https://github.com/Naxy/Agent-Engineering-Platform/pull/137) 已合入 main，合并提交为 `df245bd`。
+- [PR #138：M6 本地集成候选](https://github.com/Naxy/Agent-Engineering-Platform/pull/138) 为 Draft，包含取消场景和本地负载基线。
 - [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
-- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为冻结的 Draft，目标分支为 main，远端 HEAD 为 `98ed7d0`。M3 可独立交付。
+- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 已解除冻结并合入 main，合并提交为 `40ff61c`。
 - [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 已合入 main，合并提交为 `e0c8ed4`。
 
 ## 已知项目约束

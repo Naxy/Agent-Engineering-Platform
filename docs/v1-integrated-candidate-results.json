@@ -1,0 +1,85 @@
+{
+  "main_merge": "40ff61cd3c86a6b9e9d9cdf8f23124abb947677f",
+  "wheel_sha256": "ce1052ae6eb218f299f369a8ec4e30fde8114df40c9d93ea950568dd93aea210",
+  "release": {
+    "commit": "6787f5c7b5252e9b613af646f2d012e9962f4226",
+    "os": "Windows-10-10.0.19045-SP0",
+    "python": "3.14.10",
+    "sqlite": "3.50.4",
+    "package_version": "0.1.0",
+    "checks": {
+      "installed_package": {
+        "matching_files": 75
+      },
+      "agent_console": {
+        "id": "fe99c61a06284ecf9c93976cf458be72",
+        "status": "completed",
+        "attempts": 1,
+        "output": "Demo response: V1.0 release smoke",
+        "idempotent_submission": true,
+        "reopened_after_restart": true,
+        "concurrent_smoke": {
+          "clients": 4,
+          "submitted": 8,
+          "completed": 8,
+          "run_ids": [
+            "03e042eec0264e16bc61730ee6654d7b",
+            "0b456d1e88b54f5c8a73dc3603a5a57b",
+            "f454c04194934c9ab00ff59a785725cc",
+            "310a56ce4f6b4925ad995601f400a981",
+            "321930ca1e884b1ab4ede3fb228368fc",
+            "c6c416fe9a874036b11db12d7eb880c4",
+            "f74eb992e0454e61aeb90ca28b86dd68",
+            "bbe11843afb34f278066cecd28084e31"
+          ],
+          "seconds": 2.958
+        }
+      },
+      "coding_workflow": {
+        "validation_exit_codes": [
+          1,
+          0
+        ],
+        "base_commit": "29d09e982e7e736648c25b8fad174c5d8e764298",
+        "run_ids": [
+          "61f820562bf940b185c95bbedf1ca57f-1",
+          "61f820562bf940b185c95bbedf1ca57f-2"
+        ],
+        "status": "accepted"
+      },
+      "backup_recovery": {
+        "run_id": "offline-greeting-demo",
+        "snapshot_sha256": "d4b6cf9c3a0392759f02aa52c23a2f02c862ca879cbef5bd43307f7bc4d972f2",
+        "queue_before": "pending",
+        "queue_after": "completed",
+        "attempts": 1,
+        "unresolved_operations": 0,
+        "validation_status": "passed",
+        "final_report_committed": true,
+        "source_unchanged": true
+      }
+    },
+    "status": "passed"
+  },
+  "spring_runtime": {
+    "commit": "6787f5c7b5252e9b613af646f2d012e9962f4226",
+    "jar_sha256": "d1faa6dd083f5d4b83615e925e2ddd65b0acfaaacf60e14ba3a8f5be2c5926ed",
+    "python_package_version": "0.1.0",
+    "anonymous_submit": 401,
+    "completed": {
+      "submit": 202,
+      "result": 200
+    },
+    "queued_cancel": {
+      "delete": 200,
+      "provider_calls": 0
+    },
+    "active_cancel": {
+      "delete": 202,
+      "status": "cancelled",
+      "result": 409,
+      "provider_calls": 1
+    },
+    "status": "passed"
+  }
+}

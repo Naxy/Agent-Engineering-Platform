@@ -1,0 +1,76 @@
+[
+  {
+    "commit": "a2d7d02f68490824bda44d06249dc6bb5fc1466b",
+    "jar_sha256": "d1faa6dd083f5d4b83615e925e2ddd65b0acfaaacf60e14ba3a8f5be2c5926ed",
+    "python_package_version": "0.1.0",
+    "anonymous_submit": 401,
+    "completed": {
+      "submit": 202,
+      "result": 200
+    },
+    "queued_cancel": {
+      "delete": 200,
+      "provider_calls": 0
+    },
+    "active_cancel": {
+      "delete": 202,
+      "status": "cancelled",
+      "result": 409,
+      "provider_calls": 1
+    },
+    "local_load": {
+      "clients": 4,
+      "submitted": 24,
+      "completed": 24,
+      "provider_calls": 24,
+      "wall_seconds": 13.825,
+      "runs_per_second": 1.736,
+      "submit_ms": {
+        "p50": 1110.72,
+        "p95": 1243.48
+      },
+      "visible_result_ms": {
+        "p50": 2229.57,
+        "p95": 2440.22
+      }
+    },
+    "status": "passed"
+  },
+  {
+    "commit": "a2d7d02f68490824bda44d06249dc6bb5fc1466b",
+    "jar_sha256": "d1faa6dd083f5d4b83615e925e2ddd65b0acfaaacf60e14ba3a8f5be2c5926ed",
+    "python_package_version": "0.1.0",
+    "anonymous_submit": 401,
+    "completed": {
+      "submit": 202,
+      "result": 200
+    },
+    "queued_cancel": {
+      "delete": 200,
+      "provider_calls": 0
+    },
+    "active_cancel": {
+      "delete": 202,
+      "status": "cancelled",
+      "result": 409,
+      "provider_calls": 1
+    },
+    "local_load": {
+      "clients": 8,
+      "submitted": 24,
+      "completed": 24,
+      "provider_calls": 24,
+      "wall_seconds": 11.12,
+      "runs_per_second": 2.158,
+      "submit_ms": {
+        "p50": 1887.68,
+        "p95": 2041.31
+      },
+      "visible_result_ms": {
+        "p50": 3634.02,
+        "p95": 3909.31
+      }
+    },
+    "status": "passed"
+  }
+]
