@@ -3,7 +3,7 @@
 > 唯一动态状态入口。目标与边界见 [项目章程](PROJECT_CHARTER.md)，阶段规划见 [路线图 V2.0](ROADMAP_V2.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
-- 最后核对：2026-12-10
+- 最后核对：2026-12-12
 - 本次核对的远端 main：`bb159361e7150f229a5f9b81d9ce15bea884ccb4`
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
@@ -25,14 +25,16 @@
 - 11.2：已合并。
 - 11.3-A：已合并（PR #128）。
 - 11.3-B：已合并（PR #129，main 合并提交 `0240c263`）。
-- 11.3-C：小G已复审通过 C1 的 `05601d0`，PR #130 保持 Draft。C2 本地验收通过，等待独立审查。C3/C4 尚未开始。
+- 11.3-C：小G已复审通过 C1 的 `05601d0`，PR #130 保持 Draft。C2 已处理首轮审查更正和并发测试，最终验收记录及复审请求见 PR #132。C3/C4 尚未开始。
 - 11.3-D/E、11.4、11.5：待实施。按 [路线图 V2.0](ROADMAP_V2.md) 的边界和退出条件执行。
 
 ## 当前活动 PR 与下一步
 
 - [PR #130：Phase 11.3-C](https://github.com/Naxy/Agent-Engineering-Platform/pull/130)：Draft，基于治理 V2.0 合并提交 `bb15936`。C1 任务书与证据见 [11.3 实施方案](phase-11/11.3-trusted-identity.md#c1--持久化授权核心任务书)。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
-- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为独立 Draft，以 C1 分支 `05601d0` 为基线。受测实现为 `3ddb322`。下一步为小G独立审查。Jon 授权范围仅含 C2。
+- [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为独立 Draft，以 C1 分支 `05601d0` 为基线。最终受测 SHA 与复审请求见 PR 描述和讨论。Jon 授权范围仅含 C2。
+
+- [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 为独立的项目演示文档归档 Draft。
 
 ## 已知项目约束
 

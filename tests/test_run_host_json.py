@@ -3,6 +3,8 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 from agent_engineering import (
     AsyncAgent,
     AsyncAgentWorker,
@@ -209,6 +211,8 @@ def test_trusted_concurrent_submit_binds_exactly_one_owner(tmp_path):
 
 def test_service_submit_revocation_serializes_with_queue_write(tmp_path, monkeypatch):
     """A revocation cannot commit between authorization and the protected insert."""
+    import sqlite3
+    from contextlib import closing
     from threading import Event
 
     database = tmp_path / "service-race.db"
@@ -222,7 +226,7 @@ def test_service_submit_revocation_serializes_with_queue_write(tmp_path, monkeyp
         "team", grantor_id="admin", grantee_id="bot",
         action="submit", scope_kind="tenant",
     )
-    entered, release, revoking = Event(), Event(), Event()
+    entered, release = Event(), Event()
     original = host.queue.submit
 
     def paused_submit(*args, **kwargs):
@@ -236,18 +240,19 @@ def test_service_submit_revocation_serializes_with_queue_write(tmp_path, monkeyp
             "bot", "team", 5, trusted=True, principal_kind="service",
         ))
 
-    def revoke():
-        revoking.set()
-        return store.revoke_grant("team", grant, actor_id="admin")
+    def probe_writer():
+        with closing(sqlite3.connect(database, timeout=0)) as connection:
+            with pytest.raises(sqlite3.OperationalError) as error:
+                connection.execute("BEGIN IMMEDIATE")
+            assert error.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
 
     monkeypatch.setattr(host.queue, "submit", paused_submit)
     with ThreadPoolExecutor(max_workers=2) as pool:
         pending = pool.submit(submit, "before")
         try:
             assert entered.wait(5)
-            revoked = pool.submit(revoke)
-            assert revoking.wait(5)
-            assert not revoked.done()
+            pool.submit(probe_writer).result(timeout=5)
+            revoked = pool.submit(store.revoke_grant, "team", grant, actor_id="admin")
         finally:
             release.set()
         assert pending.result(timeout=10)["result"]["status"] == "pending"

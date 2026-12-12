@@ -51,6 +51,8 @@
 
 Follow the next action in [Project Status](PROJECT_STATUS.md) and the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md). Verify the active Draft's base and reviewed prerequisite HEAD before editing a stacked branch.
 
+For C2, use the exact tested SHA and the review request in [Draft PR #132](https://github.com/Naxy/Agent-Engineering-Platform/pull/132). The initial duplicate-submit finding was withdrawn after confirming that the queue checks tenant and submitter before comparing payloads. The remaining gate is independent review of the final head.
+
 ## Autonomous execution rules
 
 Codex may autonomously implement, test, repair, document and create/update Draft PRs within the approved scope. 小G must review the actual diff and final tested SHA, distinguish reported tests from independently rerun evidence, and classify findings as blockers, non-blocking suggestions or P2 debt.
