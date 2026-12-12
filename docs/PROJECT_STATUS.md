@@ -14,7 +14,7 @@
 | M1 Agent 基础 | 核心已实现 | Provider、Agent Loop、Tool Calling；持续维护 |
 | M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
 | M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
-| M4 Multi-Agent | 开发中 | 复用协调器审查真实交付记录，与单 Agent 比较，见 [M4 实例](m4-release-review.md) |
+| M4 Multi-Agent | 首个场景本地验收通过 | 真实交付记录审查、租约接管和单 Agent 对照见 [M4 实例](m4-release-review.md) |
 | M5 Agent Platform | 部分实现 | 需补齐 Registry、统一 API/UI、Workflow 管理、Tool/MCP、Memory/RAG 产品能力 |
 | M6 / V1.0 生产交付 | 进行中 | Phase 11 必要治理完成后统一验收 |
 
@@ -31,7 +31,7 @@
 ## 当前活动 PR 与下一步
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合入 main，合并提交为 `ffa5d8b`。
-- M4 在独立分支 `codex/m4-multi-agent-workflow` 开发。
+- M4 首个场景在独立分支 `codex/m4-multi-agent-workflow` 交付。
 - [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
 - [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 为冻结的 Draft，目标分支为 main，远端 HEAD 为 `98ed7d0`。
