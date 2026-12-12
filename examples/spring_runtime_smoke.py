@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from importlib.metadata import version
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -169,9 +171,17 @@ def main() -> int:
         parser.error("run from a Python environment with the installed candidate wheel")
     java = args.java.resolve(strict=True)
     jar = args.jar.resolve(strict=True)
+    with jar.open("rb") as artifact:
+        jar_sha256 = hashlib.file_digest(artifact, "sha256").hexdigest()
+    commit = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, timeout=20,
+    ).strip()
     output.mkdir(parents=True, exist_ok=False)
     database = output / "runtime.sqlite"
-    report = {}
+    report = {
+        "commit": commit, "jar_sha256": jar_sha256,
+        "python_package_version": version("agent-engineering-platform"),
+    }
     try:
         with _host(java, jar, output, database) as (url, auth):
             report.update(asyncio.run(_exercise(url, auth, database)), status="passed")
