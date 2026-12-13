@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import threading
-from contextlib import closing
 from urllib.request import urlopen
 
 from agent_engineering.agent_console import AgentConsole, ConsoleServer
