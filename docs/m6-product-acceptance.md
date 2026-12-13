@@ -10,7 +10,7 @@
 4. 注册 Planner 和 Reviewer，建立包含 Planner、Policy Assistant、Reviewer 的三步 Workflow，并设置依赖。运行后核对 Policy Assistant 仍引用同一来源和记忆，Reviewer 汇总上游结果。刷新页面，从历史重开该运行并核对汇总。
 5. 删除 Travel Policy，再次搜索 reimbursement，确认页面显示 “No matching documents.”
 
-实测使用 Chrome 和真实本地控制台、工作线程及 SQLite。测试提供方按顺序调用两个工具，并根据实际工具返回构造引用；它还为 Planner 和 Reviewer 返回固定格式的响应。实时模型的工具选择与引用表现仍待验收。
+实测使用 Chrome 和真实本地控制台、工作线程及 SQLite。初始浏览器联调使用确定性测试提供方；后续在同一 PR 的代码提交 `c6a11f5` 上，另以项目配置的实时模型分别运行 Agent 和 Workflow，均观察到模型调用 `knowledge_search` 与 `memory_search`，并引用与浏览器预览一致的来源 ID。Planner 和 Reviewer 的固定格式响应仅用于确定性 Workflow 验收。
 
 本轮浏览器发现文档提交后列表未更新。清空按钮的 ID 覆盖了原生表单的 `reset()` 方法。修复后重跑上述步骤通过。
 
@@ -20,9 +20,9 @@
 | --- | --- | --- |
 | Agent 生命周期 | 浏览器注册、绑定和运行，本地测试覆盖版本、取消和历史 | 在目标配置复测完整管理流程 |
 | Workflow 生命周期 | 浏览器建立三步依赖、执行、查看结果和重开历史 | 联调过程中断与恢复 |
-| Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 本轮实时模型对照与统一入口的 Trace 验收 |
+| Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 统一入口的 Trace 验收 |
 | Tool / MCP | 浏览器显式绑定知识与记忆工具；M5.3 GitHub 只读工具本地证据 | MCP 注册、授权和失败路径的产品演示 |
-| Context / Memory / RAG | 浏览器新增、编辑、检索和删除；Agent 与 Workflow 使用相同来源和记忆 | 实时模型上下文与引用验收 |
+| Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
 | Runtime | Workflow 结果持久化并可在浏览器重开；[Spring 冒烟](v1-spring-runtime-smoke.md)已有本地取消和负载证据 | 在目标配置复测预算、审计和恢复 |
 | 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | Coding Agent 和 Trace 是否可在统一界面闭环 |
 | 发布和演示 | [现有 wheel 与 Coding Agent 冒烟](v1-release-smoke.md)提供安装、失败后修复及备份续跑步骤 | 目标环境部署、回滚及完整演示 |
@@ -47,4 +47,4 @@ PR 的 GitHub Actions Run `49107095758` 对应较早提交 `59648b3`，标记为
 
 使用项目根目录的模型配置与独立测试数据，通过 Chrome 创建并编辑知识文档、保存 Agent 记忆，以及分别发起 Agent 和 Workflow 运行。两次运行均观察到实时模型调用 `knowledge_search` 和 `memory_search`，输出包含两个分别保存在文档和记忆中的标记，并引用与预览完全一致的来源 ID。删除文档后，浏览器搜索无结果。
 
-本地部署与回滚演练使用 `d3424bf` 和 `c6a11f5` 分别构建的 wheel，在两个隔离环境依次启动主干、候选版和主干，共用一份临时 SQLite 数据目录。候选版能读取旧版 Agent 与文档，回滚后能读取两版文档及候选版已完成的运行。Workflow 到知识库的链接随版本切换出现和消失。目标环境为本机，未接触生产。
+本地部署与回滚演练使用 `d3424bf` 和 `c6a11f5` 分别构建的 wheel，在两个隔离环境依次启动主干、候选版和主干，共用一份临时 SQLite 数据目录。候选版能读取旧版 Agent 与文档，回滚后能读取两版文档及候选版已完成的运行。Workflow 到知识库的链接随版本切换出现和消失。目标环境为本机，未接触生产。PR 后续 `153a04e` 与 `ba90b0f` 仅更新验收文档，不改变受测代码。
