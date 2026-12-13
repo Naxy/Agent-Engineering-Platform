@@ -63,6 +63,24 @@
       <output id="registry-error" role="alert"></output>
     </form>
   </section>
+  <section aria-labelledby="memory">
+    <h2 id="memory">Agent memory</h2>
+    <p>Explicitly saved knowledge for the selected Agent. Memories are private to this Agent.</p>
+    <form id="memory-form">
+      <label for="memory-content">Memory content</label>
+      <textarea id="memory-content" maxlength="8000" required></textarea>
+      <label for="memory-source">Source (optional)</label>
+      <input id="memory-source" maxlength="200">
+      <button id="memory-save" type="submit" disabled>Save memory</button>
+    </form>
+    <form id="memory-search-form">
+      <label for="memory-query">Search memories</label>
+      <input id="memory-query" maxlength="200" required>
+      <button type="submit" disabled>Search</button>
+    </form>
+    <output id="memory-status" aria-live="polite"></output>
+    <ul id="memory-list"></ul>
+  </section>
   <section aria-labelledby="run">
     <h2 id="run">Run an agent</h2>
     <form id="submit">
@@ -219,6 +237,7 @@
     version.disabled = false;
     describeVersion();
     await refreshHistory(agent);
+    await refreshMemories();
   }
 
   async function showRun(agent, id, current) {
@@ -326,6 +345,70 @@
       }
     }
   });
+  async function refreshMemories() {
+    const agent = agents.value;
+    const saveButton = byId("memory-save");
+    byId("memory-search-form").querySelector("button").disabled = !agent;
+    saveButton.disabled = !agent;
+    byId("memory-list").replaceChildren();
+    if (!agent) return;
+    const items = await api("/api/agents/" + agent + "/memories");
+    if (agents.value !== agent) return;
+    renderMemories(items);
+  }
+
+  function renderMemories(items) {
+    const list = byId("memory-list");
+    list.replaceChildren(...items.map(item => {
+      const row = document.createElement("li");
+      const content = document.createElement("p");
+      content.textContent = item.content + (item.source ? " · " + item.source : "");
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", async () => {
+        try {
+          await api("/api/agents/" + agents.value + "/memories/" + item.id, undefined, "DELETE");
+          await refreshMemories();
+          byId("memory-status").textContent = "Memory deleted.";
+        } catch (error) {
+          byId("memory-status").textContent = error.message;
+        }
+      });
+      row.append(content, remove);
+      return row;
+    }));
+    if (!items.length) list.textContent = "No saved memories.";
+  }
+
+  byId("memory-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      await api("/api/agents/" + agents.value + "/memories", {
+        content: byId("memory-content").value,
+        ...(byId("memory-source").value ? {source: byId("memory-source").value} : {})
+      });
+      byId("memory-form").reset();
+      await refreshMemories();
+      byId("memory-status").textContent = "Memory saved.";
+    } catch (error) {
+      byId("memory-status").textContent = error.message;
+    }
+  });
+
+  byId("memory-search-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      const items = await api("/api/agents/" + agents.value + "/memories/search", {
+        query: byId("memory-query").value, limit: 20
+      });
+      renderMemories(items);
+      byId("memory-status").textContent = items.length + " matching memories.";
+    } catch (error) {
+      byId("memory-status").textContent = error.message;
+    }
+  });
+
   async function showConfiguration() {
     const config = await api("/api/configuration");
     byId("model-configuration").textContent =
