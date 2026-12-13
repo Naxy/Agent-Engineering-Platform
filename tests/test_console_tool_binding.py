@@ -299,7 +299,7 @@ def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path)
                         ToolCall(
                             id="workflow-knowledge-1",
                             name="knowledge_search",
-                            arguments={"query": "supplier delivery acceptance"},
+                            arguments={"query": "supplier delivery"},
                         ),
                     ),
                 )
