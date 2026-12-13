@@ -389,6 +389,7 @@ class ConsoleServer(ThreadingHTTPServer):
 
 class ConsoleHandler(BaseHTTPRequestHandler):
     server: ConsoleServer
+    max_body_size = 64 * 1024
 
     def setup(self) -> None:
         self.request.settimeout(10)
@@ -443,6 +444,13 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         token = self.headers.get("X-Console-Token", "").encode("utf-8")
         if not secrets.compare_digest(token, self.server.token.encode()):
             self._json(403, {"error": "Open or refresh the local console."})
+            # Closing with unread request data can reset the connection on Windows.
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if 0 < length <= self.max_body_size:
+                    self.rfile.read(length)
+            except (ValueError, OSError):
+                pass
             return
         self._api()
 
@@ -450,7 +458,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             raise ValueError("expected application/json")
         length = int(self.headers.get("Content-Length", "0"))
-        if not 0 < length <= 64 * 1024:
+        if not 0 < length <= self.max_body_size:
             raise ValueError("invalid request size")
         body = json.loads(self.rfile.read(length).decode("utf-8"))
         if not isinstance(body, dict):
