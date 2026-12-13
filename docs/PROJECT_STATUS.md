@@ -49,8 +49,8 @@
 
 - [Issue #150：M5.4 Agent Memory](https://github.com/Naxy/Agent-Engineering-Platform/issues/150) 已由 [PR #151](https://github.com/Naxy/Agent-Engineering-Platform/pull/151) 合入 main，合并提交 `cd516618`。实现已进入主干；测试尚未获得执行证据。
 - [PR #149：M5.4 Agent Knowledge Base / RAG](https://github.com/Naxy/Agent-Engineering-Platform/pull/149) 已合并，合并提交 `10870e7`。包含 SQLite FTS5 知识库、来源检索工具、浏览器管理页面、API 和共享 Workspace 存储。
-- [Issue #152：M6 V1.0 产品验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/152) 已建立八项能力验收矩阵，产品主线优先；[PR #153](https://github.com/Naxy/Agent-Engineering-Platform/pull/153) 是首个 M6 UI 整合增量，待本地验证。
-- PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过；真实浏览器端到端演示仍待执行。
+- [Issue #152：M6 V1.0 产品验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/152) 已建立八项能力验收矩阵，产品主线优先；[PR #153](https://github.com/Naxy/Agent-Engineering-Platform/pull/153) 是首个 M6 UI 整合增量。候选代码已通过 Chrome 导航及 Agent、Workflow、Memory、Knowledge 联调，见 [M6 验收记录](m6-product-acceptance.md)。
+- PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过。M6 候选分支已补齐真实浏览器链路证据，实时模型复测待完成。
 
 ## 已知项目约束
 

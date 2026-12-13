@@ -1,0 +1,36 @@
+# M6 · V1.0 产品验收记录
+
+2026-12-13。本轮验收代码为 `f715114954c700eb7dcd69f3dcf1ab6a138e3620`，基于远端 main `d3424bf`。环境为 Windows 10 19045、Python 3.14.10、SQLite 3.50.4、Chrome 159.0.8154.58、Playwright 1.66.0 和 Docker CLI 29.9.3。
+
+## 浏览器联调
+
+1. 逐一点击 Agent Console、Workflows 和 Knowledge Base 的六个导航链接，核对页面地址。
+2. 在 Knowledge Base 新建 Travel Policy，将报销要求编辑为 itemized receipts，搜索 reimbursement 并记下来源 ID。
+3. 注册 Policy Assistant 并绑定 `knowledge_search`、`memory_search`。保存 “Prefer a short summary.”，从 Agent 页面发起报销政策查询，核对返回的文档标题、来源 ID 和记忆内容。
+4. 注册 Planner 和 Reviewer，建立包含 Planner、Policy Assistant、Reviewer 的三步 Workflow，并设置依赖。运行后核对 Policy Assistant 仍引用同一来源和记忆，Reviewer 汇总上游结果。刷新页面，从历史重开该运行并核对汇总。
+5. 删除 Travel Policy，再次搜索 reimbursement，确认页面显示 “No matching documents.”
+
+实测使用 Chrome 和真实本地控制台、工作线程及 SQLite。测试提供方按顺序调用两个工具，并根据实际工具返回构造引用；它还为 Planner 和 Reviewer 返回固定格式的响应。实时模型的工具选择与引用表现仍待验收。
+
+本轮浏览器发现文档提交后列表未更新。清空按钮的 ID 覆盖了原生表单的 `reset()` 方法。修复后重跑上述步骤通过。
+
+## 八项能力的证据与待验收项
+
+| 能力 | 已有证据 | 待验收 |
+| --- | --- | --- |
+| Agent 生命周期 | 浏览器注册、绑定和运行，本地测试覆盖版本、取消和历史 | 在目标配置复测完整管理流程 |
+| Workflow 生命周期 | 浏览器建立三步依赖、执行、查看结果和重开历史 | 联调过程中断与恢复 |
+| Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 本轮实时模型对照与统一入口的 Trace 验收 |
+| Tool / MCP | 浏览器显式绑定知识与记忆工具；M5.3 GitHub 只读工具本地证据 | MCP 注册、授权和失败路径的产品演示 |
+| Context / Memory / RAG | 浏览器新增、编辑、检索和删除；Agent 与 Workflow 使用相同来源和记忆 | 实时模型上下文与引用验收 |
+| Runtime | Workflow 结果持久化并可在浏览器重开；[Spring 冒烟](v1-spring-runtime-smoke.md)已有本地取消和负载证据 | 在目标配置复测预算、审计和恢复 |
+| 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | Coding Agent 和 Trace 是否可在统一界面闭环 |
+| 发布和演示 | [现有 wheel 与 Coding Agent 冒烟](v1-release-smoke.md)提供安装、失败后修复及备份续跑步骤 | 目标环境部署、回滚及完整演示 |
+
+
+## 本地测试
+
+- 导航、控制台、知识库、Memory Store、工具绑定及 GitHub 只读工具专项测试 59 项通过。
+- Multi-Agent 与 Coding Agent 相关测试 135 项通过、2 项跳过。
+- `python -m ruff check .` 通过。
+- `python -m pytest -q` 916 项通过、14 项跳过。Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）、当前环境不允许创建符号链接（3 项）。
