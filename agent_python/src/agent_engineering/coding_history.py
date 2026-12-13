@@ -15,7 +15,7 @@ _TERMINAL = {"succeeded", "failed", "rejected"}
 class CodingHistory:
     def __init__(self, database: str | None, repository: str | None):
         self.database = Path(database).resolve() if database else None
-        self.repository = repository if repository and _SAFE_ID.fullmatch(repository) else None
+        self.repository = repository if repository and re.fullmatch(r"[a-zA-Z0-9:_.\/-]{1,128}", repository) else None
 
     def _connect(self):
         assert self.database is not None
@@ -48,7 +48,7 @@ class CodingHistory:
         with closing(self._connect()) as db:
             rows = db.execute(
                 "SELECT run_id, record_json FROM coding_runs WHERE repository_id = ? "
-                "ORDER BY created_at DESC, run_id DESC LIMIT 100", (self.repository,),
+                "ORDER BY julianday(created_at) DESC, run_id DESC LIMIT 100", (self.repository,),
             ).fetchall()
             return {"enabled": True, "runs": [self._project(raw, key) for key, raw in rows]}
 
@@ -56,6 +56,7 @@ class CodingHistory:
         if not self._enabled() or not _SAFE_ID.fullmatch(run_id):
             raise KeyError(run_id)
         with closing(self._connect()) as db:
+            db.execute("BEGIN")
             row = db.execute(
                 "SELECT record_json FROM coding_runs WHERE repository_id = ? AND run_id = ?",
                 (self.repository, run_id),
@@ -75,7 +76,13 @@ class CodingHistory:
                     try:
                         operation = CodingOperationRecord.from_json(raw)
                         report = json.loads(operation.result_json or "{}")
-                        if operation.run_id != run_id or report.get("status") != result["status"]:
+                        if (
+                            operation.run_id != run_id
+                            or report.get("status") != result["status"]
+                            or any(not isinstance(report.get(key), list) for key in (
+                                "task_outcomes", "changed_paths", "validation_results",
+                            ))
+                        ):
                             raise ValueError
                         result["report"] = {
                             "status": result["status"],
