@@ -59,3 +59,18 @@ PR 的 GitHub Actions Run `49107095758` 对应较早提交 `59648b3`，标记为
 - 新增测试覆盖持久化父子 span、Trace HTTP API 脱敏和 UI 安全渲染。
 - 本提交在 Windows 10、Python 3.14.10 上通过本地验收。统一历史、Workflow Trace 和导航专项 9 项通过，Ruff 通过，全量 922 项通过、14 项跳过。跳过原因是 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）和符号链接权限受限（3 项）。
 - Chrome 159.0.8154.58 使用本地 Demo 提供方，从 Agent Console 打开 Runs，分别检查 Agent 与 Workflow 详情，并验证 Workflow 的任务 Trace 和切换回 Agent 后的面板状态。
+
+
+### M6-A Coding Agent history — implementation candidate
+
+PR #157 / Issue #156 adds a read-only projection of the existing durable coding
+database to Runs. Configure both host environment variables
+`AEP_CODING_RUN_DATABASE` (existing SQLite file) and
+`AEP_CODING_REPOSITORY_ID` (repository scope). Missing configuration or file
+disables this history without creating a database. The list is capped at 100
+records; final reports expose status and counts only, not raw diffs or logs.
+No run-control actions are added.
+
+Initial CI on `f63bd867`: 928 passed, 10 skipped; Ruff UP017 failed.
+The UTC lint issue was corrected and malformed-record/report tests added.
+Final CI, Windows and browser acceptance remain pending; M6-A is not accepted.
