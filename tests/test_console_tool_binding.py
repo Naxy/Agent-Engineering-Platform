@@ -199,3 +199,158 @@ def test_console_worker_executes_only_tools_bound_to_agent(tmp_path):
     finally:
         stop.set()
         worker.join(timeout=5)
+
+def test_console_agent_searches_the_same_workspace_knowledge_store_only_when_bound(tmp_path):
+    class KnowledgeProvider:
+        def __init__(self):
+            self.schemas = []
+            self.tool_results = []
+
+        def complete(self, messages, tools=()):
+            names = tuple(item["function"]["name"] for item in tools)
+            self.schemas.append(names)
+            if "knowledge_search" not in names:
+                return Message(role="assistant", content="No knowledge tool is available.")
+            if len(self.schemas) == 1:
+                return Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(
+                            id="knowledge-1",
+                            name="knowledge_search",
+                            arguments={"query": "expense reimbursement"},
+                        ),
+                    ),
+                )
+            self.tool_results.extend(
+                message.content for message in messages if message.role == "tool"
+            )
+            return Message(
+                role="assistant",
+                content="According to [Travel Policy], receipts are required.",
+            )
+
+    provider = KnowledgeProvider()
+    console = AgentConsole(tmp_path, lambda: provider, profile="test")
+    document = console.knowledge.add(
+        "Travel Policy", "Expense reimbursement requires original receipts."
+    )
+    agent = console.register(
+        "Policy Assistant", "Answer using knowledge_search and cite the source title.",
+        ["knowledge_search"],
+    )
+    unbound = console.register("Plain Assistant", "Answer without tools", [])
+    run_id = uuid4().hex
+    console.submit(agent.id, "What is required for expense reimbursement?", run_id)
+    stop = threading.Event()
+    worker = threading.Thread(target=console.run_worker, args=(stop,))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            status = console.status(agent.id, run_id)
+            if status["status"] in {"completed", "dead"}:
+                break
+            time.sleep(0.025)
+        assert status["status"] == "completed"
+        assert "Travel Policy" in status["output"]
+        assert any(document["id"] in result for result in provider.tool_results)
+        assert provider.schemas[0] == ("knowledge_search",)
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+
+    # An Agent without the explicit tool binding must never receive its schema.
+    plain_run_id = uuid4().hex
+    console.submit(unbound.id, "Answer without retrieval.", plain_run_id)
+    stop = threading.Event()
+    worker = threading.Thread(target=console.run_worker, args=(stop,))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            plain_status = console.status(unbound.id, plain_run_id)
+            if plain_status["status"] in {"completed", "dead"}:
+                break
+            time.sleep(0.025)
+        assert plain_status["status"] == "completed"
+        assert provider.schemas[-1] == ()
+        assert "No knowledge tool" in plain_status["output"]
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+
+
+def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path):
+    class WorkflowKnowledgeProvider:
+        def __init__(self):
+            self.results = []
+
+        def complete(self, messages, tools=()):
+            names = tuple(item["function"]["name"] for item in tools)
+            if "knowledge_search" in names and not self.results:
+                return Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(
+                            id="workflow-knowledge-1",
+                            name="knowledge_search",
+                            arguments={"query": "supplier delivery acceptance"},
+                        ),
+                    ),
+                )
+            self.results.extend(
+                message.content for message in messages if message.role == "tool"
+            )
+            return Message(role="assistant", content="Source-grounded workflow result.")
+
+    provider = WorkflowKnowledgeProvider()
+    console = AgentConsole(tmp_path, lambda: provider, profile="test")
+    document = console.knowledge.add(
+        "Supplier SOP", "Supplier delivery is accepted after quality inspection."
+    )
+    result = console._workflow_step(
+        {"tools": ["knowledge_search"], "instructions": "Use knowledge_search."},
+        "How is supplier delivery accepted?",
+        {},
+    )
+    assert result == "Source-grounded workflow result."
+    assert provider.results
+    assert any(document["id"] in item for item in provider.results)
+
+def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path):
+    class WorkflowKnowledgeProvider:
+        def __init__(self):
+            self.results = []
+
+        def complete(self, messages, tools=()):
+            names = tuple(item["function"]["name"] for item in tools)
+            if "knowledge_search" in names and not self.results:
+                return Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(
+                            id="workflow-knowledge-1",
+                            name="knowledge_search",
+                            arguments={"query": "supplier delivery acceptance"},
+                        ),
+                    ),
+                )
+            self.results.extend(
+                message.content for message in messages if message.role == "tool"
+            )
+            return Message(role="assistant", content="Source-grounded workflow result.")
+
+    provider = WorkflowKnowledgeProvider()
+    console = AgentConsole(tmp_path, lambda: provider, profile="test")
+    document = console.knowledge.add(
+        "Supplier SOP", "Supplier delivery is accepted after quality inspection."
+    )
+    result = console._workflow_step(
+        {"tools": ["knowledge_search"], "instructions": "Use knowledge_search."},
+        "How is supplier delivery accepted?",
+        {},
+    )
+    assert result == "Source-grounded workflow result."
+    assert provider.results
+    assert any(document["id"] in item for item in provider.results)

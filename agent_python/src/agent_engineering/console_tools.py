@@ -6,11 +6,13 @@ import ast
 import asyncio
 import math
 import operator
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.github_readonly_tools import GitHubReadOnlyClient
+from agent_engineering.knowledge_store import KnowledgeStore
 from agent_engineering.memory_store import SQLiteMemoryStore
 
 _MAX_EXPRESSION_CHARS = 200
@@ -83,10 +85,16 @@ async def _utc_time_tool() -> str:
 
 def build_console_tool_registry(
     *, memory_store: SQLiteMemoryStore | None = None, agent_id: str | None = None,
+    knowledge: KnowledgeStore | None = None,
 ) -> AsyncToolRegistry:
     """Create host-owned tools; memory tools are scoped to one explicitly selected Agent."""
     registry = AsyncToolRegistry()
     github = GitHubReadOnlyClient()
+    if knowledge is None:
+        knowledge_path = Path(os.environ.get(
+            "AGENT_KNOWLEDGE_DB", ".agent-workspace/knowledge.sqlite"
+        ))
+        knowledge = KnowledgeStore(knowledge_path)
     registry.register(AsyncFunctionTool(
         name="calculator",
         description="Evaluate a bounded arithmetic expression. No code or shell execution.",
@@ -234,6 +242,26 @@ def build_console_tool_registry(
             },
             handler=save_agent_memory,
         ))
+    async def knowledge_search(query: str, limit: int = 5) -> list[dict]:
+        return await asyncio.to_thread(knowledge.search, query, limit)
+
+    registry.register(AsyncFunctionTool(
+        name="knowledge_search",
+        description=(
+            "Search the local Agent Workspace knowledge base and return "
+            "relevant excerpts with source titles and IDs."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 500},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        handler=knowledge_search,
+    ))
     registry.register(AsyncFunctionTool(
         name="get_utc_time",
         description="Return the current UTC time in ISO 8601 format.",
@@ -255,6 +283,7 @@ def list_console_tools() -> list[dict]:
         "github_get_pull_request": "Read one pull request description and metadata.",
         "github_list_pull_request_files": "Read the changed-file summary for one pull request.",
         "github_read_repository_file": "Read a bounded UTF-8 file from an allowlisted repository.",
+        "knowledge_search": "Search local knowledge documents and return source references.",
         "memory_search": "Search this Agent’s explicitly saved private memories.",
         "memory_save": "Explicitly save a fact to this Agent’s private memory.",
     }
