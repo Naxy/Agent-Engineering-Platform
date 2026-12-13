@@ -173,6 +173,20 @@ def test_knowledge_base_browser_page_and_authenticated_http_api(tmp_path):
             )
             assert status == 201
             assert request("/api/knowledge")[1][0]["id"] == document["id"]
+            with pytest.raises(HTTPError, match="403"):
+                request("/api/knowledge-search", {"query": "travel receipts"})
+            with pytest.raises(HTTPError, match="400"):
+                request(
+                    "/api/knowledge-search",
+                    {"query": "travel receipts", "limit": "5"},
+                    token,
+                )
+            with pytest.raises(HTTPError, match="400"):
+                request(
+                    "/api/knowledge-search",
+                    {"query": "travel receipts", "unexpected": True},
+                    token,
+                )
             matches = request("/api/knowledge-search", {"query": "travel receipts"}, token)[1]
             assert matches[0]["source_id"] == document["id"]
             status, updated = request(
