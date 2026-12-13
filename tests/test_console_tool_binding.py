@@ -67,7 +67,11 @@ def test_memory_tools_are_only_registered_for_an_explicit_agent_scope(tmp_path):
     assert "memory_search" not in unbound.names
     assert "memory_save" not in unbound.names
     assert {"memory_search", "memory_save"} <= scoped.names
-    assert {item["function"]["name"] for item in scoped.schemas({"memory_search", "memory_save"})} == {
+    memory_schema_names = {
+        item["function"]["name"]
+        for item in scoped.schemas({"memory_search", "memory_save"})
+    }
+    assert memory_schema_names == {
         "memory_search", "memory_save",
     }
 
