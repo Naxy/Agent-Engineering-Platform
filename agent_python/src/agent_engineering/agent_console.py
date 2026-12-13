@@ -455,6 +455,9 @@ class DemoProvider:
     def complete(self, messages, tools=()) -> Message:
         latest = messages[-1]
         if latest.role == "tool":
+            result = json.loads(latest.content or "null")
+            if isinstance(result, dict) and "error" in result:
+                return Message(role="assistant", content=f"Calculation failed: {result['error']}")
             return Message(role="assistant", content=f"Calculation result: {latest.content}")
         prompt = latest.content or ""
         if prompt.startswith("Calculate:") and any(

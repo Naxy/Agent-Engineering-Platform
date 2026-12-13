@@ -20,6 +20,7 @@ def test_calculator_accepts_bounded_arithmetic_without_code_execution():
     assert calculate("23 * 19") == 437
     assert calculate("(100 - 40) / 3") == 20
     assert calculate("-2 ** 3") == -8
+    assert calculate(" (1250 + 875) * 1.08 ") == 2295
 
 
 @pytest.mark.parametrize(

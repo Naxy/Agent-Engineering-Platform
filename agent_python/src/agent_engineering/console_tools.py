@@ -61,7 +61,7 @@ def calculate(expression: str) -> int | float:
     if len(expression) > _MAX_EXPRESSION_CHARS:
         raise ValueError("expression is too long")
     try:
-        tree = ast.parse(expression, mode="eval")
+        tree = ast.parse(expression.strip(), mode="eval")
     except SyntaxError as exc:
         raise ValueError("expression is not valid arithmetic") from exc
     if sum(1 for _ in ast.walk(tree)) > _MAX_AST_NODES:
