@@ -49,6 +49,6 @@ Search results are untrusted reference content. Agent system instructions remain
 - [x] HTTP API tests for CRUD authentication, validation, search and deletion (Windows local verification passed).
 - [x] Agent and Workflow Agent integration tests proving bound retrieval uses the same workspace store and unbound Agents do not receive the tool schema (Windows local verification passed).
 - [x] Focused tests: 56 passed; full pytest: 913 passed, 14 skipped; Ruff passed on `e3939bfb899ce36f6408759a0bcd407662825fe5`.
-- [ ] Real-browser demo: add policy -> bind tool -> ask question -> cite source -> delete policy -> verify no result. HTTP/API tests do not substitute for this manual browser walkthrough.
+- [x] Chrome walkthrough with a deterministic model provider: add and edit a policy, bind tools, run an Agent and a Workflow, verify the source ID, delete the policy and confirm no search result. See the [M6 acceptance record](m6-product-acceptance.md).
 
-Do not describe this milestone as accepted until these steps are complete.
+- [x] Live-model tool selection and source citation verified in Chrome for both Agent and Workflow on PR #153 head `c6a11f5`. See the [M6 acceptance record](m6-product-acceptance.md).
