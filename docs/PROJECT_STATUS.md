@@ -38,7 +38,7 @@
 - [PR #138：M6 本地集成候选](https://github.com/Naxy/Agent-Engineering-Platform/pull/138) 已合入 main，包含取消场景和本地负载基线。
 - [Issue #142：M5.1 Agent Workspace](https://github.com/Naxy/Agent-Engineering-Platform/issues/142) 已通过本地验收。[PR #143](https://github.com/Naxy/Agent-Engineering-Platform/pull/143) 记录产品优先路线，保持独立。
 - [PR #144：M5.1 Agent Workspace](https://github.com/Naxy/Agent-Engineering-Platform/pull/144) 为 Draft，记录本地产品验收与复现步骤。
-- M5.2 在 `codex/m5-2-workflow` 开发，基于 PR #144 的远端 HEAD。
+- [PR #145：M5.2 浏览器 Workflow](https://github.com/Naxy/Agent-Engineering-Platform/pull/145) 为 Draft，基于 PR #144 的远端分支。
 - [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
 - [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 已解除冻结并合入 main，合并提交为 `40ff61c`。
