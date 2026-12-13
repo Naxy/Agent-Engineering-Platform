@@ -62,3 +62,9 @@ PR 的 GitHub Actions Run `49107095758` 对应较早提交 `59648b3`，标记为
 候选 wheel 为 `agent_engineering_platform-0.1.0-py3-none-any.whl`，SHA-256 为 `bc97bdfd550bebf548c646ebcb5b718ee7a3db4082828c20f48c8f714ef54368`。隔离安装后 82 个 Python 和 HTML 文件与受测源码一致。安装、重启、交付审查和回滚均在本机验证。集成分支专项 15 项通过，Ruff 通过，全量 916 项通过、14 项跳过。
 
 本地候选保留现有包版本。正式发布标签仍待确认，MCP 授权的产品演示及剩余验收项继续以 Issue #152 跟踪。
+
+## Runtime 复测
+
+集成分支受测提交为 `cbab3869a29b0c22db2995901bbf822640faac6f`。Runtime、预算、审计、恢复及 Trace 专项 191 项通过，有 5 项因未配置预加载 Alpine 镜像跳过。Ruff 通过，全量 916 项通过、14 项跳过。
+
+Chrome 使用可控测试提供方，让 Agent 在模型调用期间保持运行。通过页面取消，观察到 claimed → cancelling → cancelled，确认未发布输出。重启控制台后按运行 ID 重新打开，状态仍为 cancelled；SQLite 干预历史保留一条由 `local-console` 发起的取消记录。预算与恢复本轮以专项测试为证据，统一界面的预算展示与完整故障恢复演示仍待验收。

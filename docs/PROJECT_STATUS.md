@@ -19,7 +19,7 @@
 | M5.2 Workflow | 已合并，步骤输入缺陷已修复并补充回归测试 | 浏览器运行、依赖阻断、版本历史和真实模型对照，见 [Workflow 指南](m5-2-workflow.md) |
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
-| M6 / V1.0 产品交付 | 进行中 | 已有本地集成候选、安装包/备份恢复/Spring 取消/负载基线证据；正在补齐统一产品入口与八项能力的端到端验收。PR #153 已完成本地导航、实时模型联调和回滚验收。M6 集成分支已串联 Coding Agent 交付、三角色 Workflow 和持久化步骤 Trace。 |
+| M6 / V1.0 产品交付 | 进行中 | 已有本地集成候选、安装包/备份恢复/Spring 取消/负载基线证据；正在补齐统一产品入口与八项能力的端到端验收。PR #153 已完成本地导航、实时模型联调和回滚验收。M6 集成分支已串联 Coding Agent 交付、三角色 Workflow 和持久化步骤 Trace，并验证浏览器取消与重启后的审计留存。 |
 
 ## Phase 11 当前状态
 
