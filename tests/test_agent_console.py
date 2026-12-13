@@ -97,6 +97,48 @@ def test_http_registry_and_run_survive_restart(tmp_path):
         AgentConsole(tmp_path, InstructionProvider, profile="another")
 
 
+
+def test_memory_http_api_is_agent_scoped_and_supports_search_and_delete(tmp_path):
+    console = AgentConsole(tmp_path, InstructionProvider, profile="test")
+    first = console.register("First", "Remember project facts")
+    second = console.register("Second", "Separate memory")
+    with ConsoleServer(0, console) as server:
+        address = f"http://127.0.0.1:{server.server_port}"
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            with urlopen(address + "/") as response:
+                page = response.read().decode()
+            token = re.search(r'<script nonce="([a-f0-9]{64})">', page)[1]
+
+            def request(path, body=None, method="GET"):
+                headers = {"X-Console-Token": token}
+                data = None
+                if body is not None:
+                    headers["Content-Type"] = "application/json"
+                    data = json.dumps(body).encode()
+                with urlopen(Request(
+                    address + path, data=data, headers=headers, method=method,
+                ), timeout=5) as response:
+                    return response.status, json.load(response)
+
+            first_path = f"/api/agents/{first.id}/memories"
+            second_path = f"/api/agents/{second.id}/memories"
+            status, saved = request(first_path, {
+                "content": "Project delivery is product first", "source": "roadmap",
+            }, "POST")
+            assert status == 201
+            assert request(first_path)[1][0]["id"] == saved["id"]
+            assert request(second_path)[1] == []
+            status, found = request(first_path + "/search", {"query": "product first"})
+            assert status == 200 and found[0]["id"] == saved["id"]
+            status, deleted = request(first_path + "/" + saved["id"], method="DELETE")
+            assert status == 200 and deleted["deleted"] is True
+            assert request(first_path + "/search", {"query": "product first"})[1] == []
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+
 def test_legacy_pending_run_retains_its_version_after_edit(tmp_path):
     agent_id = uuid4().hex
     with closing(sqlite3.connect(tmp_path / "registry.sqlite")) as db, db:
