@@ -193,7 +193,8 @@ class WorkflowConsole:
         report = self.reader.load_report(execution) if execution else None
         summary = {
             "id": row["id"], "version": row["version"], "created_at": row["created_at"],
-            "status": report.status if report else "pending",\n            "execution_id": execution,
+            "status": report.status if report else "pending",
+            "execution_id": execution,
         }
         if not detail:
             return summary
@@ -246,7 +247,9 @@ class WorkflowConsole:
         agents = {
             step["id"]: _StepAgent(step["agent"], row["goal"], self.execute_step) for step in steps
         }
-        coordinator = MultiAgentCoordinator(\n            self.store, agents, owner_id=self.owner, trace_store=self.trace_store,\n        )
+        coordinator = MultiAgentCoordinator(
+            self.store, agents, owner_id=self.owner, trace_store=self.trace_store,
+        )
         execution = row["execution_id"]
         if not execution:
             execution = coordinator.submit(
