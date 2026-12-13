@@ -82,14 +82,17 @@ async def _utc_time_tool() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def build_console_tool_registry() -> AsyncToolRegistry:
-    """Create a fresh registry of the tools approved for local-console Agents."""
+def build_console_tool_registry(
+    *, knowledge: KnowledgeStore | None = None,
+) -> AsyncToolRegistry:
+    """Create the local-console tool registry, optionally sharing its workspace store."""
     registry = AsyncToolRegistry()
     github = GitHubReadOnlyClient()
-    knowledge_path = Path(os.environ.get(
-        "AGENT_KNOWLEDGE_DB", ".agent-workspace/knowledge.sqlite"
-    ))
-    knowledge = KnowledgeStore(knowledge_path)
+    if knowledge is None:
+        knowledge_path = Path(os.environ.get(
+            "AGENT_KNOWLEDGE_DB", ".agent-workspace/knowledge.sqlite"
+        ))
+        knowledge = KnowledgeStore(knowledge_path)
     registry.register(AsyncFunctionTool(
         name="calculator",
         description="Evaluate a bounded arithmetic expression. No code or shell execution.",
