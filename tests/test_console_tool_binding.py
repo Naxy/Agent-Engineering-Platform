@@ -179,8 +179,9 @@ def test_console_agent_searches_the_same_workspace_knowledge_store_only_when_bou
         def complete(self, messages, tools=()):
             names = tuple(item["function"]["name"] for item in tools)
             self.schemas.append(names)
+            if "knowledge_search" not in names:
+                return Message(role="assistant", content="No knowledge tool is available.")
             if len(self.schemas) == 1:
-                assert "knowledge_search" in names
                 return Message(
                     role="assistant",
                     tool_calls=(
@@ -227,8 +228,21 @@ def test_console_agent_searches_the_same_workspace_knowledge_store_only_when_bou
         worker.join(timeout=5)
 
     # An Agent without the explicit tool binding must never receive its schema.
-    plain = console.versions(unbound.id)[0]
-    assert "knowledge_search" not in plain.tools
-    assert "knowledge_search" not in build_console_tool_registry().schemas(
-        set(plain.tools)
-    )[0]["function"]["name"] if False else True
+    plain_run_id = uuid4().hex
+    console.submit(unbound.id, "Answer without retrieval.", plain_run_id)
+    stop = threading.Event()
+    worker = threading.Thread(target=console.run_worker, args=(stop,))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            plain_status = console.status(unbound.id, plain_run_id)
+            if plain_status["status"] in {"completed", "dead"}:
+                break
+            time.sleep(0.025)
+        assert plain_status["status"] == "completed"
+        assert provider.schemas[-1] == ()
+        assert "No knowledge tool" in plain_status["output"]
+    finally:
+        stop.set()
+        worker.join(timeout=5)
