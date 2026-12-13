@@ -167,7 +167,8 @@ def test_knowledge_base_browser_page_and_authenticated_http_api(tmp_path):
             with pytest.raises(HTTPError, match="403"):
                 request("/api/knowledge", {"title": "Policy", "content": "Travel receipts"})
             status, document = request(
-                "/api/knowledge", {"title": "Travel policy", "content": "Travel expenses need receipts."},
+                "/api/knowledge",
+                {"title": "Travel policy", "content": "Travel expenses need receipts."},
                 token,
             )
             assert status == 201
