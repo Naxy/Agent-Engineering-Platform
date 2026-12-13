@@ -118,7 +118,10 @@ class KnowledgeStore:
                 "FROM knowledge_documents ORDER BY updated_at DESC, id"
             ).fetchall()
         return [
-            dict(zip(("id", "title", "content_chars", "created_at", "updated_at"), row, strict=True))
+            dict(zip(
+                ("id", "title", "content_chars", "created_at", "updated_at"),
+                row, strict=True,
+            ))
             for row in rows
         ]
 
