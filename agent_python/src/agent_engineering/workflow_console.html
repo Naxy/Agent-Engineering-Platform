@@ -52,6 +52,7 @@
     <output id="run-input"></output>
     <div id="outcomes"></div>
     <h2>Final result</h2><pre id="final-result"></pre>
+    <h2>Step trace</h2><ul id="trace"></ul>
     <h2>Run history</h2><ul id="history"></ul>
   </section>
 </main>
@@ -124,6 +125,7 @@
     byId("name").value = current?.name || "";
     byId("steps").replaceChildren();
     byId("outcomes").replaceChildren();
+    byId("trace").replaceChildren();
     byId("run-status").textContent = "";
     byId("run-input").textContent = "";
     byId("final-result").textContent = "";
@@ -164,6 +166,12 @@
     }));
     byId("final-result").textContent = Object.entries(run.results)
       .map(([id, result]) => id + "\n" + result).join("\n\n");
+    byId("trace").replaceChildren(...run.trace.map(span => {
+      const item = document.createElement("li");
+      const elapsed = span.duration_ms === null ? "" : " · " + Math.round(span.duration_ms) + " ms";
+      item.textContent = span.step_id + " · " + span.status + elapsed;
+      return item;
+    }));
     if (["pending", "in_progress"].includes(run.status)) {
       setTimeout(() => {
         if (expected === generation) viewRun(workflow, runId, expected).catch(runError);

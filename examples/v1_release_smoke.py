@@ -176,6 +176,55 @@ def _coding_journey(repo: Path, output: Path) -> dict:
     }
 
 
+def _review_coding_journey(output: Path, coding: dict) -> dict:
+    goal = "Review the accepted Coding Agent run evidence:\n" + json.dumps(coding)
+    roles = ("implementation", "validation", "review")
+    with _console(output, "coding-review") as url:
+        token = _token(url)
+        steps = []
+        for role in roles:
+            agent = _api(url, "/api/agents", {
+                "name": f"Coding {role}", "instructions": f"Review coding {role} evidence.",
+            }, token=token)
+            steps.append({
+                "id": role, "title": role.capitalize(), "agent_id": agent["id"],
+                "agent_version": agent["version"],
+                "dependencies": list(roles[:2]) if role == "review" else [],
+            })
+        workflow = _api(url, "/api/workflows", {
+            "name": "Review Coding Agent delivery", "steps": steps,
+        }, token=token)
+        run_id = uuid4().hex
+        endpoint = f"/api/workflows/{workflow['id']}/runs"
+        _api(url, endpoint, {
+            "goal": goal, "run_id": run_id, "version": workflow["version"],
+        }, token=token)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            result = _api(url, f"{endpoint}/{run_id}")
+            if result["status"] not in {"pending", "in_progress"}:
+                break
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("coding review workflow did not finish in time")
+        if result["status"] != "succeeded":
+            raise RuntimeError("coding review workflow did not succeed")
+        if any(run not in result["results"]["review"] for run in coding["run_ids"]):
+            raise RuntimeError("coding review lost its originating run IDs")
+        if sorted((span["step_id"], span["status"]) for span in result["trace"]) != [
+            (role, "ok") for role in roles
+        ]:
+            raise RuntimeError("coding review did not retain a successful trace for each step")
+    with _console(output, "coding-review-restarted") as url:
+        if _api(url, f"{endpoint}/{run_id}") != result:
+            raise RuntimeError("coding review results or trace changed after restart")
+    return {
+        "workflow_id": workflow["id"], "run_id": run_id, "status": result["status"],
+        "coding_run_ids": coding["run_ids"], "trace": result["trace"],
+        "reopened_after_restart": True,
+    }
+
+
 def _recovery_journey(repo: Path, output: Path) -> dict:
     source = output / "recovery-source"
     target = output / "recovery-target"
@@ -249,6 +298,10 @@ def main() -> int:
         report["checks"][stage] = _agent_journey(output)
         stage = "coding_workflow"
         report["checks"][stage] = _coding_journey(repo, output)
+        stage = "coding_review_workflow"
+        report["checks"][stage] = _review_coding_journey(
+            output, report["checks"]["coding_workflow"],
+        )
         stage = "backup_recovery"
         report["checks"][stage] = _recovery_journey(repo, output)
         stage = "checkout"

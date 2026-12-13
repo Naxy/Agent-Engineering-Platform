@@ -15,6 +15,7 @@ from uuid import uuid4
 from agent_engineering.multi_agent import MultiAgentCoordinator, TaskAssignment
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan
+from agent_engineering.tracing import SpanKind, SQLiteTraceStore
 
 _IDENTIFIER = re.compile(r"[a-f0-9]{32}")
 _STEP_ID = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}")
@@ -54,6 +55,7 @@ class WorkflowConsole:
         self.lookup = lookup
         self.execute_step = execute_step
         self.store = SQLiteTaskExecutionStore(database)
+        self.traces = SQLiteTraceStore(database)
         self.owner = uuid4().hex
         self.reader = MultiAgentCoordinator(self.store, {}, owner_id="workflow-reader")
         with closing(self._connect()) as db, db:
@@ -210,8 +212,17 @@ class WorkflowConsole:
                 "failure": outcome.error if outcome else None,
             })
         prerequisites = {item for step in steps for item in step["dependencies"]}
+        spans = self.traces.get_trace(execution) if execution else ()
+        trace = [
+            {
+                "step_id": dict(span.attributes)["task_id"],
+                "status": span.status.value,
+                "duration_ms": span.duration_ms,
+            }
+            for span in spans if span.kind is SpanKind.TASK
+        ]
         return {
-            **summary, "goal": row["goal"], "steps": steps,
+            **summary, "goal": row["goal"], "steps": steps, "trace": trace,
             "results": {step["id"]: step["output"] for step in steps
                         if step["id"] not in prerequisites and step["status"] == "completed"},
         }
@@ -244,7 +255,9 @@ class WorkflowConsole:
         agents = {
             step["id"]: _StepAgent(step["agent"], row["goal"], self.execute_step) for step in steps
         }
-        coordinator = MultiAgentCoordinator(self.store, agents, owner_id=self.owner)
+        coordinator = MultiAgentCoordinator(
+            self.store, agents, owner_id=self.owner, trace_store=self.traces,
+        )
         execution = row["execution_id"]
         if not execution:
             execution = coordinator.submit(

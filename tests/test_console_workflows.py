@@ -52,6 +52,11 @@ def test_workflow_versions_restart_and_failure_blocking(tmp_path):
     assert finished["version"] == 1
     assert finished["results"] == {"review": "Reviewed sum"}
     assert finished["status"] == "succeeded"
+    assert [(span["step_id"], span["status"]) for span in finished["trace"]] == [
+        ("sum", "ok"), ("review", "ok"),
+    ]
+    assert all(span["duration_ms"] >= 0 for span in finished["trace"])
+    assert WorkflowConsole(database, lookup, execute).run(identifier, run["run_id"]) == finished
     assert calls == [("Original", {}), ("Original", {"sum": "sum"})]
     assert not reopened.resume_next()
 
@@ -61,6 +66,7 @@ def test_workflow_versions_restart_and_failure_blocking(tmp_path):
     report = reopened.run(identifier, failed["run_id"])
     assert report["status"] == "failed"
     assert [step["status"] for step in report["steps"]] == ["failed", "blocked"]
+    assert [(span["step_id"], span["status"]) for span in report["trace"]] == [("sum", "error")]
     assert len(calls) == 3
     assert [item["status"] for item in reopened.history(identifier)] == ["failed", "succeeded"]
 
