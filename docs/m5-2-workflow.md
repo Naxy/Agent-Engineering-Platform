@@ -29,3 +29,30 @@ API 使用与页面相同的数据。`GET/POST /api/workflows` 列出与创建�
 `GET/POST /api/workflows/{id}/runs` 查询最近 50 条运行或提交；
 提交包含 `run_id`、`version` 和 `goal`。同运行 ID 与相同输入幂等。
 `GET /api/workflows/{id}/runs/{run_id}` 返回输入、各步骤与末端步骤输出。
+
+## 验收记录
+
+受测提交 `9f967a2ba3d6e98b290fa71df1db5c685a04f03e`。Windows 10 19045、
+Python 3.14.10、SQLite 3.50.4。使用从干净 checkout 构建的 wheel、
+Playwright 1.66.0 和 Edge 159.0.4402.55。
+
+| 浏览器场景 | 结果 |
+| --- | --- |
+| 计算及复核 | `a15e4b14c0b7414c8c6f2db94d249dad`，第二步收到 `2295.0` |
+| 首步失败 | `5e0aa55c70a844508d6e00bf088ff82b`，下游阻断 |
+| 保存 v2 后重启 | 两条历史仍为 v1，原来的两步和结果可重开 |
+| 真实模型计算及复核 | `a649901be8b04fcd9a3e887219f680f9`，两步完成并返回 `2295` |
+
+真实模型首轮的复核失败，运行 `6b4a5e7ffd6f422888c953439b2895ee` 保留在历史。
+复核输入单独验证通过后，用同一 Workflow 再次提交成功。首轮提供方异常的具体原因未确认。
+
+后端专项测试覆盖依赖环拒绝、幂等提交、旧版本冻结、持久化后续跑和失败阻断。
+`python -m pytest -q tests/test_console_workflows.py tests/test_agent_console.py tests/test_console_tool_binding.py tests/test_multi_agent.py tests/test_task_execution.py`
+通过 46 项。
+
+配置 JBR 25.0.4.1 和 Docker 本机 Alpine 3.20 镜像后，`python -m pytest -q`
+通过 881 项、跳过 3 项，均为 Windows 符号链接权限限制。Ruff 通过。
+GitHub Actions 未运行。
+
+使用同一 wheel 运行 `examples/v1_release_smoke.py` 通过，核对 78 个包文件。
+既有控制台并发 8/8、重启恢复和 Coding Agent 的失败修复及备份恢复均通过。
