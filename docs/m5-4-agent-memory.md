@@ -25,4 +25,10 @@
 ## 当前实现状态
 - 已提交 SQLite per-Agent Memory Store 初始实现。
 - 已增加持久化、隔离、检索排序、删除、输入限制及通配符处理测试。
-- 尚未完成控制台 API/UI 和 Agent 工具绑定；尚未执行测试。本文件随实现推进更新。
+- 已完成控制台 API：按 Agent ID 新增、列表、搜索和删除记忆。
+- 已完成浏览器记忆管理界面：新增、搜索、列表和删除。
+- 已完成显式 Agent 工具绑定：`memory_search`、`memory_save`；未绑定的 Agent 不会获得这两个工具。
+- Worker 与 Workflow 执行均使用当前 Agent 的独立 memory scope。
+- Memory 工具结果标记为 `untrusted_reference_data`，并在启用记忆工具时追加系统安全边界说明。
+- 已增加 Store、API 生命周期、Agent 隔离、工具绑定及 Prompt 边界专项测试。
+- 仍待执行专项/全量 pytest、Ruff 和浏览器端到端验收；不能将代码提交视为阶段验收完成。
