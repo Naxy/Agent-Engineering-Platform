@@ -220,7 +220,9 @@ def build_console_tool_registry(
         ))
         registry.register(AsyncFunctionTool(
             name="memory_save",
-            description="Explicitly save a useful fact or preference to this Agent's private memory.",
+            description=(
+                "Explicitly save a useful fact or preference to this Agent's private memory."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
