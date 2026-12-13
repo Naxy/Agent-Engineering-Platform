@@ -52,6 +52,9 @@
     <output id="run-input"></output>
     <div id="outcomes"></div>
     <h2>Final result</h2><pre id="final-result"></pre>
+    <h2>Execution trace</h2>
+    <p>Redacted lifecycle spans for this Workflow run.</p>
+    <div id="trace-spans" aria-live="polite">Select a run to inspect its trace.</div>
     <h2>Run history</h2><ul id="history"></ul>
   </section>
 </main>
@@ -156,6 +159,7 @@
     byId("run-status").textContent = "";
     byId("run-input").textContent = "";
     byId("final-result").textContent = "";
+    byId("trace-spans").textContent = "Select a run to inspect its trace.";
     byId("run-error").textContent = "";
     byId("start").disabled = !current || submitting;
     byId("save").textContent = current ? "Save new version" : "Save workflow";
