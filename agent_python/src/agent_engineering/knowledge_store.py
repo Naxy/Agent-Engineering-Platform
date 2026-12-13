@@ -13,7 +13,7 @@ _MAX_TITLE_CHARS = 160
 _MAX_DOCUMENT_CHARS = 20_000
 _MAX_QUERY_CHARS = 500
 _MAX_RESULTS = 10
-_TOKEN = re.compile(r"[\\w-]{2,}", re.UNICODE)
+_TOKEN = re.compile(r"[\w-]{2,}", re.UNICODE)
 
 
 class KnowledgeStore:
@@ -67,7 +67,7 @@ class KnowledgeStore:
         value = value.strip()
         if len(value) > limit:
             raise ValueError(f"{field} exceeds {limit} characters")
-        if "\\x00" in value:
+        if "\x00" in value:
             raise ValueError(f"{field} contains a null character")
         return value
 
