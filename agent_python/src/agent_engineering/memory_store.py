@@ -100,7 +100,7 @@ class SQLiteMemoryStore:
         query = self._text(query, "query", _MAX_QUERY)
         if type(limit) is not int or not 1 <= limit <= _MAX_RESULTS:
             raise ValueError(f"limit must be between 1 and {_MAX_RESULTS}")
-        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        escaped = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
         with closing(self._connect()) as db:
             rows = db.execute(
                 "SELECT * FROM agent_memories WHERE agent_id = ? "
