@@ -49,10 +49,39 @@ def test_console_tool_catalog_contains_only_host_owned_tools():
         "github_get_pull_request",
         "github_list_pull_request_files",
         "github_read_repository_file",
+        "memory_search",
+        "memory_save",
     }
     schemas = registry.schemas({"calculator"})
     assert [item["function"]["name"] for item in schemas] == ["calculator"]
 
+
+
+def test_memory_tools_are_only_registered_for_an_explicit_agent_scope(tmp_path):
+    from agent_engineering.memory_store import SQLiteMemoryStore
+
+    store = SQLiteMemoryStore(tmp_path / "memory.sqlite")
+    unbound = build_console_tool_registry()
+    scoped = build_console_tool_registry(memory_store=store, agent_id="a" * 32)
+
+    assert "memory_search" not in unbound.names
+    assert "memory_save" not in unbound.names
+    assert {"memory_search", "memory_save"} <= scoped.names
+    assert {item["function"]["name"] for item in scoped.schemas({"memory_search", "memory_save"})} == {
+        "memory_search", "memory_save",
+    }
+
+
+def test_console_accepts_memory_tools_as_explicit_agent_bindings(tmp_path):
+    console = AgentConsole(tmp_path, lambda: None, profile="test")
+    agent = console.register(
+        "Memory agent", "Use saved facts as context", ["memory_search", "memory_save"],
+    )
+    assert agent.tools == ("memory_search", "memory_save")
+    assert "untrusted reference data" in console._memory_prompt(
+        agent.instructions, agent.tools,
+    )
+    assert console._memory_prompt("No memory", ("calculator",)) == "No memory"
 
 def test_console_migrates_existing_agent_registry_without_changing_definitions(tmp_path):
     database = tmp_path / "registry.sqlite"
