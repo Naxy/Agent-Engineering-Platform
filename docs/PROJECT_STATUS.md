@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-13
-- 本次核对的远端 main：`2e272c266f4c6cbdc537eaced93260d12929a066`
+- 本次核对的远端 main：`2e272c266f4c6cbdc537eaced93260d12929a066`（M5.4 在独立开发分支推进）
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -18,7 +18,7 @@
 | M5.1 Agent Workspace | 本地验收通过 | 浏览器创建、运行、编辑、历史与重启恢复，见 [本地控制台](m5-agent-console.md) |
 | M5.2 Workflow | 已合并，步骤输入缺陷已修复并补充回归测试 | 浏览器运行、依赖阻断、版本历史和真实模型对照，见 [Workflow 指南](m5-2-workflow.md) |
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
-| M5.4 Agent Memory | 开发中 | SQLite per-Agent 持久化记忆 Store 初始实现；控制台集成与 Agent 工具绑定待完成，见 [M5.4 指南](m5-4-agent-memory.md) |
+| M5.4 Agent Memory | 开发中 | 已实现 SQLite Store、Agent 记忆 API、浏览器管理 UI、显式 memory_search/memory_save 工具绑定和不可信上下文标记；待运行测试及浏览器端到端验收，见 [M5.4 指南](m5-4-agent-memory.md) |
 | M6 / V1.0 生产交付 | 本地集成候选已验证 | 安装包校验、备份后续跑、Spring 取消与 [本地负载基线](v1-spring-runtime-smoke.md) 已完成 |
 
 ## Phase 11 当前状态
@@ -47,7 +47,7 @@
 - [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 已解除冻结并合入 main，合并提交为 `40ff61c`。
 - [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 已合入 main，合并提交为 `e0c8ed4`。
 
-- [Issue #150：M5.4 Agent Memory](https://github.com/Naxy/Agent-Engineering-Platform/issues/150) 已启动，开发分支 `codex/m5-4-agent-memory-retrieval`。当前完成 SQLite per-Agent Memory Store 初始实现与专项测试，尚未运行测试，下一步接入控制台和 Agent 工具。
+- [Issue #150：M5.4 Agent Memory](https://github.com/Naxy/Agent-Engineering-Platform/issues/150) 已启动，开发分支 `codex/m5-4-agent-memory-retrieval`，交付 PR #151。已完成 Store、API、UI、Agent 工具和安全边界实现；待测试与浏览器端到端验收。
 
 ## 已知项目约束
 
