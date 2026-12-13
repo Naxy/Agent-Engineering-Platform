@@ -15,7 +15,7 @@
 | M2 Agent Runtime | 核心已实现 | Queue、Worker、Checkpoint、恢复、预算、Trace、Evaluation；生产验收按 Phase 11 收尾 |
 | M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
 | M4 Multi-Agent | 首个场景已合并 | 真实交付审查和单 Agent 对照，见 [M4 验收](m4-release-review.md) |
-| M5.1 Agent Workspace | 当前产品任务 | 不可变版本、工具绑定、运行历史和浏览器验收，见 [本地控制台](m5-agent-console.md) |
+| M5.1 Agent Workspace | 本地验收通过 | 浏览器创建、运行、编辑、历史与重启恢复，见 [本地控制台](m5-agent-console.md) |
 | M6 / V1.0 生产交付 | 本地集成候选已验证 | 安装包校验、备份后续跑、Spring 取消与 [本地负载基线](v1-spring-runtime-smoke.md) 已完成 |
 
 ## Phase 11 当前状态
