@@ -34,3 +34,7 @@
 - Multi-Agent 与 Coding Agent 相关测试 135 项通过、2 项跳过。
 - `python -m ruff check .` 通过。
 - `python -m pytest -q` 916 项通过、14 项跳过。Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）、当前环境不允许创建符号链接（3 项）。
+
+## 候选包冒烟
+
+`3e21d94ec977ec3f14612199d0d18da658e41087` 上按 [发布冒烟步骤](v1-release-smoke.md)复测成功。隔离虚拟环境安装 wheel 后，比对 82 个 Python 和 HTML 文件。控制台重启后读回已完成运行，4 个客户端提交的 8 个任务全部完成。Coding Agent 固定回放验证退出码从 1 到 0，最终交付被接受。SQLite 备份恢复沿用原运行 ID，最终报告成功提交且源库保持一致。
