@@ -212,7 +212,7 @@ def _review_coding_journey(output: Path, coding: dict) -> dict:
         if any(run not in result["results"]["review"] for run in coding["run_ids"]):
             raise RuntimeError("coding review lost its originating run IDs")
         if sorted((span["step_id"], span["status"]) for span in result["trace"]) != [
-            (role, "ok") for role in roles
+            (role, "ok") for role in sorted(roles)
         ]:
             raise RuntimeError("coding review did not retain a successful trace for each step")
     with _console(output, "coding-review-restarted") as url:
