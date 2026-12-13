@@ -124,7 +124,7 @@
       target.textContent = "Trace is not available yet.";
       return;
     }
-    const spans = await api("/api/traces/" + encodeURIComponent(executionId));
+    const spans = await api("/api/traces/" + executionId);
     if (expected !== generation) return;
     if (!spans.length) {
       target.textContent = "No trace spans recorded for this run.";
