@@ -1,0 +1,85 @@
+Copyright (c) 2026 Naxy
+
+All rights reserved.
+
+Agent Engineering Platform
+==========================
+
+This repository, including all source code, documentation, configuration,
+schemas, test fixtures, images and other content it contains (collectively,
+"the Work"), is proprietary software and confidential information owned by
+Naxy ("the Copyright Holder").
+
+1. NO LICENSE GRANTED
+---------------------
+
+This file is a copyright and ownership notice. It does not grant, and shall
+not be construed as granting, any license or permission of any kind, whether
+express, implied, by estoppel or otherwise.
+
+Without the prior written permission of the Copyright Holder, you may not:
+
+  a. copy, reproduce or duplicate the Work, in whole or in part;
+  b. modify, adapt, translate, or create derivative works based on the Work;
+  c. distribute, publish, sublicense, rent, lease, lend or otherwise make the
+     Work available to any third party;
+  d. use the Work, in whole or in part, for any commercial purpose, including
+     internal business use, product development, or service delivery;
+  e. incorporate the Work, in whole or in part, into another product,
+     repository, training corpus or dataset;
+  f. remove, obscure or alter this notice or any copyright, attribution or
+     proprietary marking contained in the Work.
+
+2. RIGHTS RESERVED
+------------------
+
+All rights not expressly granted by the Copyright Holder are reserved. The
+Copyright Holder retains all intellectual property rights in the Work,
+including copyright, patent, trademark, trade secret and any other rights
+recognized by applicable law. No right is waived by the act of making the Work
+viewable, by any prior or subsequent disclosure, or by the absence of a
+response to a request for permission.
+
+3. PLATFORM TERMS
+-----------------
+
+The Work is hosted on GitHub. Access to and use of the GitHub platform is
+governed by GitHub's Terms of Service and applicable policies, which the
+Copyright Holder accepts as a condition of hosting the Work there. Actions and
+capabilities that those platform terms permit a platform user to perform
+through the GitHub service itself (for example, viewing the repository while
+it is publicly accessible, and creating a fork through GitHub's own interface)
+are governed solely by those platform terms. They do not constitute an
+additional license under this notice, and they grant no right to use, modify,
+distribute or commercially exploit the Work outside the platform, nor any
+right that applicable law does not otherwise require.
+
+4. THIRD-PARTY COMPONENTS
+-------------------------
+
+The Work may depend on or reference third-party software, libraries, models
+and documentation. Those components remain subject to their own licenses and
+copyright notices, which are not modified, superseded or restricted by this
+notice. This notice does not grant any rights in third-party components beyond
+what their own licenses provide.
+
+5. NO WARRANTY
+--------------
+
+The Work is provided "as is", without warranty of any kind, express or
+implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose, title and non-infringement. In no event shall
+the Copyright Holder be liable for any claim, damage or other liability arising
+from, out of, or in connection with the Work or its use.
+
+6. PERMISSION REQUESTS
+----------------------
+
+Any request for permission to use the Work in a manner not permitted above must
+be made in writing to the Copyright Holder and is effective only if granted
+in a written instrument signed by the Copyright Holder. A grant of permission
+for one purpose or recipient is not a grant for any other purpose or recipient.
+
+--------------------------------------------------------------------------------
+
+Copyright (c) 2026 Naxy. All rights reserved.
