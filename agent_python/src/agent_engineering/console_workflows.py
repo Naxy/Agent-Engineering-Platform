@@ -37,7 +37,12 @@ class _StepAgent:
     execute_step: Callable[[dict, str, Mapping[str, str]], str]
 
     def execute(self, task: Task, dependencies: Mapping[str, str]) -> str:
-        return self.execute_step(self.definition, self.goal, dependencies)
+        step_goal = (
+            f"Workflow goal:\n{self.goal}\n\n"
+            f"Step: {task.title}\n"
+            f"Instructions: {task.description}"
+        )
+        return self.execute_step(self.definition, step_goal, dependencies)
 
 
 class WorkflowConsole:
