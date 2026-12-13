@@ -459,6 +459,12 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/workflows" or workflow_route:
                 self._workflow_api(workflow_route)
+            elif self.path == "/api/knowledge-search" and self.command == "POST":
+                body = self._body({"query"}, optional={"limit"})
+                limit = body.get("limit", 5)
+                if type(limit) is not int:
+                    raise ValueError("limit must be an integer")
+                self._json(200, console.knowledge.search(body["query"], limit))
             elif knowledge_route and knowledge_route[1] is None and self.command == "GET":
                 self._json(200, console.knowledge.list())
             elif knowledge_route and knowledge_route[1] is None and self.command == "POST":
