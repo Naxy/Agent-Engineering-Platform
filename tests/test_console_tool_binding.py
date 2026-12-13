@@ -49,11 +49,41 @@ def test_console_tool_catalog_contains_only_host_owned_tools():
         "github_get_pull_request",
         "github_list_pull_request_files",
         "github_read_repository_file",
-        "knowledge_search",
     }
     schemas = registry.schemas({"calculator"})
     assert [item["function"]["name"] for item in schemas] == ["calculator"]
 
+
+
+def test_memory_tools_are_only_registered_for_an_explicit_agent_scope(tmp_path):
+    from agent_engineering.memory_store import SQLiteMemoryStore
+
+    store = SQLiteMemoryStore(tmp_path / "memory.sqlite")
+    unbound = build_console_tool_registry()
+    scoped = build_console_tool_registry(memory_store=store, agent_id="a" * 32)
+
+    assert "memory_search" not in unbound.names
+    assert "memory_save" not in unbound.names
+    assert {"memory_search", "memory_save"} <= scoped.names
+    memory_schema_names = {
+        item["function"]["name"]
+        for item in scoped.schemas({"memory_search", "memory_save"})
+    }
+    assert memory_schema_names == {
+        "memory_search", "memory_save",
+    }
+
+
+def test_console_accepts_memory_tools_as_explicit_agent_bindings(tmp_path):
+    console = AgentConsole(tmp_path, lambda: None, profile="test")
+    agent = console.register(
+        "Memory agent", "Use saved facts as context", ["memory_search", "memory_save"],
+    )
+    assert agent.tools == ("memory_search", "memory_save")
+    assert "untrusted reference data" in console._memory_prompt(
+        agent.instructions, agent.tools,
+    )
+    assert console._memory_prompt("No memory", ("calculator",)) == "No memory"
 
 def test_console_migrates_existing_agent_registry_without_changing_definitions(tmp_path):
     database = tmp_path / "registry.sqlite"
@@ -107,7 +137,8 @@ def test_console_http_exposes_catalog_and_persists_tool_bindings(tmp_path):
                 "github_get_pull_request",
                 "github_list_pull_request_files",
                 "github_read_repository_file",
-                "knowledge_search",
+                "memory_search",
+                "memory_save",
             }
             status, agent = request(
                 "/api/agents",
@@ -168,7 +199,6 @@ def test_console_worker_executes_only_tools_bound_to_agent(tmp_path):
     finally:
         stop.set()
         worker.join(timeout=5)
-
 
 def test_console_agent_searches_the_same_workspace_knowledge_store_only_when_bound(tmp_path):
     class KnowledgeProvider:
@@ -250,6 +280,43 @@ def test_console_agent_searches_the_same_workspace_knowledge_store_only_when_bou
         stop.set()
         worker.join(timeout=5)
 
+
+def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path):
+    class WorkflowKnowledgeProvider:
+        def __init__(self):
+            self.results = []
+
+        def complete(self, messages, tools=()):
+            names = tuple(item["function"]["name"] for item in tools)
+            if "knowledge_search" in names and not self.results:
+                return Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(
+                            id="workflow-knowledge-1",
+                            name="knowledge_search",
+                            arguments={"query": "supplier delivery acceptance"},
+                        ),
+                    ),
+                )
+            self.results.extend(
+                message.content for message in messages if message.role == "tool"
+            )
+            return Message(role="assistant", content="Source-grounded workflow result.")
+
+    provider = WorkflowKnowledgeProvider()
+    console = AgentConsole(tmp_path, lambda: provider, profile="test")
+    document = console.knowledge.add(
+        "Supplier SOP", "Supplier delivery is accepted after quality inspection."
+    )
+    result = console._workflow_step(
+        {"tools": ["knowledge_search"], "instructions": "Use knowledge_search."},
+        "How is supplier delivery accepted?",
+        {},
+    )
+    assert result == "Source-grounded workflow result."
+    assert provider.results
+    assert any(document["id"] in item for item in provider.results)
 
 def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path):
     class WorkflowKnowledgeProvider:
