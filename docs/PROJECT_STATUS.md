@@ -18,7 +18,7 @@
 | M5.1 Agent Workspace | 本地验收通过 | 浏览器创建、运行、编辑、历史与重启恢复，见 [本地控制台](m5-agent-console.md) |
 | M5.2 Workflow | 已合并，步骤输入缺陷已修复并补充回归测试 | 浏览器运行、依赖阻断、版本历史和真实模型对照，见 [Workflow 指南](m5-2-workflow.md) |
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
-| M5.4 Agent Memory | 代码已合并，验收待完成 | PR #151 已合入 main（`cd51661`）：SQLite Store、Agent 记忆 API、浏览器管理 UI、显式 memory_search/memory_save 工具绑定和不可信上下文标记；远程 Actions job 约 2 秒失败且无测试步骤证据，需用户本地执行 pytest/Ruff 与浏览器验收。RAG 知识库仍在 PR #149 开发，见 [M5.4 指南](m5-4-agent-memory.md) |
+| M5.4 Memory + Knowledge Base | 代码已合入；自动化测试本地通过，浏览器验收待完成 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。真实浏览器端到端演示仍需补齐。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
 | M6 / V1.0 生产交付 | 本地集成候选已验证 | 安装包校验、备份后续跑、Spring 取消与 [本地负载基线](v1-spring-runtime-smoke.md) 已完成 |
 
 ## Phase 11 当前状态
@@ -48,8 +48,8 @@
 - [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 已合入 main，合并提交为 `e0c8ed4`。
 
 - [Issue #150：M5.4 Agent Memory](https://github.com/Naxy/Agent-Engineering-Platform/issues/150) 已由 [PR #151](https://github.com/Naxy/Agent-Engineering-Platform/pull/151) 合入 main，合并提交 `cd516618`。实现已进入主干；测试尚未获得执行证据。
-- [PR #149：M5.4 Agent Knowledge Base / RAG](https://github.com/Naxy/Agent-Engineering-Platform/pull/149) 仍为 Draft，包含 SQLite FTS5 知识库、来源检索工具、浏览器管理页面和 API。Windows 本地 HTTP 集成测试覆盖知识库页面、令牌校验和文档管理。真实浏览器端到端验收待完成。
-- PR #149 本地验收覆盖本提交的代码修复。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。
+- [PR #149：M5.4 Agent Knowledge Base / RAG](https://github.com/Naxy/Agent-Engineering-Platform/pull/149) 已合并，合并提交 `10870e7`。包含 SQLite FTS5 知识库、来源检索工具、浏览器管理页面、API 和共享 Workspace 存储。
+- PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过；真实浏览器端到端演示仍待执行。
 
 ## 已知项目约束
 
