@@ -460,7 +460,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             if self.path == "/api/workflows" or workflow_route:
                 self._workflow_api(workflow_route)
             elif self.path == "/api/knowledge-search" and self.command == "POST":
-                body = self._body({"query"}, optional={"limit"})
+                body = self._json_body()
+                if set(body) - {"query", "limit"} or "query" not in body:
+                    raise ValueError("invalid request fields")
                 limit = body.get("limit", 5)
                 if type(limit) is not int:
                     raise ValueError("limit must be an integer")
