@@ -136,7 +136,7 @@
       heading.textContent = span.name + " · " + span.kind + " · " + span.status;
       const details = document.createElement("pre");
       const attributes = Object.entries(span.attributes || {})
-        .map(([key, value]) => key + ": " + String(value)).join("\\n");
+        .map(([key, value]) => key + ": " + String(value)).join("\n");
       details.textContent = [
         "Started: " + span.started_at,
         "Duration: " + (span.duration_ms == null ? "running" : span.duration_ms.toFixed(1) + " ms"),
