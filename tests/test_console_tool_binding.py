@@ -195,7 +195,10 @@ def test_console_agent_searches_the_same_workspace_knowledge_store_only_when_bou
             self.tool_results.extend(
                 message.content for message in messages if message.role == "tool"
             )
-            return Message(role="assistant", content="According to [Travel Policy], receipts are required.")
+            return Message(
+                role="assistant",
+                content="According to [Travel Policy], receipts are required.",
+            )
 
     provider = KnowledgeProvider()
     console = AgentConsole(tmp_path, lambda: provider, profile="test")
