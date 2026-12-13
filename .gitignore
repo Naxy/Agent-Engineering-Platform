@@ -20,3 +20,5 @@ htmlcov/
 AEPMUTEX.LCK
 # Local Agent Workspace runtime data (SQLite stores, tool arguments, sandbox scratch).
 .agent-workspace/
+# Local agent tooling data (project memory, scratch files). Not part of the repository.
+.workbuddy/
