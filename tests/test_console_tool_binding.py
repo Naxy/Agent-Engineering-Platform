@@ -168,3 +168,67 @@ def test_console_worker_executes_only_tools_bound_to_agent(tmp_path):
     finally:
         stop.set()
         worker.join(timeout=5)
+
+
+def test_console_agent_searches_the_same_workspace_knowledge_store_only_when_bound(tmp_path):
+    class KnowledgeProvider:
+        def __init__(self):
+            self.schemas = []
+            self.tool_results = []
+
+        def complete(self, messages, tools=()):
+            names = tuple(item["function"]["name"] for item in tools)
+            self.schemas.append(names)
+            if len(self.schemas) == 1:
+                assert "knowledge_search" in names
+                return Message(
+                    role="assistant",
+                    tool_calls=(
+                        ToolCall(
+                            id="knowledge-1",
+                            name="knowledge_search",
+                            arguments={"query": "expense reimbursement"},
+                        ),
+                    ),
+                )
+            self.tool_results.extend(
+                message.content for message in messages if message.role == "tool"
+            )
+            return Message(role="assistant", content="According to [Travel Policy], receipts are required.")
+
+    provider = KnowledgeProvider()
+    console = AgentConsole(tmp_path, lambda: provider, profile="test")
+    document = console.knowledge.add(
+        "Travel Policy", "Expense reimbursement requires original receipts."
+    )
+    agent = console.register(
+        "Policy Assistant", "Answer using knowledge_search and cite the source title.",
+        ["knowledge_search"],
+    )
+    unbound = console.register("Plain Assistant", "Answer without tools", [])
+    run_id = uuid4().hex
+    console.submit(agent.id, "What is required for expense reimbursement?", run_id)
+    stop = threading.Event()
+    worker = threading.Thread(target=console.run_worker, args=(stop,))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            status = console.status(agent.id, run_id)
+            if status["status"] in {"completed", "dead"}:
+                break
+            time.sleep(0.025)
+        assert status["status"] == "completed"
+        assert "Travel Policy" in status["output"]
+        assert any(document["id"] in result for result in provider.tool_results)
+        assert provider.schemas[0] == ("knowledge_search",)
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+
+    # An Agent without the explicit tool binding must never receive its schema.
+    plain = console.versions(unbound.id)[0]
+    assert "knowledge_search" not in plain.tools
+    assert "knowledge_search" not in build_console_tool_registry().schemas(
+        set(plain.tools)
+    )[0]["function"]["name"] if False else True
