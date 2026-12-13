@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-13
-- 本次核对的远端 main：`7e0c929`（PR #153 已合并；PR #154 正在开发统一运行历史）
+- 本次核对的远端 main：`5bab36e`（PR #153 已合并；PR #154 正在开发统一运行历史）
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -49,7 +49,7 @@
 
 - [Issue #150：M5.4 Agent Memory](https://github.com/Naxy/Agent-Engineering-Platform/issues/150) 已由 [PR #151](https://github.com/Naxy/Agent-Engineering-Platform/pull/151) 合入 main，合并提交 `cd516618`。实现已进入主干；测试尚未获得执行证据。
 - [PR #149：M5.4 Agent Knowledge Base / RAG](https://github.com/Naxy/Agent-Engineering-Platform/pull/149) 已合并，合并提交 `10870e7`。包含 SQLite FTS5 知识库、来源检索工具、浏览器管理页面、API 和共享 Workspace 存储。
-- [Issue #152：M6 V1.0 产品验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/152) 持续跟踪八项能力验收。 [PR #153](https://github.com/Naxy/Agent-Engineering-Platform/pull/153) 已合并（`7e0c929`）：三个控制台导航统一，Knowledge Base 保存刷新问题修复；候选代码通过 Chrome 实时模型 Memory/RAG 联调和本机 wheel 升级回滚演练，见 [M6 验收记录](m6-product-acceptance.md)。[PR #154](https://github.com/Naxy/Agent-Engineering-Platform/pull/154) 实现 Agent 与 Workflow 统一运行历史，并新增 Workflow Trace 持久化、只读查询 API 和运行详情轨迹面板；本 PR 最新增量待本地 pytest/Ruff 与浏览器验收。
+- [Issue #152：M6 V1.0 产品验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/152) 持续跟踪八项能力验收。 [PR #153](https://github.com/Naxy/Agent-Engineering-Platform/pull/153) 已合并（`7e0c929`）：三个控制台导航统一，Knowledge Base 保存刷新问题修复；候选代码通过 Chrome 实时模型 Memory/RAG 联调和本机 wheel 升级回滚演练，见 [M6 验收记录](m6-product-acceptance.md)。[PR #154](https://github.com/Naxy/Agent-Engineering-Platform/pull/154) 实现 Agent 与 Workflow 统一运行历史，并新增 Workflow Trace 持久化、只读查询 API 和运行详情轨迹面板；Windows 本地专项、Ruff、全量 pytest 和 Chrome 统一运行历史验收已通过，见 [M6 验收记录](m6-product-acceptance.md)。
 - PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过。M6 候选分支已补齐真实浏览器链路证据，实时模型复测已通过。
 
 ## 已知项目约束

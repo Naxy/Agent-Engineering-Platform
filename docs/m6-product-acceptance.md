@@ -57,4 +57,5 @@ PR 的 GitHub Actions Run `49107095758` 对应较早提交 `59648b3`，标记为
 - Workflow run detail 返回 `execution_id`，控制台提供只读 `GET /api/traces/{trace_id}`。
 - Workflow 页面展示执行 span 的名称、类型、状态、开始时间、耗时及脱敏属性；前端通过 `textContent` 写入文本，避免将 trace 属性解释为 HTML。
 - 新增测试覆盖持久化父子 span、Trace HTTP API 脱敏和 UI 安全渲染。
-- 本增量尚未在本机执行 pytest / Ruff，也未完成真实浏览器回归；PR 保持 Draft，等待 Windows 本地验收。
+- 本提交在 Windows 10、Python 3.14.10 上通过本地验收。统一历史、Workflow Trace 和导航专项 9 项通过，Ruff 通过，全量 922 项通过、14 项跳过。跳过原因是 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）和符号链接权限受限（3 项）。
+- Chrome 159.0.8154.58 使用本地 Demo 提供方，从 Agent Console 打开 Runs，分别检查 Agent 与 Workflow 详情，并验证 Workflow 的任务 Trace 和切换回 Agent 后的面板状态。

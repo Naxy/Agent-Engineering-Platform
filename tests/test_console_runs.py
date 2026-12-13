@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import threading
 from urllib.request import urlopen
 
@@ -30,7 +31,10 @@ def test_unified_runs_page_is_served_and_uses_existing_history_apis(tmp_path):
             assert 'fetch(path)' in page
             assert 'api("/api/agents")' in page
             assert 'api("/api/workflows")' in page
-            assert '"/runs/" + item.id' in page
+            assert re.search(r'"/api/agents/"\s*\+\s*item\.agent_id\s*\+\s*"/runs/"'
+                             r'\s*\+\s*item\.id', page)
+            assert re.search(r'"/api/workflows/"\s*\+\s*item\.workflow_id\s*\+\s*"/runs/"'
+                             r'\s*\+\s*item\.id', page)
             assert "__CONSOLE_TOKEN__" not in page
             assert "nonce=" in page
         finally:
