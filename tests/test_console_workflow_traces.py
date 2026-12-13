@@ -70,6 +70,8 @@ def test_workflow_trace_http_api_returns_redacted_spans(tmp_path: Path) -> None:
         name="multi_agent.task.execute",
         kind=SpanKind.TASK,
         status=SpanStatus.OK,
+        started_at="2026-12-13T00:00:00+00:00",
+        ended_at="2026-12-13T00:00:00.010000+00:00",
         attributes={"task_id": "research", "prompt": "private prompt"},
     )
     console.workflows.trace_store.append(span)
