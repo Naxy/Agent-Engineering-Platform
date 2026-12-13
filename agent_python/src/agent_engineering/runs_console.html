@@ -19,7 +19,7 @@ output{display:block;min-height:1.2em;margin:8px 0}[role=alert]{color:#9a2630}
 <header><h1>Unified Run History</h1><nav aria-label="Product navigation"><a href="/">Agent Console</a><a href="/workflows">Workflows</a><a href="/knowledge">Knowledge Base</a></nav></header>
 <main>
 <section>
-<h2>All Agent and Workflow runs</h2>
+<h2>All Agent, Workflow and Coding Agent runs</h2>
 <p class="muted">A single chronological view of executions saved in this local workspace.</p>
 <button id="refresh" type="button">Refresh history</button>
 <output id="status" aria-live="polite"></output>
@@ -57,17 +57,20 @@ async function refresh(){
   const requests=[];
   for(const agent of agents)requests.push(api("/api/agents/"+agent.id+"/runs").then(items=>items.map(run=>({...run,type:"Agent",name:agent.name,agent_id:agent.id}))));
   for(const workflow of workflows)requests.push(api("/api/workflows/"+workflow.id+"/runs").then(items=>items.map(run=>({...run,type:"Workflow",name:workflow.name,workflow_id:workflow.id}))));
+  let coding={enabled:false,runs:[]};
+  try{coding=await api("/api/coding-runs");}catch(error){showError(error);}
+  requests.push(Promise.resolve(coding.runs));
   const groups=await Promise.all(requests);if(current!==generation)return;
   const items=groups.flat().sort((a,b)=>(b.created_at||0)-(a.created_at||0)||b.id.localeCompare(a.id));
   byId("runs").replaceChildren(...(items.length?items.map(row):[emptyRow()]));
-  byId("status").textContent=items.length+" runs · "+agents.length+" Agents · "+workflows.length+" Workflows";
+  byId("status").textContent=items.length+" runs · "+agents.length+" Agents · "+workflows.length+" Workflows · "+(coding.enabled?coding.runs.length+" Coding runs":"Coding history not connected");
  }catch(error){if(current===generation)showError(error);}
 }
 function emptyRow(){const tr=document.createElement("tr"),td=cell("No runs found.");td.colSpan=6;tr.append(td);return tr;}
 function showError(error){byId("error").textContent=error.message;}
 async function inspect(item){
  const current=++generation;byId("detail-status").textContent="Loading "+item.id+"…";byId("detail").textContent="";
- const path=item.type==="Agent"?"/api/agents/"+item.agent_id+"/runs/"+item.id:"/api/workflows/"+item.workflow_id+"/runs/"+item.id;
+ const path=item.type==="Coding Agent"?"/api/coding-runs/"+encodeURIComponent(item.id):item.type==="Agent"?"/api/agents/"+item.agent_id+"/runs/"+item.id:"/api/workflows/"+item.workflow_id+"/runs/"+item.id;
  const detail=await api(path);if(current!==generation)return;
  byId("detail-status").textContent=item.type+" · "+item.name+" · "+item.status+" · "+item.id;
  byId("detail").textContent=JSON.stringify(detail,null,2);
