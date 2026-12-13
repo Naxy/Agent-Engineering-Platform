@@ -18,7 +18,7 @@ def test_workflow_versions_restart_and_failure_blocking(tmp_path):
 
     def execute(agent, goal, dependencies):
         calls.append((agent["name"], dict(dependencies)))
-        if "Workflow goal:\\nfail" in goal:
+        if "Workflow goal:\nfail" in goal:
             raise RuntimeError("Step failed")
         return "sum" if not dependencies else f"Reviewed {dependencies['sum']}"
 
@@ -106,7 +106,7 @@ def test_workflow_passes_each_step_instruction_and_dependency_output(tmp_path):
 
     assert result["status"] == "succeeded"
     assert len(calls) == 2
-    assert "Workflow goal:\\nReconcile the monthly order data" in calls[0][0]
+    assert "Workflow goal:\nReconcile the monthly order data" in calls[0][0]
     assert "Step: Collect source rows" in calls[0][0]
     assert "Instructions: Collect source rows" in calls[0][0]
     assert "Step: Reconcile totals" in calls[1][0]
