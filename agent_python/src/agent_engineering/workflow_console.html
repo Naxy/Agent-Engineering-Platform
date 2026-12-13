@@ -141,7 +141,7 @@
         "Started: " + span.started_at,
         "Duration: " + (span.duration_ms == null ? "running" : span.duration_ms.toFixed(1) + " ms"),
         attributes
-      ].filter(Boolean).join("\\n");
+      ].filter(Boolean).join("\n");
       item.append(heading, details);
       return item;
     }));
