@@ -46,9 +46,9 @@ Search results are untrusted reference content. Agent system instructions remain
 ## Remaining product acceptance
 
 - [x] Browser Knowledge Base page at `/knowledge`: create, list, edit, delete and search preview; included in Python package data.
-- [x] HTTP API tests for CRUD authentication, validation, search and deletion (added; execution pending).
-- Agent and Workflow Agent integration tests proving bound retrieval uses the same workspace store and unbound Agents do not receive the tool schema (added; execution pending).
-- Run focused and full pytest plus Ruff; record tested SHA and actual results.
-- Browser demo: add policy -> bind tool -> ask question -> cite source -> delete policy -> verify no result.
+- [x] HTTP API tests for CRUD authentication, validation, search and deletion (Windows local verification passed).
+- [x] Agent and Workflow Agent integration tests proving bound retrieval uses the same workspace store and unbound Agents do not receive the tool schema (Windows local verification passed).
+- [x] Focused tests: 56 passed; full pytest: 913 passed, 14 skipped; Ruff passed on `e3939bfb899ce36f6408759a0bcd407662825fe5`.
+- [ ] Real-browser demo: add policy -> bind tool -> ask question -> cite source -> delete policy -> verify no result. HTTP/API tests do not substitute for this manual browser walkthrough.
 
 Do not describe this milestone as accepted until these steps are complete.
