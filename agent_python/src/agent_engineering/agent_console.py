@@ -502,7 +502,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/coding-runs" and self.command == "GET":
                 self._json(200, console.coding_history.list())
-            elif self.path.startswith("/api/coding-runs/") and self.command == "GET":
+            elif re.fullmatch(r"/api/coding-runs/[a-zA-Z0-9:_-]{1,128}", self.path) and (
+                self.command == "GET"
+            ):
                 self._json(200, console.coding_history.detail(self.path.rsplit("/", 1)[1]))
             elif trace_route and self.command == "GET":
                 spans = console.workflows.trace_store.get_trace(trace_route[1])
