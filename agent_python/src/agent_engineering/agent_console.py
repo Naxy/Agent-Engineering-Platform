@@ -42,7 +42,8 @@ _ID = re.compile(r"[a-f0-9]{32}")
 _AGENT_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/runs(?:/([a-f0-9]{32}))?")
 _VERSION_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/versions")
 _WORKFLOW_ROUTE = re.compile(r"/api/workflows/([a-f0-9]{32})(/runs)?(?:/([a-f0-9]{32}))?")
-_KNOWLEDGE_ROUTE = re.compile(r"/api/knowledge(?:/([a-f0-9]{32}))?")\n_TRACE_ROUTE = re.compile(r"/api/traces/([a-zA-Z0-9:_-]{1,128})")
+_KNOWLEDGE_ROUTE = re.compile(r"/api/knowledge(?:/([a-f0-9]{32}))?")
+_TRACE_ROUTE = re.compile(r"/api/traces/([a-zA-Z0-9:_-]{1,128})")
 _LOG = logging.getLogger(__name__)
 
 
