@@ -395,8 +395,12 @@ class ConsoleHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._valid_host():
             return
-        if self.path in {"/", "/workflows"}:
-            name = "agent_console.html" if self.path == "/" else "workflow_console.html"
+        if self.path in {"/", "/workflows", "/knowledge"}:
+            name = {
+                "/": "agent_console.html",
+                "/workflows": "workflow_console.html",
+                "/knowledge": "knowledge_console.html",
+            }[self.path]
             page = files("agent_engineering").joinpath(name).read_text("utf-8")
             self._send(200, page.replace("__CONSOLE_TOKEN__", self.server.token).encode("utf-8"),
                        "text/html; charset=utf-8")
