@@ -29,6 +29,8 @@ output{display:block;min-height:1.2em;margin:8px 0}[role=alert]{color:#9a2630}
 <section>
 <h2>Run details</h2><output id="detail-status" class="muted">Select a run to inspect its result.</output>
 <pre id="detail"></pre>
+<h3>Execution trace</h3>
+<div id="trace" class="muted" aria-live="polite">Select a Workflow run to inspect its trace.</div>
 </section>
 </main>
 <script nonce="__CONSOLE_TOKEN__">
@@ -69,6 +71,25 @@ async function inspect(item){
  const detail=await api(path);if(current!==generation)return;
  byId("detail-status").textContent=item.type+" · "+item.name+" · "+item.status+" · "+item.id;
  byId("detail").textContent=JSON.stringify(detail,null,2);
+ const trace=byId("trace");
+ if(item.type!=="Workflow"||!detail.execution_id){
+  trace.textContent="Trace is available for completed Workflow runs only.";
+  return;
+ }
+ const spans=await api("/api/traces/"+detail.execution_id);if(current!==generation)return;
+ if(!spans.length){trace.textContent="No trace spans recorded for this run.";return;}
+ trace.replaceChildren(...spans.map(span=>{
+  const entry=document.createElement("section");
+  const title=document.createElement("strong");
+  title.textContent=span.name+" · "+span.kind+" · "+span.status;
+  const metadata=document.createElement("pre");
+  metadata.textContent=[
+   "Started: "+span.started_at,
+   "Duration: "+(span.duration_ms==null?"running":span.duration_ms.toFixed(1)+" ms"),
+   ...Object.entries(span.attributes||{}).map(([key,value])=>key+": "+String(value))
+  ].join("\\n");
+  entry.append(title,metadata);return entry;
+ }));
 }
 byId("refresh").addEventListener("click",()=>refresh());
 refresh();
