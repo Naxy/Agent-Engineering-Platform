@@ -6,10 +6,13 @@ import ast
 import asyncio
 import math
 import operator
+import os
+from pathlib import Path
 from datetime import UTC, datetime
 
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.github_readonly_tools import GitHubReadOnlyClient
+from agent_engineering.knowledge_store import KnowledgeStore
 
 _MAX_EXPRESSION_CHARS = 200
 _MAX_AST_NODES = 64
@@ -83,6 +86,10 @@ def build_console_tool_registry() -> AsyncToolRegistry:
     """Create a fresh registry of the tools approved for local-console Agents."""
     registry = AsyncToolRegistry()
     github = GitHubReadOnlyClient()
+    knowledge_path = Path(os.environ.get(
+        "AGENT_KNOWLEDGE_DB", ".agent-workspace/knowledge.sqlite"
+    ))
+    knowledge = KnowledgeStore(knowledge_path)
     registry.register(AsyncFunctionTool(
         name="calculator",
         description="Evaluate a bounded arithmetic expression. No code or shell execution.",
@@ -172,6 +179,26 @@ def build_console_tool_registry() -> AsyncToolRegistry:
         },
         handler=read_repository_file,
     ))
+    async def knowledge_search(query: str, limit: int = 5) -> list[dict]:
+        return await asyncio.to_thread(knowledge.search, query, limit)
+
+    registry.register(AsyncFunctionTool(
+        name="knowledge_search",
+        description=(
+            "Search the local Agent Workspace knowledge base and return "
+            "relevant excerpts with source titles and IDs."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 500},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        handler=knowledge_search,
+    ))
     registry.register(AsyncFunctionTool(
         name="get_utc_time",
         description="Return the current UTC time in ISO 8601 format.",
@@ -187,6 +214,7 @@ def list_console_tools() -> list[dict]:
     descriptions = {
         "calculator": "Safe arithmetic for totals, ratios, and simple calculations.",
         "get_utc_time": "Read the current UTC time.",
+        "knowledge_search": "Search local knowledge documents and return source references.",
         "github_list_open_pull_requests": "List open PRs in a host-allowlisted GitHub repository.",
         "github_get_pull_request": "Read one pull request description and metadata.",
         "github_list_pull_request_files": "Read the changed-file summary for one pull request.",
