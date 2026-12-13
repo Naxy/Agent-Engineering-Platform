@@ -287,10 +287,12 @@ def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path)
     class WorkflowKnowledgeProvider:
         def __init__(self):
             self.results = []
+            self.search_requested = False
 
         def complete(self, messages, tools=()):
             names = tuple(item["function"]["name"] for item in tools)
-            if "knowledge_search" in names and not self.results:
+            if "knowledge_search" in names and not self.search_requested:
+                self.search_requested = True
                 return Message(
                     role="assistant",
                     tool_calls=(
