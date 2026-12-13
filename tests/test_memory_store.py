@@ -1,9 +1,10 @@
+from __future__ import annotations
+
 from pathlib import Path
 
 import pytest
 
 from agent_engineering.memory_store import SQLiteMemoryStore
-
 
 AGENT_A = "a" * 32
 AGENT_B = "b" * 32
@@ -30,7 +31,7 @@ def test_memory_is_isolated_by_agent(tmp_path: Path) -> None:
 
 def test_search_is_case_insensitive_and_prefers_content_match(tmp_path: Path) -> None:
     store = SQLiteMemoryStore(tmp_path / "memory.sqlite")
-    source_match = store.add(AGENT_A, "A note about planning", "planning")
+    source_match = store.add(AGENT_A, "A note about priorities", "planning")
     content_match = store.add(AGENT_A, "Planning is product first", "meeting")
 
     results = store.search(AGENT_A, "planning")

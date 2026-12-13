@@ -130,11 +130,11 @@ def test_memory_http_api_is_agent_scoped_and_supports_search_and_delete(tmp_path
             assert status == 201
             assert request(first_path)[1][0]["id"] == saved["id"]
             assert request(second_path)[1] == []
-            status, found = request(first_path + "/search", {"query": "product first"})
+            status, found = request(first_path + "/search", {"query": "product first"}, "POST")
             assert status == 200 and found[0]["id"] == saved["id"]
             status, deleted = request(first_path + "/" + saved["id"], method="DELETE")
             assert status == 200 and deleted["deleted"] is True
-            assert request(first_path + "/search", {"query": "product first"})[1] == []
+            assert request(first_path + "/search", {"query": "product first"}, "POST")[1] == []
         finally:
             server.shutdown()
             thread.join(timeout=5)
@@ -179,3 +179,65 @@ def test_legacy_pending_run_retains_its_version_after_edit(tmp_path):
     assert history == {
         original: (1, "completed"), revised: (2, "completed"), cancelled: (2, "cancelled"),
     }
+
+def test_knowledge_base_browser_page_and_authenticated_http_api(tmp_path):
+    console = AgentConsole(tmp_path, InstructionProvider, profile="test")
+    with ConsoleServer(0, console) as server:
+        address = f"http://127.0.0.1:{server.server_port}"
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            def request(path, body=None, token=None, method=None):
+                headers = {}
+                data = None
+                if body is not None:
+                    headers["Content-Type"] = "application/json"
+                    data = json.dumps(body).encode()
+                if token:
+                    headers["X-Console-Token"] = token
+                req = Request(address + path, data, headers, method=method)
+                with urlopen(req, timeout=5) as response:
+                    if response.headers.get_content_type() == "text/html":
+                        return response.status, response.read().decode()
+                    return response.status, json.load(response)
+
+            status, page = request("/knowledge")
+            assert status == 200
+            assert "Agent Knowledge Base" in page
+            token = re.search(r'<script nonce="([a-f0-9]{64})">', page)[1]
+            with pytest.raises(HTTPError, match="403"):
+                request("/api/knowledge", {"title": "Policy", "content": "Travel receipts"})
+            status, document = request(
+                "/api/knowledge",
+                {"title": "Travel policy", "content": "Travel expenses need receipts."},
+                token,
+            )
+            assert status == 201
+            assert request("/api/knowledge")[1][0]["id"] == document["id"]
+            with pytest.raises(HTTPError, match="403"):
+                request("/api/knowledge-search", {"query": "travel receipts"})
+            with pytest.raises(HTTPError, match="400"):
+                request(
+                    "/api/knowledge-search",
+                    {"query": "travel receipts", "limit": "5"},
+                    token,
+                )
+            with pytest.raises(HTTPError, match="400"):
+                request(
+                    "/api/knowledge-search",
+                    {"query": "travel receipts", "unexpected": True},
+                    token,
+                )
+            matches = request("/api/knowledge-search", {"query": "travel receipts"}, token)[1]
+            assert matches[0]["source_id"] == document["id"]
+            status, updated = request(
+                "/api/knowledge/" + document["id"],
+                {"title": "Updated policy", "content": "Meals need manager approval."}, token,
+            )
+            assert status == 200
+            assert request("/api/knowledge-search", {"query": "travel receipts"}, token)[1] == []
+            request("/api/knowledge/" + document["id"], token=token, method="DELETE")
+            assert request("/api/knowledge")[1] == []
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)

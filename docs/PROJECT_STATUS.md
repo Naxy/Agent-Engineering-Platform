@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-13
-- 本次核对的远端 main：`cd516618942099abcf5019c04fbb8f41b91b324c`（M5.4 Memory 已合并）
+- 本次核对的远端 main：`947bca303c0560715ce607efff5d6af4fff59c8b`（包含 M5.4 Memory 合并与本地开发路径脱敏）
 - 当前目标：Agent Engineering Platform V1.0；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -48,7 +48,8 @@
 - [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 已合入 main，合并提交为 `e0c8ed4`。
 
 - [Issue #150：M5.4 Agent Memory](https://github.com/Naxy/Agent-Engineering-Platform/issues/150) 已由 [PR #151](https://github.com/Naxy/Agent-Engineering-Platform/pull/151) 合入 main，合并提交 `cd516618`。实现已进入主干；测试尚未获得执行证据。
-- [PR #149：M5.4 Agent Knowledge Base / RAG](https://github.com/Naxy/Agent-Engineering-Platform/pull/149) 仍为 Draft，包含 SQLite FTS5 知识库基础、来源检索工具和 API；浏览器管理与端到端验收尚未完成。
+- [PR #149：M5.4 Agent Knowledge Base / RAG](https://github.com/Naxy/Agent-Engineering-Platform/pull/149) 仍为 Draft，包含 SQLite FTS5 知识库、来源检索工具、浏览器管理页面和 API。Windows 本地 HTTP 集成测试覆盖知识库页面、令牌校验和文档管理。真实浏览器端到端验收待完成。
+- PR #149 本地验收覆盖本提交的代码修复。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。
 
 ## 已知项目约束
 
