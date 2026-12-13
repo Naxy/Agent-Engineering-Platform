@@ -1,7 +1,7 @@
 # AI Engineering Autonomy & Handoff Protocol
 
 **Repository:** `Naxy/Agent-Engineering-Platform`  
-**Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
+**Local workspace:** `<local-workspace>`  
 **Document owner:** Jon (product/engineering sponsor), 小G (architecture and independent quality owner), Codex (implementation owner)  
 **Status:** Active collaboration protocol  
 **Last updated:** 2026-12-09
