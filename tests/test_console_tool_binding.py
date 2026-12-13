@@ -42,7 +42,14 @@ def test_calculator_rejects_code_and_unbounded_expressions(expression):
 
 def test_console_tool_catalog_contains_only_host_owned_tools():
     registry = build_console_tool_registry()
-    assert registry.names == {"calculator", "get_utc_time"}
+    assert registry.names == {
+        "calculator",
+        "get_utc_time",
+        "github_list_open_pull_requests",
+        "github_get_pull_request",
+        "github_list_pull_request_files",
+        "github_read_repository_file",
+    }
     schemas = registry.schemas({"calculator"})
     assert [item["function"]["name"] for item in schemas] == ["calculator"]
 
