@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runs · Agent Engineering Platform</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#172b3a;background:#f5f7fa}
+body{margin:0}header{background:#123653;color:white;padding:18px 24px}
+header a{color:white}main{max-width:1120px;margin:24px auto;padding:0 18px}
+section{background:white;border:1px solid #d9e0e8;border-radius:10px;padding:18px;margin-bottom:18px}
+nav{display:flex;gap:14px;flex-wrap:wrap}button{border:0;border-radius:6px;background:#155877;color:white;padding:9px 13px;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #e6ebf0}
+tr[data-run]{cursor:pointer}tr[data-run]:hover{background:#f2f6f9}.muted{color:#617282}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f7;padding:12px;border-radius:6px}
+output{display:block;min-height:1.2em;margin:8px 0}[role=alert]{color:#9a2630}
+@media(max-width:720px){table{font-size:13px}th:nth-child(3),td:nth-child(3){display:none}}
+</style>
+</head>
+<body>
+<header><h1>Unified Run History</h1><nav aria-label="Product navigation"><a href="/">Agent Console</a><a href="/workflows">Workflows</a><a href="/knowledge">Knowledge Base</a></nav></header>
+<main>
+<section>
+<h2>All Agent and Workflow runs</h2>
+<p class="muted">A single chronological view of executions saved in this local workspace.</p>
+<button id="refresh" type="button">Refresh history</button>
+<output id="status" aria-live="polite"></output>
+<output id="error" role="alert"></output>
+<table><thead><tr><th>Type</th><th>Name</th><th>Version</th><th>Status</th><th>Created</th><th>Run ID</th></tr></thead><tbody id="runs"><tr><td colspan="6">Loading…</td></tr></tbody></table>
+</section>
+<section>
+<h2>Run details</h2><output id="detail-status" class="muted">Select a run to inspect its result.</output>
+<pre id="detail"></pre>
+<h3>Execution trace</h3>
+<div id="trace" class="muted" aria-live="polite">Select a Workflow run to inspect its trace.</div>
+</section>
+</main>
+<script nonce="__CONSOLE_TOKEN__">
+const byId=id=>document.getElementById(id);
+async function api(path){
+ const response=await fetch(path);
+ const payload=await response.json();
+ if(!response.ok)throw new Error(payload.error||"Request failed.");
+ return payload;
+}
+function cell(value){const td=document.createElement("td");td.textContent=value??"";return td;}
+function time(value){return value?new Date(value*1000).toLocaleString():"";}
+function row(item){
+ const tr=document.createElement("tr");tr.dataset.run="1";
+ tr.append(cell(item.type),cell(item.name),cell("v"+item.version),cell(item.status),cell(time(item.created_at)),cell(item.id.slice(0,8)));
+ tr.addEventListener("click",()=>inspect(item).catch(showError));return tr;
+}
+let generation=0;
+async function refresh(){
+ const current=++generation;byId("error").textContent="";byId("status").textContent="Loading…";
+ byId("runs").replaceChildren();
+ try{
+  const [agents,workflows]=await Promise.all([api("/api/agents"),api("/api/workflows")]);
+  const requests=[];
+  for(const agent of agents)requests.push(api("/api/agents/"+agent.id+"/runs").then(items=>items.map(run=>({...run,type:"Agent",name:agent.name,agent_id:agent.id}))));
+  for(const workflow of workflows)requests.push(api("/api/workflows/"+workflow.id+"/runs").then(items=>items.map(run=>({...run,type:"Workflow",name:workflow.name,workflow_id:workflow.id}))));
+  const groups=await Promise.all(requests);if(current!==generation)return;
+  const items=groups.flat().sort((a,b)=>(b.created_at||0)-(a.created_at||0)||b.id.localeCompare(a.id));
+  byId("runs").replaceChildren(...(items.length?items.map(row):[emptyRow()]));
+  byId("status").textContent=items.length+" runs · "+agents.length+" Agents · "+workflows.length+" Workflows";
+ }catch(error){if(current===generation)showError(error);}
+}
+function emptyRow(){const tr=document.createElement("tr"),td=cell("No runs found.");td.colSpan=6;tr.append(td);return tr;}
+function showError(error){byId("error").textContent=error.message;}
+async function inspect(item){
+ const current=++generation;byId("detail-status").textContent="Loading "+item.id+"…";byId("detail").textContent="";
+ const path=item.type==="Agent"?"/api/agents/"+item.agent_id+"/runs/"+item.id:"/api/workflows/"+item.workflow_id+"/runs/"+item.id;
+ const detail=await api(path);if(current!==generation)return;
+ byId("detail-status").textContent=item.type+" · "+item.name+" · "+item.status+" · "+item.id;
+ byId("detail").textContent=JSON.stringify(detail,null,2);
+ const trace=byId("trace");
+ if(item.type!=="Workflow"||!detail.execution_id){
+  trace.textContent="Trace is available for completed Workflow runs only.";
+  return;
+ }
+ const spans=await api("/api/traces/"+detail.execution_id);if(current!==generation)return;
+ if(!spans.length){trace.textContent="No trace spans recorded for this run.";return;}
+ trace.replaceChildren(...spans.map(span=>{
+  const entry=document.createElement("section");
+  const title=document.createElement("strong");
+  title.textContent=span.name+" · "+span.kind+" · "+span.status;
+  const metadata=document.createElement("pre");
+  metadata.textContent=[
+   "Started: "+span.started_at,
+   "Duration: "+(span.duration_ms==null?"running":span.duration_ms.toFixed(1)+" ms"),
+   ...Object.entries(span.attributes||{}).map(([key,value])=>key+": "+String(value))
+  ].join("\n");
+  entry.append(title,metadata);return entry;
+ }));
+}
+byId("refresh").addEventListener("click",()=>refresh());
+refresh();
+</script>
+</body></html>

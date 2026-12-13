@@ -28,7 +28,7 @@
   #history button { background: #f3f5f7; color: #155877; margin: 2px 0; }
   @media (max-width: 740px) { main { grid-template-columns: 1fr; } }
 </style>
-<header><h1>Workflows</h1><nav aria-label="Product navigation"><a href="/">Agent Console</a> · <a href="/knowledge">Knowledge Base</a></nav></header>
+<header><h1>Workflows</h1><nav aria-label="Product navigation"><a href="/">Agent Console</a> · <a href="/knowledge">Knowledge Base</a> · <a href="/runs">Runs</a></nav></header>
 <main>
   <section>
     <h2>Workflow definition</h2>
@@ -52,6 +52,9 @@
     <output id="run-input"></output>
     <div id="outcomes"></div>
     <h2>Final result</h2><pre id="final-result"></pre>
+    <h2>Execution trace</h2>
+    <p>Redacted lifecycle spans for this Workflow run.</p>
+    <div id="trace-spans" aria-live="polite">Select a run to inspect its trace.</div>
     <h2>Run history</h2><ul id="history"></ul>
   </section>
 </main>
@@ -115,6 +118,35 @@
     }));
   }
 
+  async function renderTrace(executionId, expected) {
+    const target = byId("trace-spans");
+    if (!executionId) {
+      target.textContent = "Trace is not available yet.";
+      return;
+    }
+    const spans = await api("/api/traces/" + executionId);
+    if (expected !== generation) return;
+    if (!spans.length) {
+      target.textContent = "No trace spans recorded for this run.";
+      return;
+    }
+    target.replaceChildren(...spans.map(span => {
+      const item = document.createElement("section");
+      const heading = document.createElement("strong");
+      heading.textContent = span.name + " · " + span.kind + " · " + span.status;
+      const details = document.createElement("pre");
+      const attributes = Object.entries(span.attributes || {})
+        .map(([key, value]) => key + ": " + String(value)).join("\n");
+      details.textContent = [
+        "Started: " + span.started_at,
+        "Duration: " + (span.duration_ms == null ? "running" : span.duration_ms.toFixed(1) + " ms"),
+        attributes
+      ].filter(Boolean).join("\n");
+      item.append(heading, details);
+      return item;
+    }));
+  }
+
   function runError(error) { byId("run-error").textContent = error.message; }
   function definitionError(error) { byId("definition-error").textContent = error.message; }
 
@@ -127,6 +159,7 @@
     byId("run-status").textContent = "";
     byId("run-input").textContent = "";
     byId("final-result").textContent = "";
+    byId("trace-spans").textContent = "Select a run to inspect its trace.";
     byId("run-error").textContent = "";
     byId("start").disabled = !current || submitting;
     byId("save").textContent = current ? "Save new version" : "Save workflow";
@@ -164,6 +197,7 @@
     }));
     byId("final-result").textContent = Object.entries(run.results)
       .map(([id, result]) => id + "\n" + result).join("\n\n");
+    await renderTrace(run.execution_id, expected);
     if (["pending", "in_progress"].includes(run.status)) {
       setTimeout(() => {
         if (expected === generation) viewRun(workflow, runId, expected).catch(runError);

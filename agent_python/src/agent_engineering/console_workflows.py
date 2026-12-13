@@ -15,6 +15,7 @@ from uuid import uuid4
 from agent_engineering.multi_agent import MultiAgentCoordinator, TaskAssignment
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan
+from agent_engineering.tracing import SQLiteTraceStore
 
 _IDENTIFIER = re.compile(r"[a-f0-9]{32}")
 _STEP_ID = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}")
@@ -54,6 +55,7 @@ class WorkflowConsole:
         self.lookup = lookup
         self.execute_step = execute_step
         self.store = SQLiteTaskExecutionStore(database)
+        self.trace_store = SQLiteTraceStore(database)
         self.owner = uuid4().hex
         self.reader = MultiAgentCoordinator(self.store, {}, owner_id="workflow-reader")
         with closing(self._connect()) as db, db:
@@ -192,6 +194,7 @@ class WorkflowConsole:
         summary = {
             "id": row["id"], "version": row["version"], "created_at": row["created_at"],
             "status": report.status if report else "pending",
+            "execution_id": execution,
         }
         if not detail:
             return summary
@@ -244,7 +247,9 @@ class WorkflowConsole:
         agents = {
             step["id"]: _StepAgent(step["agent"], row["goal"], self.execute_step) for step in steps
         }
-        coordinator = MultiAgentCoordinator(self.store, agents, owner_id=self.owner)
+        coordinator = MultiAgentCoordinator(
+            self.store, agents, owner_id=self.owner, trace_store=self.trace_store,
+        )
         execution = row["execution_id"]
         if not execution:
             execution = coordinator.submit(

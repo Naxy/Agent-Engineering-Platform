@@ -48,3 +48,14 @@ PR 的 GitHub Actions Run `49107095758` 对应较早提交 `59648b3`，标记为
 使用项目根目录的模型配置与独立测试数据，通过 Chrome 创建并编辑知识文档、保存 Agent 记忆，以及分别发起 Agent 和 Workflow 运行。两次运行均观察到实时模型调用 `knowledge_search` 和 `memory_search`，输出包含两个分别保存在文档和记忆中的标记，并引用与预览完全一致的来源 ID。删除文档后，浏览器搜索无结果。
 
 本地部署与回滚演练使用 `d3424bf` 和 `c6a11f5` 分别构建的 wheel，在两个隔离环境依次启动主干、候选版和主干，共用一份临时 SQLite 数据目录。候选版能读取旧版 Agent 与文档，回滚后能读取两版文档及候选版已完成的运行。Workflow 到知识库的链接随版本切换出现和消失。目标环境为本机，未接触生产。PR 后续 `153a04e` 与 `ba90b0f` 仅更新验收文档，不改变受测代码。
+
+
+## M6 增量：统一运行历史中的 Workflow Trace（PR #154）
+
+- Workflow 执行复用现有 `SQLiteTraceStore`，与 Workflow 任务数据共用本地 SQLite 文件。
+- Multi-Agent Coordinator 在 Workflow 执行时记录 execution、scheduler 和 task spans；trace 写入失败不改变任务执行结果。
+- Workflow run detail 返回 `execution_id`，控制台提供只读 `GET /api/traces/{trace_id}`。
+- Workflow 页面展示执行 span 的名称、类型、状态、开始时间、耗时及脱敏属性；前端通过 `textContent` 写入文本，避免将 trace 属性解释为 HTML。
+- 新增测试覆盖持久化父子 span、Trace HTTP API 脱敏和 UI 安全渲染。
+- 本提交在 Windows 10、Python 3.14.10 上通过本地验收。统一历史、Workflow Trace 和导航专项 9 项通过，Ruff 通过，全量 922 项通过、14 项跳过。跳过原因是 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）和符号链接权限受限（3 项）。
+- Chrome 159.0.8154.58 使用本地 Demo 提供方，从 Agent Console 打开 Runs，分别检查 Agent 与 Workflow 详情，并验证 Workflow 的任务 Trace 和切换回 Agent 后的面板状态。

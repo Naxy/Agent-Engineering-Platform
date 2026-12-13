@@ -43,6 +43,7 @@ _AGENT_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/runs(?:/([a-f0-9]{32}))?"
 _VERSION_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/versions")
 _WORKFLOW_ROUTE = re.compile(r"/api/workflows/([a-f0-9]{32})(/runs)?(?:/([a-f0-9]{32}))?")
 _KNOWLEDGE_ROUTE = re.compile(r"/api/knowledge(?:/([a-f0-9]{32}))?")
+_TRACE_ROUTE = re.compile(r"/api/traces/([a-zA-Z0-9:_-]{1,128})")
 _LOG = logging.getLogger(__name__)
 
 
@@ -423,9 +424,13 @@ class ConsoleHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._valid_host():
             return
-        if self.path in {"/", "/workflows", "/knowledge"}:
-            name = {"/": "agent_console.html", "/workflows": "workflow_console.html",
-                    "/knowledge": "knowledge_console.html"}[self.path]
+        if self.path in {"/", "/workflows", "/knowledge", "/runs"}:
+            name = {
+                "/": "agent_console.html",
+                "/workflows": "workflow_console.html",
+                "/knowledge": "knowledge_console.html",
+                "/runs": "runs_console.html",
+            }[self.path]
             page = files("agent_engineering").joinpath(name).read_text("utf-8")
             self._send(200, page.replace("__CONSOLE_TOKEN__", self.server.token).encode("utf-8"),
                        "text/html; charset=utf-8")
@@ -488,8 +493,14 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         version_route = _VERSION_ROUTE.fullmatch(self.path)
         workflow_route = _WORKFLOW_ROUTE.fullmatch(self.path)
         knowledge_route = _KNOWLEDGE_ROUTE.fullmatch(self.path)
+        trace_route = _TRACE_ROUTE.fullmatch(self.path)
         try:
-            if self.path == "/api/workflows" or workflow_route:
+            if trace_route and self.command == "GET":
+                spans = console.workflows.trace_store.get_trace(trace_route[1])
+                self._json(200, [
+                    {**span.to_dict(), "duration_ms": span.duration_ms} for span in spans
+                ])
+            elif self.path == "/api/workflows" or workflow_route:
                 self._workflow_api(workflow_route)
             elif self.path == "/api/knowledge-search" and self.command == "POST":
                 body = self._json_body()
