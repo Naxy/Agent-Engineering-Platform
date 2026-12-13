@@ -136,12 +136,12 @@
       heading.textContent = span.name + " · " + span.kind + " · " + span.status;
       const details = document.createElement("pre");
       const attributes = Object.entries(span.attributes || {})
-        .map(([key, value]) => key + ": " + String(value)).join("\\n");
+        .map(([key, value]) => key + ": " + String(value)).join("\n");
       details.textContent = [
         "Started: " + span.started_at,
         "Duration: " + (span.duration_ms == null ? "running" : span.duration_ms.toFixed(1) + " ms"),
         attributes
-      ].filter(Boolean).join("\\n");
+      ].filter(Boolean).join("\n");
       item.append(heading, details);
       return item;
     }));
@@ -197,6 +197,7 @@
     }));
     byId("final-result").textContent = Object.entries(run.results)
       .map(([id, result]) => id + "\n" + result).join("\n\n");
+    await renderTrace(run.execution_id, expected);
     if (["pending", "in_progress"].includes(run.status)) {
       setTimeout(() => {
         if (expected === generation) viewRun(workflow, runId, expected).catch(runError);
