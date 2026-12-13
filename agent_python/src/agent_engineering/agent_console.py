@@ -488,8 +488,14 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         version_route = _VERSION_ROUTE.fullmatch(self.path)
         workflow_route = _WORKFLOW_ROUTE.fullmatch(self.path)
         knowledge_route = _KNOWLEDGE_ROUTE.fullmatch(self.path)
+        trace_route = _TRACE_ROUTE.fullmatch(self.path)
         try:
-            if self.path == "/api/workflows" or workflow_route:
+            if trace_route and self.command == "GET":
+                spans = console.workflows.trace_store.get_trace(trace_route[1])
+                self._json(200, [
+                    {**span.to_dict(), "duration_ms": span.duration_ms} for span in spans
+                ])
+            elif self.path == "/api/workflows" or workflow_route:
                 self._workflow_api(workflow_route)
             elif self.path == "/api/knowledge-search" and self.command == "POST":
                 body = self._json_body()
