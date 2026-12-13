@@ -7,6 +7,7 @@ import asyncio
 import math
 import operator
 from datetime import UTC, datetime
+from pathlib import Path
 
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
 from agent_engineering.github_readonly_tools import GitHubReadOnlyClient
@@ -242,7 +243,9 @@ def build_console_tool_registry(
 
 def list_console_tools() -> list[dict]:
     """Return the public metadata for the host-owned tool catalog."""
-    registry = build_console_tool_registry()
+    registry = build_console_tool_registry(
+        memory_store=SQLiteMemoryStore(Path(":memory:")), agent_id="0" * 32,
+    )
     descriptions = {
         "calculator": "Safe arithmetic for totals, ratios, and simple calculations.",
         "get_utc_time": "Read the current UTC time.",
@@ -250,6 +253,8 @@ def list_console_tools() -> list[dict]:
         "github_get_pull_request": "Read one pull request description and metadata.",
         "github_list_pull_request_files": "Read the changed-file summary for one pull request.",
         "github_read_repository_file": "Read a bounded UTF-8 file from an allowlisted repository.",
+        "memory_search": "Search this Agent’s explicitly saved private memories.",
+        "memory_save": "Explicitly save a fact to this Agent’s private memory.",
     }
     return [
         {
