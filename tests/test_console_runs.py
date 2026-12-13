@@ -49,3 +49,13 @@ def test_all_product_consoles_link_to_unified_runs_page():
     ):
         page = package.joinpath(name).read_text("utf-8")
         assert 'href="/runs"' in page
+
+
+def test_unified_runs_page_exposes_workflow_trace_inspection_safely():
+    from importlib.resources import files
+
+    page = files("agent_engineering").joinpath("runs_console.html").read_text("utf-8")
+    assert 'id="trace"' in page
+    assert 'api("/api/traces/"+detail.execution_id)' in page
+    assert "metadata.textContent" in page
+    assert "metadata.innerHTML" not in page
