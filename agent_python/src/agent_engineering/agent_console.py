@@ -27,6 +27,7 @@ from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
 from agent_engineering.models import Message, ToolCall
+from agent_engineering.memory_store import SQLiteMemoryStore
 from agent_engineering.provider import LLMProvider, OpenAICompatibleChatClient
 from agent_engineering.queue import (
     InterventionConflict,
@@ -74,6 +75,7 @@ class AgentConsole:
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
         self.provider = provider
+        self.memory_store = SQLiteMemoryStore(self.directory / "memory.sqlite")
         self.model_configuration = {
             "provider": "Local replay" if profile == "demo" else "Chat Completions",
             "model": model, "source": "Demo mode" if profile == "demo" else "Host configuration",
@@ -117,7 +119,9 @@ class AgentConsole:
     def _workflow_step(self, definition: dict, goal: str, dependencies: Mapping[str, str]) -> str:
         provider = self.provider()
         agent = AsyncAgent(
-            provider=_AsyncProvider(provider), tools=build_console_tool_registry(),
+            provider=_AsyncProvider(provider), tools=build_console_tool_registry(
+                memory_store=self.memory_store, agent_id=definition["id"],
+            ),
             allowed_tools=definition["tools"], system_prompt=definition["instructions"],
         )
         prompt = goal if not dependencies else json.dumps({
@@ -320,7 +324,9 @@ class AgentConsole:
                             continue
                         agent = AsyncAgent(
                             provider=_AsyncProvider(self.provider()),
-                            tools=build_console_tool_registry(),
+                            tools=build_console_tool_registry(
+                                memory_store=self.memory_store, agent_id=definition.id,
+                            ),
                             system_prompt=definition.instructions,
                             allowed_tools=definition.tools,
                             checkpoint_store=SQLiteFencedCheckpointStore(database),
@@ -465,6 +471,20 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 self._json(201, asdict(console.register(**body)))
             elif version_route and self.command == "GET":
                 self._json(200, [asdict(item) for item in console.versions(version_route[1])])
+            elif re.fullmatch(r"/api/agents/[a-f0-9]{32}/memories", self.path) and self.command == "GET":
+                agent_id = self.path.split("/")[3]
+                self._json(200, [asdict(item) for item in console.memory_store.list(agent_id)])
+            elif re.fullmatch(r"/api/agents/[a-f0-9]{32}/memories", self.path) and self.command == "POST":
+                agent_id = self.path.split("/")[3]
+                body = self._body({"content"}, optional={"source"})
+                self._json(201, asdict(console.memory_store.add(agent_id, **body)))
+            elif re.fullmatch(r"/api/agents/[a-f0-9]{32}/memories/search", self.path) and self.command == "POST":
+                agent_id = self.path.split("/")[3]
+                body = self._body({"query"}, optional={"limit"})
+                self._json(200, [asdict(item) for item in console.memory_store.search(agent_id, **body)])
+            elif re.fullmatch(r"/api/agents/[a-f0-9]{32}/memories/[a-f0-9]{32}", self.path) and self.command == "DELETE":
+                parts = self.path.split("/")
+                self._json(200, {"deleted": console.memory_store.delete(parts[3], parts[5])})
             elif version_route and self.command == "POST":
                 body = self._body(
                     {"base_version", "name", "instructions"},
