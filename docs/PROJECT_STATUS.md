@@ -74,3 +74,18 @@
 - 每次 PR 合并、阶段验收或路线决策后更新本文件。
 - 本文件只保留当前快照、活动工作、阻塞项和技术债；详细历史测试数字写入阶段验收报告或历史归档。
 - 若与 GitHub 实时状态不一致，以实时状态为准并立即修订本文件。
+
+
+### M6-A Coding Agent history — implementation candidate
+
+PR #157 / Issue #156 adds a read-only projection of the existing durable coding
+database to Runs. Configure both host environment variables
+`AEP_CODING_RUN_DATABASE` (existing SQLite file) and
+`AEP_CODING_REPOSITORY_ID` (repository scope). Missing configuration or file
+disables this history without creating a database. The list is capped at 100
+records; final reports expose status and counts only, not raw diffs or logs.
+No run-control actions are added.
+
+Initial CI on `f63bd867`: 928 passed, 10 skipped; Ruff UP017 failed.
+The UTC lint issue was corrected and malformed-record/report tests added.
+Final CI, Windows and browser acceptance remain pending; M6-A is not accepted.
