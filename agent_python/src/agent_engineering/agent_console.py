@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
 import secrets
 import sqlite3
@@ -24,6 +25,7 @@ from dotenv import load_dotenv
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
+from agent_engineering.coding_history import CodingHistory
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
 from agent_engineering.knowledge_store import KnowledgeStore
@@ -78,6 +80,9 @@ class AgentConsole:
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
         self.provider = provider
+        self.coding_history = CodingHistory(
+            os.getenv("AEP_CODING_RUN_DATABASE"), os.getenv("AEP_CODING_REPOSITORY_ID"),
+        )
         self.memory_store = SQLiteMemoryStore(self.directory / "memory.sqlite")
         self.knowledge = KnowledgeStore(self.directory / "knowledge.sqlite")
         self.model_configuration = {
@@ -495,7 +500,11 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         knowledge_route = _KNOWLEDGE_ROUTE.fullmatch(self.path)
         trace_route = _TRACE_ROUTE.fullmatch(self.path)
         try:
-            if trace_route and self.command == "GET":
+            if self.path == "/api/coding-runs" and self.command == "GET":
+                self._json(200, console.coding_history.list())
+            elif self.path.startswith("/api/coding-runs/") and self.command == "GET":
+                self._json(200, console.coding_history.detail(self.path.rsplit("/", 1)[1]))
+            elif trace_route and self.command == "GET":
                 spans = console.workflows.trace_store.get_trace(trace_route[1])
                 self._json(200, [
                     {**span.to_dict(), "duration_ms": span.duration_ms} for span in spans
