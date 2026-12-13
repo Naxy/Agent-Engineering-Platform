@@ -11,7 +11,7 @@ import re
 import secrets
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +25,7 @@ from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
+from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.provider import LLMProvider, OpenAICompatibleChatClient
 from agent_engineering.queue import (
@@ -38,6 +39,7 @@ from agent_engineering.worker import AsyncAgentWorker, SQLiteWorkerLeaseStore
 _ID = re.compile(r"[a-f0-9]{32}")
 _AGENT_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/runs(?:/([a-f0-9]{32}))?")
 _VERSION_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/versions")
+_WORKFLOW_ROUTE = re.compile(r"/api/workflows/([a-f0-9]{32})(/runs)?(?:/([a-f0-9]{32}))?")
 _LOG = logging.getLogger(__name__)
 
 
@@ -102,6 +104,40 @@ class AgentConsole:
                 "INSERT OR IGNORE INTO definition_versions "
                 "SELECT id, 1, name, instructions, tools_json FROM definitions"
             )
+        self.workflows = WorkflowConsole(
+            self.directory / "workflows.sqlite", self._workflow_definition, self._workflow_step,
+        )
+
+    def _workflow_definition(self, agent_id: str, version: int) -> dict:
+        for definition in self.versions(agent_id):
+            if definition.version == version:
+                return asdict(definition)
+        raise KeyError("Agent version not found")
+
+    def _workflow_step(self, definition: dict, goal: str, dependencies: Mapping[str, str]) -> str:
+        provider = self.provider()
+        agent = AsyncAgent(
+            provider=_AsyncProvider(provider), tools=build_console_tool_registry(),
+            allowed_tools=definition["tools"], system_prompt=definition["instructions"],
+        )
+        prompt = goal if not dependencies else json.dumps({
+            "goal": goal, "dependency_outputs": dict(dependencies),
+        }, ensure_ascii=False)
+        try:
+            output = asyncio.run(agent.run(prompt))
+        except Exception as exc:
+            raise RuntimeError("Agent execution failed. Check the model and tools.") from exc
+        if isinstance(provider, DemoProvider) and output.startswith("Calculation failed:"):
+            raise RuntimeError("Calculator could not evaluate the input.")
+        return output
+
+    def run_workflows(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            try:
+                self.workflows.resume_next()
+            except sqlite3.Error:
+                _LOG.exception("Workflow worker could not access SQLite")
+            stop.wait(0.25)
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.directory / "registry.sqlite", timeout=5)
@@ -356,8 +392,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._valid_host():
             return
-        if self.path == "/":
-            page = files("agent_engineering").joinpath("agent_console.html").read_text("utf-8")
+        if self.path in {"/", "/workflows"}:
+            name = "agent_console.html" if self.path == "/" else "workflow_console.html"
+            page = files("agent_engineering").joinpath(name).read_text("utf-8")
             self._send(200, page.replace("__CONSOLE_TOKEN__", self.server.token).encode("utf-8"),
                        "text/html; charset=utf-8")
             return
@@ -378,16 +415,22 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             return
         self._api()
 
-    def _body(
-        self, keys: set[str], *, optional: set[str] | None = None,
-        list_fields: set[str] | None = None,
-    ) -> dict:
+    def _json_body(self) -> dict:
         if self.headers.get_content_type() != "application/json":
             raise ValueError("expected application/json")
         length = int(self.headers.get("Content-Length", "0"))
         if not 0 < length <= 64 * 1024:
             raise ValueError("invalid request size")
         body = json.loads(self.rfile.read(length).decode("utf-8"))
+        if not isinstance(body, dict):
+            raise ValueError("expected a JSON object")
+        return body
+
+    def _body(
+        self, keys: set[str], *, optional: set[str] | None = None,
+        list_fields: set[str] | None = None,
+    ) -> dict:
+        body = self._json_body()
         optional = optional or set()
         list_fields = list_fields or set()
         if not isinstance(body, dict) or not keys <= body.keys() or body.keys() - keys - optional:
@@ -404,8 +447,11 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         console = self.server.console
         route = _AGENT_ROUTE.fullmatch(self.path)
         version_route = _VERSION_ROUTE.fullmatch(self.path)
+        workflow_route = _WORKFLOW_ROUTE.fullmatch(self.path)
         try:
-            if self.path == "/api/configuration" and self.command == "GET":
+            if self.path == "/api/workflows" or workflow_route:
+                self._workflow_api(workflow_route)
+            elif self.path == "/api/configuration" and self.command == "GET":
                 self._json(200, console.model_configuration)
             elif self.path == "/api/tools" and self.command == "GET":
                 self._json(200, list_console_tools())
@@ -438,17 +484,35 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             else:
                 self._json(404, {"error": "Not found."})
         except KeyError:
-            self._json(404, {"error": "Agent or run not found."})
+            self._json(404, {"error": "Agent, workflow or run not found."})
         except sqlite3.IntegrityError:
             self._json(409, {"error": "An Agent already uses that name."})
         except RunQueueConflict:
             self._json(409, {"error": "The run ID already belongs to different input or version."})
         except InterventionConflict as exc:
             self._json(409, {"error": str(exc)})
+        except WorkflowConflict as exc:
+            self._json(409, {"error": str(exc)})
         except sqlite3.Error:
             self._json(503, {"error": "The local database is unavailable."})
         except (ValueError, TimeoutError) as exc:
             self._json(400, {"error": str(exc)})
+
+    def _workflow_api(self, route: re.Match | None) -> None:
+        workflows = self.server.console.workflows
+        if route is None and self.command == "GET":
+            self._json(200, workflows.definitions())
+        elif route is None and self.command == "POST":
+            self._json(201, workflows.save(self._json_body()))
+        elif route and not route[2] and not route[3] and self.command == "POST":
+            self._json(201, workflows.save(self._json_body(), route[1]))
+        elif route and route[2] and not route[3] and self.command == "POST":
+            self._json(202, workflows.submit(route[1], self._json_body()))
+        elif route and route[2] and self.command == "GET":
+            result = workflows.run(route[1], route[3]) if route[3] else workflows.history(route[1])
+            self._json(200, result)
+        else:
+            self._json(404, {"error": "Not found."})
 
 
 class DemoProvider:
@@ -492,7 +556,9 @@ def main() -> None:
     stop = threading.Event()
     with ConsoleServer(args.port, console) as server:
         worker = threading.Thread(target=console.run_worker, args=(stop,))
+        workflow_worker = threading.Thread(target=console.run_workflows, args=(stop,))
         worker.start()
+        workflow_worker.start()
         print(f"Open http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
@@ -501,6 +567,7 @@ def main() -> None:
         finally:
             stop.set()
             worker.join()
+            workflow_worker.join()
 
 
 if __name__ == "__main__":

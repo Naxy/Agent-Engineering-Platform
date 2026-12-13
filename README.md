@@ -120,6 +120,7 @@ agent-engineering-platform/
 - [M3 · 在真实 Git 仓库运行 Coding Agent](docs/m3-coding-workflow.md)
 - [M4 · 多角色交付审查与单 Agent 对照](docs/m4-release-review.md)
 - [M5 · 注册 Agent 并从浏览器提交任务](docs/m5-agent-console.md)
+- [M5.2 · 从浏览器组合并运行 Workflow](docs/m5-2-workflow.md)
 - [M6 · 从已安装的候选包运行本地发布冒烟](docs/v1-release-smoke.md)
 - [M6 · Spring 到 Python 的提交、结果与取消验收](docs/v1-spring-runtime-smoke.md)
 - [Phase 10 · Coding Agent 运维检查与数据库备份恢复](docs/phase-10/coding-operations.md)

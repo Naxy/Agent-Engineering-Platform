@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflows</title>
+<style>
+  :root { font: 16px/1.5 "Segoe UI", system-ui, sans-serif; background: #f3f5f7; color: #242c38; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { background: #182839; color: white; padding: 18px max(24px, calc((100% - 1120px)/2)); }
+  header a { color: white; }
+  main { max-width: 1168px; padding: 24px; margin: auto; display: grid;
+    grid-template-columns: minmax(310px, 1fr) minmax(0, 1.15fr); gap: 24px; align-items: start; }
+  h1 { margin: 0; font-size: 24px; }
+  h2 { margin-top: 0; font-size: 20px; }
+  section { background: white; border: 1px solid #d9e0e8; border-radius: 10px; padding: 21px; }
+  label { display: block; margin: 7px 0 3px; font-weight: 600; }
+  input, select, textarea { border: 1px solid #8795a5; border-radius: 5px; padding: 7px;
+    width: 100%; font: inherit; color: inherit; background: white; }
+  button { background: #155877; color: white; border: 0; border-radius: 5px; padding: 7px 13px;
+    font: inherit; cursor: pointer; margin: 9px 5px 4px 0; }
+  button:disabled { opacity: .55; cursor: default; }
+  fieldset { border: 1px solid #d9e0e8; border-radius: 6px; margin: 12px 0; padding: 9px 13px; }
+  legend { font-weight: 600; }
+  pre { background: #f3f5f7; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px; }
+  [role=alert] { color: #9a2630; display: block; }
+  #history { list-style: none; padding: 0; }
+  #history button { background: #f3f5f7; color: #155877; margin: 2px 0; }
+  @media (max-width: 740px) { main { grid-template-columns: 1fr; } }
+</style>
+<header><h1>Workflows</h1><a href="/">Agent Console</a></header>
+<main>
+  <section>
+    <h2>Workflow definition</h2>
+    <label for="saved">Saved workflows</label><select id="saved"></select>
+    <form id="definition">
+      <label for="name">Workflow name</label><input id="name" maxlength="80" required>
+      <div id="steps"></div>
+      <button id="add-step" type="button">Add step</button>
+      <button id="save" type="submit">Save workflow</button>
+    </form>
+    <output id="definition-error" role="alert"></output>
+  </section>
+  <section>
+    <h2>Run workflow</h2>
+    <form id="run">
+      <label for="goal">Workflow input</label><textarea id="goal" maxlength="4000" required></textarea>
+      <button id="start" type="submit" disabled>Start workflow</button>
+    </form>
+    <output id="run-error" role="alert"></output>
+    <output id="run-status" aria-live="polite"></output>
+    <output id="run-input"></output>
+    <div id="outcomes"></div>
+    <h2>Final result</h2><pre id="final-result"></pre>
+    <h2>Run history</h2><ul id="history"></ul>
+  </section>
+</main>
+<template id="step-template">
+  <fieldset>
+    <legend></legend>
+    <label>Step title<input class="title" required maxlength="80"></label>
+    <label>Agent version<select class="agent" required></select></label>
+    <label>Depends on (comma-separated step IDs)<input class="dependencies"></label>
+    <button type="button" class="remove">Remove step</button>
+  </fieldset>
+</template>
+<script nonce="__CONSOLE_TOKEN__">
+  const token = "__CONSOLE_TOKEN__";
+  const byId = name => document.getElementById(name);
+  let workflows = [];
+  let agents = [];
+  let current = null;
+  let generation = 0;
+  let nextStep = 1;
+  let submitting = false;
+
+  async function api(path, body) {
+    const options = body === undefined ? {} : {
+      method: "POST", headers: {"Content-Type": "application/json", "X-Console-Token": token},
+      body: JSON.stringify(body)
+    };
+    const response = await fetch(path, options);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error);
+    return payload;
+  }
+
+  function addStep(data = {}) {
+    const root = byId("steps");
+    if (root.children.length >= 12) return;
+    const field = byId("step-template").content.firstElementChild.cloneNode(true);
+    while ([...root.children].some(item => item.dataset.id === "step" + nextStep)) nextStep++;
+    field.dataset.id = data.id || "step" + nextStep++;
+    field.querySelector("legend").textContent = field.dataset.id;
+    field.querySelector(".title").value = data.title || "";
+    field.querySelector(".dependencies").value = (data.dependencies || []).join(", ");
+    const select = field.querySelector(".agent");
+    select.replaceChildren(new Option("Select an Agent", ""), ...agents.map(agent =>
+      new Option(agent.name + " · v" + agent.version, agent.id + ":" + agent.version)));
+    if (data.agent_id) select.value = data.agent_id + ":" + data.agent_version;
+    field.querySelector(".remove").onclick = () => field.remove();
+    root.append(field);
+  }
+
+  async function loadHistory(workflow, expected) {
+    const runs = workflow ? await api("/api/workflows/" + workflow.id + "/runs") : [];
+    if (expected !== generation) return;
+    byId("history").replaceChildren(...runs.map(run => {
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      button.textContent = "v" + run.version + " · " + run.status + " · " + run.id.slice(0, 8);
+      button.onclick = () => viewRun(workflow.id, run.id, ++generation).catch(runError);
+      row.append(button);
+      return row;
+    }));
+  }
+
+  function runError(error) { byId("run-error").textContent = error.message; }
+  function definitionError(error) { byId("definition-error").textContent = error.message; }
+
+  async function selectWorkflow() {
+    const expected = ++generation;
+    current = workflows.find(workflow => workflow.id === byId("saved").value);
+    byId("name").value = current?.name || "";
+    byId("steps").replaceChildren();
+    byId("outcomes").replaceChildren();
+    byId("run-status").textContent = "";
+    byId("run-input").textContent = "";
+    byId("final-result").textContent = "";
+    byId("run-error").textContent = "";
+    byId("start").disabled = !current || submitting;
+    byId("save").textContent = current ? "Save new version" : "Save workflow";
+    nextStep = 1;
+    if (current) {
+      current.steps.forEach(step => addStep(step));
+    } else {
+      addStep();
+    }
+    await loadHistory(current, expected);
+  }
+
+  async function refresh(selected = "") {
+    workflows = await api("/api/workflows");
+    byId("saved").replaceChildren(new Option("New workflow", ""), ...workflows.map(item =>
+      new Option(item.name + " · v" + item.version, item.id)));
+    byId("saved").value = selected;
+    await selectWorkflow();
+  }
+
+  async function viewRun(workflow, runId, expected) {
+    const run = await api("/api/workflows/" + workflow + "/runs/" + runId);
+    if (expected !== generation) return;
+    byId("run-status").textContent = "Status: " + run.status + " · Workflow v" + run.version;
+    byId("run-input").textContent = run.goal;
+    byId("outcomes").replaceChildren(...run.steps.map(step => {
+      const group = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = step.title + " · " + step.agent + " v" + step.agent_version +
+        " · " + step.status;
+      const result = document.createElement("pre");
+      result.textContent = step.output || step.failure || "";
+      group.append(title, result);
+      return group;
+    }));
+    byId("final-result").textContent = Object.entries(run.results)
+      .map(([id, result]) => id + "\n" + result).join("\n\n");
+    if (["pending", "in_progress"].includes(run.status)) {
+      setTimeout(() => {
+        if (expected === generation) viewRun(workflow, runId, expected).catch(runError);
+      }, 550);
+    } else {
+      await loadHistory(current, expected);
+    }
+  }
+
+  byId("saved").onchange = () => selectWorkflow().catch(definitionError);
+  byId("add-step").onclick = () => addStep();
+  byId("definition").onsubmit = async event => {
+    event.preventDefault();
+    byId("definition-error").textContent = "";
+    byId("save").disabled = true;
+    try {
+      const steps = [...byId("steps").children].map(field => {
+        const [agent, revision] = field.querySelector(".agent").value.split(":");
+        return {id: field.dataset.id, title: field.querySelector(".title").value,
+          agent_id: agent, agent_version: Number(revision),
+          dependencies: field.querySelector(".dependencies").value.split(",")
+            .map(value => value.trim()).filter(Boolean)};
+      });
+      const body = {name: byId("name").value, steps};
+      if (current) body.base_version = current.version;
+      const saved = await api("/api/workflows" + (current ? "/" + current.id : ""), body);
+      await refresh(saved.id);
+    } catch (error) {
+      definitionError(error);
+    } finally {
+      byId("save").disabled = false;
+    }
+  };
+  byId("run").onsubmit = async event => {
+    event.preventDefault();
+    if (!current || submitting) return;
+    const expected = ++generation;
+    const {id, version} = current;
+    submitting = true;
+    byId("start").disabled = true;
+    byId("run-error").textContent = "";
+    try {
+      const run = await api("/api/workflows/" + id + "/runs", {
+        goal: byId("goal").value, run_id: crypto.randomUUID().replaceAll("-", ""), version
+      });
+      if (expected === generation) await viewRun(id, run.id, expected);
+    } catch (error) {
+      if (expected === generation) runError(error);
+    } finally {
+      submitting = false;
+      byId("start").disabled = !current;
+    }
+  };
+
+  async function initialize() {
+    const registered = await api("/api/agents");
+    agents = (await Promise.all(registered.map(agent =>
+      api("/api/agents/" + agent.id + "/versions")))).flat();
+    await refresh();
+  }
+  initialize().catch(definitionError);
+</script>
+</html>

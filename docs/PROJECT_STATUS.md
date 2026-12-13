@@ -16,6 +16,7 @@
 | M3 Workflow / Coding Agent | 已合并 | 真实 Git 仓库闭环，见 [用户指南](m3-coding-workflow.md) 和 [交付报告](m3-delivery.md) |
 | M4 Multi-Agent | 首个场景已合并 | 真实交付审查和单 Agent 对照，见 [M4 验收](m4-release-review.md) |
 | M5.1 Agent Workspace | 本地验收通过 | 浏览器创建、运行、编辑、历史与重启恢复，见 [本地控制台](m5-agent-console.md) |
+| M5.2 Workflow | 当前产品任务 | 基于 M5.1 的版本化 Agent 串联依赖、运行和历史，见 [Workflow 指南](m5-2-workflow.md) |
 | M6 / V1.0 生产交付 | 本地集成候选已验证 | 安装包校验、备份后续跑、Spring 取消与 [本地负载基线](v1-spring-runtime-smoke.md) 已完成 |
 
 ## Phase 11 当前状态
@@ -35,8 +36,9 @@
 - [PR #136：M5 本地 Agent 控制台](https://github.com/Naxy/Agent-Engineering-Platform/pull/136) 已合入 main，合并提交为 `d813441`。
 - [PR #137：M6 候选包冒烟验收](https://github.com/Naxy/Agent-Engineering-Platform/pull/137) 已合入 main，合并提交为 `df245bd`。
 - [PR #138：M6 本地集成候选](https://github.com/Naxy/Agent-Engineering-Platform/pull/138) 已合入 main，包含取消场景和本地负载基线。
-- [Issue #142：M5.1 Agent Workspace](https://github.com/Naxy/Agent-Engineering-Platform/issues/142) 是当前任务，开发分支为 `codex/m5-1-agent-workspace`。[PR #143](https://github.com/Naxy/Agent-Engineering-Platform/pull/143) 记录产品优先路线，保持独立。
+- [Issue #142：M5.1 Agent Workspace](https://github.com/Naxy/Agent-Engineering-Platform/issues/142) 已通过本地验收。[PR #143](https://github.com/Naxy/Agent-Engineering-Platform/pull/143) 记录产品优先路线，保持独立。
 - [PR #144：M5.1 Agent Workspace](https://github.com/Naxy/Agent-Engineering-Platform/pull/144) 为 Draft，记录本地产品验收与复现步骤。
+- M5.2 在 `codex/m5-2-workflow` 开发，基于 PR #144 的远端 HEAD。
 - [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
 - [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 已解除冻结并合入 main，合并提交为 `40ff61c`。
