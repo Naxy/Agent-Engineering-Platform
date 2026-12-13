@@ -67,3 +67,18 @@ def test_knowledge_store_fts_query_is_literal_not_fts_syntax(tmp_path):
     # FTS operators and punctuation supplied by the user are tokenized and quoted.
     assert store.search('" OR * NEAR(1) travel') == []
     assert store.search("travel policy")
+
+
+
+def test_knowledge_store_search_tokenizes_words_and_hyphens(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite")
+    store.add("Travel policy", "Employees can claim travel expenses with receipts.")
+    assert store.search("travel expenses")
+    assert store.search("travel-expenses") == []
+
+
+@pytest.mark.parametrize("value", ["title\\x00suffix", "content\\x00suffix"])
+def test_knowledge_store_rejects_actual_null_bytes(tmp_path, value):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite")
+    with pytest.raises(ValueError, match="null character"):
+        store.add(value, "valid content")
