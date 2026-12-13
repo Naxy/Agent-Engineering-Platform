@@ -18,7 +18,7 @@ def test_workflow_versions_restart_and_failure_blocking(tmp_path):
 
     def execute(agent, goal, dependencies):
         calls.append((agent["name"], dict(dependencies)))
-        if goal == "fail":
+        if "Workflow goal:\\nfail" in goal:
             raise RuntimeError("Step failed")
         return "sum" if not dependencies else f"Reviewed {dependencies['sum']}"
 
