@@ -29,9 +29,9 @@ All write requests require the console's `X-Console-Token` header and JSON conte
 - `POST /api/knowledge` — create using `{"title":"...","content":"..."}`.
 - `GET /api/knowledge/{document_id}` — retrieve a document.
 - `POST /api/knowledge/{document_id}` — update title/content.
-- `DELETE /api/knowledge/{document_id}` — delete document and FTS entries.
+- `DELETE /api/knowledge/{document_id}` — delete document and FTS entries.\n- `POST /api/knowledge-search` — authenticated search preview using `{"query":"...","limit":5}`.
 
-The API accepts only JSON objects with the documented fields. No filesystem paths or remote URLs are accepted.
+The API accepts only JSON objects with the documented fields. Search limits are integers from 1 to 10. No filesystem paths or remote URLs are accepted.
 
 ## Agent usage
 
@@ -45,7 +45,7 @@ Search results are untrusted reference content. Agent system instructions remain
 
 ## Remaining product acceptance
 
-- Add a visible Knowledge Base management panel to the browser UI.
+- Browser Knowledge Base page at `/knowledge`: create, list, edit, delete and search preview.
 - Add HTTP API tests for CRUD authentication, validation and status codes.
 - Add Agent-level integration test proving only bound Agents can search and returned source IDs/titles reach the model.
 - Run focused and full pytest plus Ruff; record tested SHA and actual results.
