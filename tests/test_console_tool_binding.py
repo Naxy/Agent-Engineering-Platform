@@ -49,8 +49,6 @@ def test_console_tool_catalog_contains_only_host_owned_tools():
         "github_get_pull_request",
         "github_list_pull_request_files",
         "github_read_repository_file",
-        "memory_search",
-        "memory_save",
     }
     schemas = registry.schemas({"calculator"})
     assert [item["function"]["name"] for item in schemas] == ["calculator"]
