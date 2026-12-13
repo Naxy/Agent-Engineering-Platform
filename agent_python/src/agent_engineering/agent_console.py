@@ -185,7 +185,7 @@ class AgentConsole:
         tool_names = tuple(tools)
         if len(set(tool_names)) != len(tool_names):
             raise ValueError("tool names must be unique")
-        unknown = set(tool_names) - build_console_tool_registry().names
+        unknown = set(tool_names) - (build_console_tool_registry().names | {"memory_search", "memory_save"})
         if unknown:
             raise ValueError(f"unknown tools: {', '.join(sorted(unknown))}")
         name = _value(name, 80)
