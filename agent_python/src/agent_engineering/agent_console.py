@@ -120,7 +120,8 @@ class AgentConsole:
     def _workflow_step(self, definition: dict, goal: str, dependencies: Mapping[str, str]) -> str:
         provider = self.provider()
         agent = AsyncAgent(
-            provider=_AsyncProvider(provider), tools=build_console_tool_registry(),
+            provider=_AsyncProvider(provider),
+            tools=build_console_tool_registry(knowledge=self.knowledge),
             allowed_tools=definition["tools"], system_prompt=definition["instructions"],
         )
         prompt = goal if not dependencies else json.dumps({
@@ -323,7 +324,7 @@ class AgentConsole:
                             continue
                         agent = AsyncAgent(
                             provider=_AsyncProvider(self.provider()),
-                            tools=build_console_tool_registry(),
+                            tools=build_console_tool_registry(knowledge=self.knowledge),
                             system_prompt=definition.instructions,
                             allowed_tools=definition.tools,
                             checkpoint_store=SQLiteFencedCheckpointStore(database),
