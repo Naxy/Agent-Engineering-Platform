@@ -20,12 +20,12 @@
 | --- | --- | --- |
 | Agent 生命周期 | 浏览器注册、绑定和运行，本地测试覆盖版本、取消和历史 | 在目标配置复测完整管理流程 |
 | Workflow 生命周期 | 浏览器建立三步依赖、执行、查看结果和重开历史 | 联调过程中断与恢复 |
-| Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 本轮实时模型对照与统一入口的 Trace 验收 |
+| Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 同一任务的实时模型多角色与单 Agent 对照 |
 | Tool / MCP | 浏览器显式绑定知识与记忆工具；M5.3 GitHub 只读工具本地证据 | MCP 注册、授权和失败路径的产品演示 |
-| Context / Memory / RAG | 浏览器新增、编辑、检索和删除；Agent 与 Workflow 使用相同来源和记忆 | 实时模型上下文与引用验收 |
+| Context / Memory / RAG | 浏览器新增、编辑、检索和删除；Agent 与 Workflow 使用相同来源和记忆 | 在目标模型配置变更后复测 |
 | Runtime | Workflow 结果持久化并可在浏览器重开；[Spring 冒烟](v1-spring-runtime-smoke.md)已有本地取消和负载证据 | 在目标配置复测预算、审计和恢复 |
-| 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | Coding Agent 和 Trace 是否可在统一界面闭环 |
-| 发布和演示 | [现有 wheel 与 Coding Agent 冒烟](v1-release-smoke.md)提供安装、失败后修复及备份续跑步骤 | 目标环境部署、回滚及完整演示 |
+| 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | 从统一界面发起 Coding Agent 及审批 |
+| 发布和演示 | [现有 wheel 与 Coding Agent 冒烟](v1-release-smoke.md)提供安装、失败后修复及备份续跑步骤 | 正式发布、完整部署演示及发布标签 |
 
 
 ## 本地测试
@@ -46,3 +46,17 @@ GitHub PR Head `c6a11f525c9e0ee0bdb221bf787b8aefad182034` 的六个提交已通�
 使用项目根目录的模型配置与独立测试数据，通过 Chrome 创建并编辑知识文档、保存 Agent 记忆，以及分别发起 Agent 和 Workflow 运行。两次运行均观察到实时模型调用 `knowledge_search` 和 `memory_search`，输出包含两个分别保存在文档和记忆中的标记，并引用与预览完全一致的来源 ID。删除文档后，浏览器搜索无结果。
 
 本地部署与回滚演练使用 `d3424bf` 和 `c6a11f5` 分别构建的 wheel，在两个隔离环境依次启动主干、候选版和主干，共用一份临时 SQLite 数据目录。候选版能读取旧版 Agent 与文档，回滚后能读取两版文档及候选版已完成的运行。Workflow 到知识库的链接随版本切换出现和消失。目标环境为本机，未接触生产。
+
+## Coding Agent、Workflow、Multi-Agent 与 Trace
+
+代码和发布冒烟脚本受测提交为 `e33b3fc6ebb7a821f7bdc61215aeef25269375ae`。复现使用 [候选包冒烟](v1-release-smoke.md) 的同一命令。
+
+- 安装后的 Coding Agent 在独立 Git 工作副本完成失败到通过的修复。将两个运行 ID、退出码和验收状态作为 Workflow 输入，Implementation 和 Validation 并行执行，Reviewer 在上游结果提交后汇总。冒烟验证三个步骤的成功 Trace 和运行 ID，重启控制台后再次核对。
+- 使用项目实时模型在 Chrome 复测三角色审查。汇总保留两个 Coding Agent 运行 ID 与验收状态，浏览器重新打开历史后保留三条步骤 Trace。Coding Agent 的启动和审批仍使用命令行，交付摘要由操作者传给 Workflow。
+- 在同一临时 SQLite 数据副本依次运行 Trace 候选版、PR #153 wheel 和 Trace 候选版。回滚后 Workflow 内容可读，重新升级后三条 Trace 均读回。
+
+## 本地发布候选
+
+候选 wheel 为 `agent_engineering_platform-0.1.0-py3-none-any.whl`，SHA-256 为 `bc97bdfd550bebf548c646ebcb5b718ee7a3db4082828c20f48c8f714ef54368`。隔离安装后 82 个 Python 和 HTML 文件与受测源码一致。安装、重启、交付审查和回滚均在本机验证。集成分支专项 15 项通过，Ruff 通过，全量 916 项通过、14 项跳过。
+
+本地候选保留现有包版本。正式发布标签仍待确认，MCP 授权的产品演示及剩余验收项继续以 Issue #152 跟踪。
