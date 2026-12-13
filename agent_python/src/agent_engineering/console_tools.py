@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import math
 import operator
 from datetime import UTC, datetime
 
 from agent_engineering.async_tools import AsyncFunctionTool, AsyncToolRegistry
+from agent_engineering.github_readonly_tools import GitHubReadOnlyClient
 
 _MAX_EXPRESSION_CHARS = 200
 _MAX_AST_NODES = 64
@@ -80,6 +82,7 @@ async def _utc_time_tool() -> str:
 def build_console_tool_registry() -> AsyncToolRegistry:
     """Create a fresh registry of the tools approved for local-console Agents."""
     registry = AsyncToolRegistry()
+    github = GitHubReadOnlyClient()
     registry.register(AsyncFunctionTool(
         name="calculator",
         description="Evaluate a bounded arithmetic expression. No code or shell execution.",
@@ -90,6 +93,84 @@ def build_console_tool_registry() -> AsyncToolRegistry:
             "additionalProperties": False,
         },
         handler=_calculate_tool,
+    ))
+    async def list_open_pull_requests(repository: str, per_page: int = 20) -> list[dict]:
+        return await asyncio.to_thread(github.list_open_pull_requests, repository, per_page)
+
+    async def get_pull_request(repository: str, pull_number: int) -> dict:
+        return await asyncio.to_thread(github.get_pull_request, repository, pull_number)
+
+    async def list_pull_request_files(repository: str, pull_number: int) -> list[dict]:
+        return await asyncio.to_thread(github.list_pull_request_files, repository, pull_number)
+
+    async def read_repository_file(repository: str, path: str, ref: str = "") -> dict:
+        return await asyncio.to_thread(github.read_repository_file, repository, path, ref)
+
+    registry.register(AsyncFunctionTool(
+        name="github_list_open_pull_requests",
+        description=(
+            "List open pull requests from an explicitly allowlisted "
+            "GitHub repository (read-only)."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "repository": {"type": "string"},
+                "per_page": {"type": "integer", "minimum": 1, "maximum": 20},
+            },
+            "required": ["repository"],
+            "additionalProperties": False,
+        },
+        handler=list_open_pull_requests,
+    ))
+    registry.register(AsyncFunctionTool(
+        name="github_get_pull_request",
+        description=(
+            "Read metadata and description for one pull request "
+            "in an allowlisted repository."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "repository": {"type": "string"},
+                "pull_number": {"type": "integer", "minimum": 1},
+            },
+            "required": ["repository", "pull_number"],
+            "additionalProperties": False,
+        },
+        handler=get_pull_request,
+    ))
+    registry.register(AsyncFunctionTool(
+        name="github_list_pull_request_files",
+        description="List changed file names and change counts for one pull request (read-only).",
+        parameters={
+            "type": "object",
+            "properties": {
+                "repository": {"type": "string"},
+                "pull_number": {"type": "integer", "minimum": 1},
+            },
+            "required": ["repository", "pull_number"],
+            "additionalProperties": False,
+        },
+        handler=list_pull_request_files,
+    ))
+    registry.register(AsyncFunctionTool(
+        name="github_read_repository_file",
+        description=(
+            "Read a UTF-8 text file from an allowlisted GitHub repository "
+            "and optional ref (read-only)."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "repository": {"type": "string"},
+                "path": {"type": "string"},
+                "ref": {"type": "string"},
+            },
+            "required": ["repository", "path"],
+            "additionalProperties": False,
+        },
+        handler=read_repository_file,
     ))
     registry.register(AsyncFunctionTool(
         name="get_utc_time",
@@ -106,6 +187,10 @@ def list_console_tools() -> list[dict]:
     descriptions = {
         "calculator": "Safe arithmetic for totals, ratios, and simple calculations.",
         "get_utc_time": "Read the current UTC time.",
+        "github_list_open_pull_requests": "List open PRs in a host-allowlisted GitHub repository.",
+        "github_get_pull_request": "Read one pull request description and metadata.",
+        "github_list_pull_request_files": "Read the changed-file summary for one pull request.",
+        "github_read_repository_file": "Read a bounded UTF-8 file from an allowlisted repository.",
     }
     return [
         {

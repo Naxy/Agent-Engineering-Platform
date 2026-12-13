@@ -42,7 +42,14 @@ def test_calculator_rejects_code_and_unbounded_expressions(expression):
 
 def test_console_tool_catalog_contains_only_host_owned_tools():
     registry = build_console_tool_registry()
-    assert registry.names == {"calculator", "get_utc_time"}
+    assert registry.names == {
+        "calculator",
+        "get_utc_time",
+        "github_list_open_pull_requests",
+        "github_get_pull_request",
+        "github_list_pull_request_files",
+        "github_read_repository_file",
+    }
     schemas = registry.schemas({"calculator"})
     assert [item["function"]["name"] for item in schemas] == ["calculator"]
 
@@ -92,7 +99,14 @@ def test_console_http_exposes_catalog_and_persists_tool_bindings(tmp_path):
 
             status, catalog = request("/api/tools")
             assert status == 200
-            assert {item["name"] for item in catalog} == {"calculator", "get_utc_time"}
+            assert {item["name"] for item in catalog} == {
+                "calculator",
+                "get_utc_time",
+                "github_list_open_pull_requests",
+                "github_get_pull_request",
+                "github_list_pull_request_files",
+                "github_read_repository_file",
+            }
             status, agent = request(
                 "/api/agents",
                 {"name": "Math", "instructions": "Use the calculator", "tools": ["calculator"]},
