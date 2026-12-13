@@ -7,7 +7,9 @@ PACKAGE = ROOT / "agent_python" / "src" / "agent_engineering"
 def test_agent_console_links_to_workflows_and_knowledge_base() -> None:
     page = (PACKAGE / "agent_console.html").read_text(encoding="utf-8")
     assert 'href="/workflows"' in page
+    assert 'href="/runs"' in page
     assert 'href="/knowledge"' in page
+    assert 'href="/runs"' in page
 
 
 def test_workflow_console_links_to_agent_and_knowledge_base() -> None:
