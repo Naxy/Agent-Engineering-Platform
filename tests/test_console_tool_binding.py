@@ -49,6 +49,7 @@ def test_console_tool_catalog_contains_only_host_owned_tools():
         "github_get_pull_request",
         "github_list_pull_request_files",
         "github_read_repository_file",
+        "knowledge_search",
     }
     schemas = registry.schemas({"calculator"})
     assert [item["function"]["name"] for item in schemas] == ["calculator"]
@@ -106,6 +107,7 @@ def test_console_http_exposes_catalog_and_persists_tool_bindings(tmp_path):
                 "github_get_pull_request",
                 "github_list_pull_request_files",
                 "github_read_repository_file",
+                "knowledge_search",
             }
             status, agent = request(
                 "/api/agents",
