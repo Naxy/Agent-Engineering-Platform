@@ -169,11 +169,11 @@ def test_console_registry_exposes_only_fixed_github_read_tools(monkeypatch):
         "github_list_pull_request_files",
         "github_read_repository_file",
         "knowledge_search",
-        "memory_search",
-        "memory_save",
     }
     assert registry.names == expected
-    assert {item["name"] for item in list_console_tools()} == expected
+    assert {item["name"] for item in list_console_tools()} == (
+        expected | {"memory_search", "memory_save"}
+    )
     assert registry.schemas({"github_read_repository_file"})[0]["function"]["name"] == (
         "github_read_repository_file"
     )
