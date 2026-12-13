@@ -138,6 +138,7 @@ def test_console_http_exposes_catalog_and_persists_tool_bindings(tmp_path):
                 "github_get_pull_request",
                 "github_list_pull_request_files",
                 "github_read_repository_file",
+                "knowledge_search",
                 "memory_search",
                 "memory_save",
             }
