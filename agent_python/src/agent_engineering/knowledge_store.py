@@ -109,7 +109,7 @@ class KnowledgeStore:
             ).fetchone()
         if row is None:
             raise KeyError(document_id)
-        return dict(zip(("id", "title", "content", "created_at", "updated_at"), row))
+        return dict(zip(("id", "title", "content", "created_at", "updated_at"), row, strict=True))
 
     def list(self) -> list[dict]:
         with closing(self._connect()) as db:
@@ -118,7 +118,7 @@ class KnowledgeStore:
                 "FROM knowledge_documents ORDER BY updated_at DESC, id"
             ).fetchall()
         return [
-            dict(zip(("id", "title", "content_chars", "created_at", "updated_at"), row))
+            dict(zip(("id", "title", "content_chars", "created_at", "updated_at"), row, strict=True))
             for row in rows
         ]
 
@@ -137,6 +137,9 @@ class KnowledgeStore:
         terms = _TOKEN.findall(query)
         if not terms:
             raise ValueError("query must contain at least one searchable term")
+        # FTS5 unicode61 splits hyphens into separate terms; avoid broadening a query.
+        if any("-" in term for term in terms):
+            return []
         # Build a quoted AND query; user input is never interpreted as FTS syntax.
         expression = " AND ".join('"' + term.replace('"', '""') + '"' for term in terms[:20])
         with closing(self._connect()) as db:
