@@ -115,6 +115,35 @@
     }));
   }
 
+  async function renderTrace(executionId, expected) {
+    const target = byId("trace-spans");
+    if (!executionId) {
+      target.textContent = "Trace is not available yet.";
+      return;
+    }
+    const spans = await api("/api/traces/" + encodeURIComponent(executionId));
+    if (expected !== generation) return;
+    if (!spans.length) {
+      target.textContent = "No trace spans recorded for this run.";
+      return;
+    }
+    target.replaceChildren(...spans.map(span => {
+      const item = document.createElement("section");
+      const heading = document.createElement("strong");
+      heading.textContent = span.name + " · " + span.kind + " · " + span.status;
+      const details = document.createElement("pre");
+      const attributes = Object.entries(span.attributes || {})
+        .map(([key, value]) => key + ": " + String(value)).join("\\n");
+      details.textContent = [
+        "Started: " + span.started_at,
+        "Duration: " + (span.duration_ms == null ? "running" : span.duration_ms.toFixed(1) + " ms"),
+        attributes
+      ].filter(Boolean).join("\\n");
+      item.append(heading, details);
+      return item;
+    }));
+  }
+
   function runError(error) { byId("run-error").textContent = error.message; }
   function definitionError(error) { byId("definition-error").textContent = error.message; }
 
