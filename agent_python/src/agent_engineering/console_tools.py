@@ -108,7 +108,10 @@ def build_console_tool_registry() -> AsyncToolRegistry:
 
     registry.register(AsyncFunctionTool(
         name="github_list_open_pull_requests",
-        description="List open pull requests from an explicitly allowlisted GitHub repository (read-only).",
+        description=(
+            "List open pull requests from an explicitly allowlisted "
+            "GitHub repository (read-only)."
+        ),
         parameters={
             "type": "object",
             "properties": {
@@ -122,7 +125,10 @@ def build_console_tool_registry() -> AsyncToolRegistry:
     ))
     registry.register(AsyncFunctionTool(
         name="github_get_pull_request",
-        description="Read metadata and description for one pull request in an allowlisted repository.",
+        description=(
+            "Read metadata and description for one pull request "
+            "in an allowlisted repository."
+        ),
         parameters={
             "type": "object",
             "properties": {
@@ -150,7 +156,10 @@ def build_console_tool_registry() -> AsyncToolRegistry:
     ))
     registry.register(AsyncFunctionTool(
         name="github_read_repository_file",
-        description="Read a UTF-8 text file from an allowlisted GitHub repository and optional ref (read-only).",
+        description=(
+            "Read a UTF-8 text file from an allowlisted GitHub repository "
+            "and optional ref (read-only)."
+        ),
         parameters={
             "type": "object",
             "properties": {
