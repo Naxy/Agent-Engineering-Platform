@@ -77,7 +77,7 @@ def test_knowledge_store_search_tokenizes_words_and_hyphens(tmp_path):
     assert store.search("travel-expenses") == []
 
 
-@pytest.mark.parametrize("value", ["title\\x00suffix", "content\\x00suffix"])
+@pytest.mark.parametrize("value", ["title\x00suffix", "content\x00suffix"])
 def test_knowledge_store_rejects_actual_null_bytes(tmp_path, value):
     store = KnowledgeStore(tmp_path / "knowledge.sqlite")
     with pytest.raises(ValueError, match="null character"):
