@@ -324,44 +324,6 @@ def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path)
     assert provider.results
     assert any(document["id"] in item for item in provider.results)
 
-def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path):
-    class WorkflowKnowledgeProvider:
-        def __init__(self):
-            self.results = []
-
-        def complete(self, messages, tools=()):
-            names = tuple(item["function"]["name"] for item in tools)
-            if "knowledge_search" in names and not self.results:
-                return Message(
-                    role="assistant",
-                    tool_calls=(
-                        ToolCall(
-                            id="workflow-knowledge-1",
-                            name="knowledge_search",
-                            arguments={"query": "supplier delivery acceptance"},
-                        ),
-                    ),
-                )
-            self.results.extend(
-                message.content for message in messages if message.role == "tool"
-            )
-            return Message(role="assistant", content="Source-grounded workflow result.")
-
-    provider = WorkflowKnowledgeProvider()
-    console = AgentConsole(tmp_path, lambda: provider, profile="test")
-    document = console.knowledge.add(
-        "Supplier SOP", "Supplier delivery is accepted after quality inspection."
-    )
-    result = console._workflow_step(
-        {"tools": ["knowledge_search"], "instructions": "Use knowledge_search."},
-        "How is supplier delivery accepted?",
-        {},
-    )
-    assert result == "Source-grounded workflow result."
-    assert provider.results
-    assert any(document["id"] in item for item in provider.results)
-
-
 def test_knowledge_search_results_are_untrusted_prompt_context():
     prompt = AgentConsole._memory_prompt(
         "Answer from the workspace knowledge base.", ("knowledge_search",),
