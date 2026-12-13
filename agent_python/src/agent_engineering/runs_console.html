@@ -87,7 +87,7 @@ async function inspect(item){
    "Started: "+span.started_at,
    "Duration: "+(span.duration_ms==null?"running":span.duration_ms.toFixed(1)+" ms"),
    ...Object.entries(span.attributes||{}).map(([key,value])=>key+": "+String(value))
-  ].join("\\n");
+  ].join("\n");
   entry.append(title,metadata);return entry;
  }));
 }
