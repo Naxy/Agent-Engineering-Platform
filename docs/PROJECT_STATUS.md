@@ -40,7 +40,8 @@
 - [Issue #142：M5.1 Agent Workspace](https://github.com/Naxy/Agent-Engineering-Platform/issues/142) 已通过本地验收。[PR #143](https://github.com/Naxy/Agent-Engineering-Platform/pull/143) 记录产品优先路线，保持独立。
 - [PR #144：M5.1 Agent Workspace](https://github.com/Naxy/Agent-Engineering-Platform/pull/144) 已合入 main，合并提交 `9927ebc`。
 - [PR #145：M5.2 浏览器 Workflow](https://github.com/Naxy/Agent-Engineering-Platform/pull/145) 已合入 main，合并提交 `44f197d`；补充步骤级任务输入回归测试的代码已提交，但该新增测试尚未在本环境执行。
-- [Issue #146：M5.3 GitHub 只读工具](https://github.com/Naxy/Agent-Engineering-Platform/issues/146) 已启动，开发分支 `codex/m5-3-github-readonly-tools`。远程 CI 未运行。- [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
+- [Issue #146：M5.3 GitHub 只读工具](https://github.com/Naxy/Agent-Engineering-Platform/issues/146) 已启动，开发分支 `codex/m5-3-github-readonly-tools`。远程 CI 未运行。
+- [PR #130：Phase 11.3-C1](https://github.com/Naxy/Agent-Engineering-Platform/pull/130) 已合入 main，合并提交为 `29d09e9`。
 - [PR #131：治理 V2.0](https://github.com/Naxy/Agent-Engineering-Platform/pull/131) 已于北京时间 2026-12-09 21:53 合入远端 main。
 - [PR #132：Phase 11.3-C2](https://github.com/Naxy/Agent-Engineering-Platform/pull/132) 已解除冻结并合入 main，合并提交为 `40ff61c`。
 - [PR #133](https://github.com/Naxy/Agent-Engineering-Platform/pull/133) 已合入 main，合并提交为 `e0c8ed4`。
