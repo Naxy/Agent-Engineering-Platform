@@ -24,7 +24,7 @@
 | Tool / MCP | 浏览器显式绑定知识与记忆工具；M5.3 GitHub 只读工具本地证据 | MCP 注册、授权和失败路径的产品演示 |
 | Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
 | Runtime | Workflow 结果持久化并可在浏览器重开；[Spring 冒烟](v1-spring-runtime-smoke.md)已有本地取消和负载证据 | 在目标配置复测预算、审计和恢复 |
-| 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | Coding Agent 和 Trace 是否可在统一界面闭环 |
+| 统一 API / UI | 三个控制台的六条导航及 Memory/RAG 浏览器联调通过；本 PR 新增 Workflow Trace 查询 API 和执行轨迹面板 | Coding Agent 与统一 Trace 的完整端到端验收待完成 |
 | 发布和演示 | [现有 wheel 与 Coding Agent 冒烟](v1-release-smoke.md)提供安装、失败后修复及备份续跑步骤 | 目标环境部署、回滚及完整演示 |
 
 
@@ -48,3 +48,13 @@ PR 的 GitHub Actions Run `49107095758` 对应较早提交 `59648b3`，标记为
 使用项目根目录的模型配置与独立测试数据，通过 Chrome 创建并编辑知识文档、保存 Agent 记忆，以及分别发起 Agent 和 Workflow 运行。两次运行均观察到实时模型调用 `knowledge_search` 和 `memory_search`，输出包含两个分别保存在文档和记忆中的标记，并引用与预览完全一致的来源 ID。删除文档后，浏览器搜索无结果。
 
 本地部署与回滚演练使用 `d3424bf` 和 `c6a11f5` 分别构建的 wheel，在两个隔离环境依次启动主干、候选版和主干，共用一份临时 SQLite 数据目录。候选版能读取旧版 Agent 与文档，回滚后能读取两版文档及候选版已完成的运行。Workflow 到知识库的链接随版本切换出现和消失。目标环境为本机，未接触生产。PR 后续 `153a04e` 与 `ba90b0f` 仅更新验收文档，不改变受测代码。
+
+
+## M6 增量：Workflow 执行轨迹可视化（PR #153 后续提交）
+
+- Workflow 运行使用现有 `SQLiteTraceStore`，与 Workflow 的 SQLite 数据库共用本地持久化文件。
+- Multi-Agent Coordinator 在 Workflow 执行期间记录执行级、调度级和任务级 spans；Tracing 失败不改变任务结果。
+- Workflow run API 返回关联的 `execution_id`；新增只读 `GET /api/traces/{trace_id}`，只返回已由 TraceSpan 安全边界处理的字段。
+- Workflow 浏览器页面展示 span 名称、类型、状态、开始时间、耗时和脱敏属性；所有内容使用 DOM `textContent` 渲染。
+- 新增测试覆盖 SQLite 持久化、父子 span 关联、HTTP 查询脱敏和浏览器安全渲染。
+- 本增量尚未在 Windows 环境运行 pytest / Ruff，也尚未完成真实浏览器回归；不得标记为通过。
