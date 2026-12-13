@@ -18,3 +18,5 @@ htmlcov/
 .vscode/
 .DS_Store
 AEPMUTEX.LCK
+# Local Agent Workspace runtime data (SQLite stores, tool arguments, sandbox scratch).
+.agent-workspace/

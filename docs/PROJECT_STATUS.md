@@ -52,6 +52,13 @@
 - [Issue #152：M6 V1.0 产品验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/152) 持续跟踪八项能力验收。 [PR #153](https://github.com/Naxy/Agent-Engineering-Platform/pull/153) 已合并（`7e0c929`）：三个控制台导航统一，Knowledge Base 保存刷新问题修复；候选代码通过 Chrome 实时模型 Memory/RAG 联调和本机 wheel 升级回滚演练，见 [M6 验收记录](m6-product-acceptance.md)。[PR #154](https://github.com/Naxy/Agent-Engineering-Platform/pull/154) 实现 Agent 与 Workflow 统一运行历史，并新增 Workflow Trace 持久化、只读查询 API 和运行详情轨迹面板；Windows 本地专项、Ruff、全量 pytest 和 Chrome 统一运行历史验收已通过，见 [M6 验收记录](m6-product-acceptance.md)。
 - PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过。M6 候选分支已补齐真实浏览器链路证据，实时模型复测已通过。
 
+## 公开发布安全审查（2026-12-13）
+
+- 报告：[公开发布安全审查报告](security/PUBLIC_RELEASE_SECURITY_AUDIT.md)；分支 `security/public-release-audit`。
+- 结论：P0 = 0；P1 已修复 2 项（`.agent-workspace/` 未忽略、Actions 未声明 `permissions`）；剩余 P1 为 License 决策，需 Jon 确认后方可切换仓库可见性。
+- 全量历史（1443 提交 / 7213 blob / 248 引用 + 147 PR head）扫描 0 敏感命中，本地两个未入库密钥经字面值定点搜索确认从未进入历史；因此未执行历史重写，作为有理由的裁剪待 Jon 确认。
+- 验收：922 通过 / 14 环境跳过；Ruff 通过；依赖 0 CVE。仓库可见性未改动，仍为 Private。
+
 ## 已知项目约束
 
 - GitHub Actions 的 M5.1、M5.2 合并提交及 M5.3 PR 分别触发 Run `49082164431`、`49082221348`、`49083215377`，均显示 failure，但对应 job 没有可见执行步骤且日志不可用；根因未确认，不能将其解释为测试失败或通过。需要本地验收并记录 OS、Python、Java/Maven、Docker、SQLite、命令、跳过原因和受测 SHA。
