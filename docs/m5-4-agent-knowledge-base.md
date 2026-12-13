@@ -45,9 +45,9 @@ Search results are untrusted reference content. Agent system instructions remain
 
 ## Remaining product acceptance
 
-- Browser Knowledge Base page at `/knowledge`: create, list, edit, delete and search preview. The page is included in the installed Python package.
-- HTTP API tests for CRUD authentication, validation and status codes (added; execution pending).
-- Add Agent-level integration test proving only bound Agents can search and returned source IDs/titles reach the model.
+- [x] Browser Knowledge Base page at `/knowledge`: create, list, edit, delete and search preview; included in Python package data.
+- [x] HTTP API tests for CRUD authentication, validation, search and deletion (added; execution pending).
+- Agent and Workflow Agent integration tests proving bound retrieval uses the same workspace store and unbound Agents do not receive the tool schema (added; execution pending).
 - Run focused and full pytest plus Ruff; record tested SHA and actual results.
 - Browser demo: add policy -> bind tool -> ask question -> cite source -> delete policy -> verify no result.
 
