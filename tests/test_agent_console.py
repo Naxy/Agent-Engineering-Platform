@@ -134,7 +134,7 @@ def test_memory_http_api_is_agent_scoped_and_supports_search_and_delete(tmp_path
             assert status == 200 and found[0]["id"] == saved["id"]
             status, deleted = request(first_path + "/" + saved["id"], method="DELETE")
             assert status == 200 and deleted["deleted"] is True
-            assert request(first_path + "/search", {"query": "product first"})[1] == []
+            assert request(first_path + "/search", {"query": "product first"}, "POST")[1] == []
         finally:
             server.shutdown()
             thread.join(timeout=5)
