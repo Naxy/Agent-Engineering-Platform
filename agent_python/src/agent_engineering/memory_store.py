@@ -104,8 +104,8 @@ class SQLiteMemoryStore:
         with closing(self._connect()) as db:
             rows = db.execute(
                 "SELECT * FROM agent_memories WHERE agent_id = ? "
-                "AND (content LIKE ? ESCAPE '\\\\' OR source LIKE ? ESCAPE '\\\\') "
-                "ORDER BY CASE WHEN content LIKE ? ESCAPE '\\\\' THEN 0 ELSE 1 END, "
+                "AND (content LIKE ? ESCAPE '!' OR source LIKE ? ESCAPE '!') "
+                "ORDER BY CASE WHEN content LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, "
                 "created_at DESC, id LIMIT ?",
                 (agent_id, f"%{escaped}%", f"%{escaped}%", f"%{escaped}%", limit),
             ).fetchall()
