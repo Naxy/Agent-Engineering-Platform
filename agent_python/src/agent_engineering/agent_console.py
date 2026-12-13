@@ -27,6 +27,7 @@ from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
 from agent_engineering.models import Message, ToolCall
+from agent_engineering.knowledge_store import KnowledgeStore
 from agent_engineering.provider import LLMProvider, OpenAICompatibleChatClient
 from agent_engineering.queue import (
     InterventionConflict,
@@ -40,6 +41,7 @@ _ID = re.compile(r"[a-f0-9]{32}")
 _AGENT_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/runs(?:/([a-f0-9]{32}))?")
 _VERSION_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/versions")
 _WORKFLOW_ROUTE = re.compile(r"/api/workflows/([a-f0-9]{32})(/runs)?(?:/([a-f0-9]{32}))?")
+_KNOWLEDGE_ROUTE = re.compile(r"/api/knowledge(?:/([a-f0-9]{32}))?")
 _LOG = logging.getLogger(__name__)
 
 
@@ -107,6 +109,7 @@ class AgentConsole:
         self.workflows = WorkflowConsole(
             self.directory / "workflows.sqlite", self._workflow_definition, self._workflow_step,
         )
+        self.knowledge = KnowledgeStore(self.directory / "knowledge.sqlite")
 
     def _workflow_definition(self, agent_id: str, version: int) -> dict:
         for definition in self.versions(agent_id):
@@ -448,9 +451,23 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         route = _AGENT_ROUTE.fullmatch(self.path)
         version_route = _VERSION_ROUTE.fullmatch(self.path)
         workflow_route = _WORKFLOW_ROUTE.fullmatch(self.path)
+        knowledge_route = _KNOWLEDGE_ROUTE.fullmatch(self.path)
         try:
             if self.path == "/api/workflows" or workflow_route:
                 self._workflow_api(workflow_route)
+            elif knowledge_route and knowledge_route[1] is None and self.command == "GET":
+                self._json(200, console.knowledge.list())
+            elif knowledge_route and knowledge_route[1] is None and self.command == "POST":
+                body = self._body({"title", "content"})
+                self._json(201, console.knowledge.add(**body))
+            elif knowledge_route and knowledge_route[1] and self.command == "GET":
+                self._json(200, console.knowledge.get(knowledge_route[1]))
+            elif knowledge_route and knowledge_route[1] and self.command == "POST":
+                body = self._body({"title", "content"})
+                self._json(200, console.knowledge.update(knowledge_route[1], **body))
+            elif knowledge_route and knowledge_route[1] and self.command == "DELETE":
+                console.knowledge.delete(knowledge_route[1])
+                self._json(200, {"deleted": True})
             elif self.path == "/api/configuration" and self.command == "GET":
                 self._json(200, console.model_configuration)
             elif self.path == "/api/tools" and self.command == "GET":
