@@ -6,7 +6,7 @@ M5.4 introduces a local, source-grounded knowledge base for the Agent Workspace.
 
 - SQLite FTS5-backed document store.
 - Create, list, retrieve, update and delete plain-text/Markdown documents through the loopback console API.
-- `knowledge_search` Agent tool; it is available only when explicitly selected in an immutable Agent definition.
+- `knowledge_search` Agent tool; it is available only when explicitly selected in an immutable Agent definition. Console Agents, Workflow Agents and the browser UI share the same workspace database.
 - Search results contain stable source IDs, titles and bounded excerpts.
 - No external vector service, embeddings, URL ingestion, binary documents or cross-tenant claims.
 
@@ -45,8 +45,8 @@ Search results are untrusted reference content. Agent system instructions remain
 
 ## Remaining product acceptance
 
-- Browser Knowledge Base page at `/knowledge`: create, list, edit, delete and search preview.
-- Add HTTP API tests for CRUD authentication, validation and status codes.
+- Browser Knowledge Base page at `/knowledge`: create, list, edit, delete and search preview. The page is included in the installed Python package.
+- HTTP API tests for CRUD authentication, validation and status codes (added; execution pending).
 - Add Agent-level integration test proving only bound Agents can search and returned source IDs/titles reach the model.
 - Run focused and full pytest plus Ruff; record tested SHA and actual results.
 - Browser demo: add policy -> bind tool -> ask question -> cite source -> delete policy -> verify no result.
