@@ -48,7 +48,7 @@
 
 ## 已知项目约束
 
-- GitHub Actions 当前受账户计费限制，未运行的远程 CI 必须标记为未运行；使用本地验收并记录 OS、Python、Java/Maven、Docker、SQLite、命令、跳过原因和受测 SHA。
+- GitHub Actions 的 M5.1、M5.2 合并提交及 M5.3 PR 分别触发 Run `49082164431`、`49082221348`、`49083215377`，均显示 failure，但对应 job 没有可见执行步骤且日志不可用；根因未确认，不能将其解释为测试失败或通过。需要本地验收并记录 OS、Python、Java/Maven、Docker、SQLite、命令、跳过原因和受测 SHA。
 - 当前 SQLite/Worker 方案以单机或单主机可靠执行为边界，不宣称多主机分布式调度。
 - 合并 main、生产部署、破坏性操作、重大架构/安全范围变更仍需 Jon 明确授权。
 - P2 未来扩展进入技术债，不自动插入当前阶段。
