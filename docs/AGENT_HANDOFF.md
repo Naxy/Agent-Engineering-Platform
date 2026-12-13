@@ -1,7 +1,7 @@
 # Agent Handoff — Agent Engineering Platform
 
 **Repository:** `Naxy/Agent-Engineering-Platform`  
-**Local workspace:** `C:\Users\wangx\Projects\Agent-Engineering-Platform`  
+**Local workspace:** `<local-workspace>`  
 **Canonical entry point:** this file  
 **Live snapshot:** [Project Status](PROJECT_STATUS.md)
 
