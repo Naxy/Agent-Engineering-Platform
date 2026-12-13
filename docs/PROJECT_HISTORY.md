@@ -5,7 +5,7 @@
 # Agent Engineering Platform 项目状态
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
-- 本地工程：`C:\Users\wangx\Projects\Agent-Engineering-Platform`
+- 本地工程：`<local-workspace>`
 - 目标：建设支持持久化恢复、观测、预算治理和企业系统集成的 Agent 平台。
 - 架构：Python 同步与异步运行时、OpenAI 兼容 Provider、SQLite 执行存储、JSON Host 与 Java 管道。
 
