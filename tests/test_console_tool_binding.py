@@ -312,7 +312,11 @@ def test_workflow_agent_searches_the_console_workspace_knowledge_store(tmp_path)
         "Supplier SOP", "Supplier delivery is accepted after quality inspection."
     )
     result = console._workflow_step(
-        {"tools": ["knowledge_search"], "instructions": "Use knowledge_search."},
+        {
+            "id": uuid4().hex,
+            "tools": ["knowledge_search"],
+            "instructions": "Use knowledge_search.",
+        },
         "How is supplier delivery accepted?",
         {},
     )
