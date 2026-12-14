@@ -49,7 +49,7 @@ Inspection is read-only, tenant-scoped and bounded. It omits provider-attempt id
 
 ## Policy changes and failure behavior
 
-Account identity and limits are immutable in this first host binding. If the JSON policy changes while durable accounts already exist, startup/dispatch refuses the mismatch rather than silently resetting committed usage or overwriting history. A future operator policy-change workflow must record an explicit versioned change.
+Account identity, limits, model pricing, token estimates and concurrency settings are bound into the durable tenant account policy fingerprint and are immutable in this first host binding. If the JSON policy changes while durable accounts already exist, startup/dispatch refuses the mismatch rather than silently changing cost accounting, resetting committed usage or overwriting history. A future operator policy-change workflow must record an explicit versioned change.
 
 Missing, malformed or corrupt budget configuration/ledger fails closed when budgeting is enabled. If no `--budget-config` is supplied, the worker retains its existing unbudgeted behavior; it does not claim that a budget is enforced.
 
