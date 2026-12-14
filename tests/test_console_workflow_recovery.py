@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import os
 import subprocess
-from contextlib import closing
 import sys
+from contextlib import closing
 from pathlib import Path
 
 
@@ -60,11 +61,15 @@ def crash_after_durable_execution(self, execution_id, *, scope=None):
 MultiAgentCoordinator.resume = crash_after_durable_execution
 assert console.resume_next()
 """
+    env = os.environ.copy()
+    source = str(Path(__file__).resolve().parents[1] / "agent_python" / "src")
+    env["PYTHONPATH"] = source + os.pathsep + env.get("PYTHONPATH", "")
     completed = subprocess.run(
         [sys.executable, "-c", script, str(database), str(marker)],
         capture_output=True,
         text=True,
         timeout=20,
+        env=env,
     )
     assert completed.returncode == 73, completed.stderr
     assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
