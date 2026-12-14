@@ -150,9 +150,9 @@ class TenantBudgetBindings:
         tenant, actor = self._identity(run_id)
         tenant_id = _identifier("tenant-", tenant)
         scope = BudgetReadScope(tenant_id)
-        user_id = _identifier("user-", actor)
-        agent_id = "agent-durable-worker"
-        run_id_account = _identifier("run-", run_id)
+        user_id = _identifier("user-", tenant + "\\0" + actor)
+        agent_id = _identifier("agent-", user_id + "\\0durable-worker")
+        run_id_account = _identifier("run-", tenant + "\\0" + run_id)
         now = datetime.now(UTC).isoformat()
         self._ensure_account(
             scope,
