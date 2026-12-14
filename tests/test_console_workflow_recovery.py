@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_workflow_restart_after_execution_commit_before_run_finalization(tmp_path):
+    database = tmp_path / "workflow.sqlite"
+    marker = tmp_path / "step-calls"
+    script = r"""
+import os
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from agent_engineering.console_workflows import WorkflowConsole
+from agent_engineering.multi_agent import MultiAgentCoordinator
+
+database, marker = map(Path, sys.argv[1:])
+
+def lookup(agent_id, version):
+    return {"id": agent_id, "version": version, "name": "Recovery Agent"}
+
+def execute(agent, goal, dependencies):
+    with marker.open("a", encoding="utf-8") as stream:
+        stream.write("step-executed\\n")
+    return "durable step result"
+
+console = WorkflowConsole(database, lookup, execute)
+agent_id = uuid4().hex
+workflow = console.save({
+    "name": "Restart recovery",
+    "steps": [{
+        "id": "step1",
+        "title": "Persist one result",
+        "agent_id": agent_id,
+        "agent_version": 1,
+        "dependencies": [],
+    }],
+})
+run_id = uuid4().hex
+console.submit(workflow["id"], {
+    "goal": "Complete the recovery check",
+    "run_id": run_id,
+    "version": 1,
+})
+
+resume = MultiAgentCoordinator.resume
+
+def crash_after_durable_execution(self, execution_id, *, scope=None):
+    report = resume(self, execution_id, scope=scope)
+    if report.status == "succeeded":
+        # Simulate a process exit after task results commit but before
+        # WorkflowConsole marks workflow_runs.finished.
+        os._exit(73)
+    return report
+
+MultiAgentCoordinator.resume = crash_after_durable_execution
+assert console.resume_next()
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(database), str(marker)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert completed.returncode == 73, completed.stderr
+    assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
+
+    from uuid import uuid4
+
+    from agent_engineering.console_workflows import WorkflowConsole
+
+    def lookup(agent_id, version):
+        return {"id": agent_id, "version": version, "name": "Recovery Agent"}
+
+    def execute(agent, goal, dependencies):
+        raise AssertionError("a committed Workflow step must not execute again")
+
+    console = WorkflowConsole(database, lookup, execute)
+    assert console.resume_next()
+    assert not console.resume_next()
+    with console._connect() as db:
+        row = db.execute("SELECT finished FROM workflow_runs").fetchone()
+    assert row["finished"] == 1
+    assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
