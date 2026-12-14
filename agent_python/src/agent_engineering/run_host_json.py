@@ -8,10 +8,14 @@ import json
 import os
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 from agent_engineering.authorization import SQLiteAuthorizationStore
+from agent_engineering.budget_host import budget_scope_for_tenant
+from agent_engineering.budget_operations import BudgetOperations
+from agent_engineering.budget_store import BudgetSchemaError
 from agent_engineering.checkpoint import AgentRunState, RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.coding_host_json import (
     _invalid_constant,
@@ -112,6 +116,10 @@ class RunHostJsonAdapter:
             )
         except KeyError:
             return _response(request_id, error="not_found")
+        except PermissionError:
+            return _response(request_id, error="forbidden")
+        except BudgetSchemaError:
+            return _response(request_id, error="budget_unavailable")
         except (InterventionConflict, RunQueueConflict):
             return _response(request_id, error="conflict")
         except TenantQuotaExceeded:
@@ -125,6 +133,10 @@ class RunHostJsonAdapter:
         self, method: str, raw_params: object, actor: str,
         tenant_id: str | None, max_outstanding: int | None, *, trusted: bool, principal_kind: str,
     ) -> dict[str, Any] | None:
+        if method in {"budget-summary", "budget-reservation"}:
+            return self._dispatch_budget(
+                method, raw_params, actor, tenant_id, principal_kind, trusted=trusted,
+            )
         fields = {"run_id", "input"} if method == "submit" else {"run_id"}
         params = _object(raw_params, fields)
         identifier = _string(params["run_id"], limit=128)
@@ -229,6 +241,71 @@ class RunHostJsonAdapter:
             assert updated is not None
             task = updated
         return self._status(identifier, task, connection=connection)
+
+
+    def _dispatch_budget(
+        self, method: str, raw_params: object, actor: str, tenant_id: str | None,
+        principal_kind: str, *, trusted: bool,
+    ) -> dict[str, Any]:
+        if not trusted:
+            raise PermissionError("budget inspection requires an authenticated host")
+        if tenant_id is not None:
+            authorization = SQLiteAuthorizationStore(self.database)
+            with authorization.transaction() as connection:
+                if not authorization.active_member(
+                    connection, tenant_id, actor, kind=principal_kind,
+                ):
+                    raise KeyError(tenant_id)
+        allowed = (
+            {"limit"} if method == "budget-summary"
+            else {"reservation_id", "limit"}
+        )
+        params = _object(raw_params, set(), frozenset(allowed))
+        limit = params.get("limit", 50)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("budget page limit must be between 1 and 100")
+        tenant = tenant_id or _LOCAL_OWNER_TENANT
+        scope = budget_scope_for_tenant(tenant)
+        operations = self._budget_operations(scope)
+        if operations is None:
+            return {"configured": False}
+        if method == "budget-summary":
+            accounts = operations.account(scope.tenant_account_id)
+            if accounts is None:
+                return {"configured": False}
+            return {
+                "configured": True,
+                "tenant_account_id": scope.tenant_account_id,
+                "accounts": accounts,
+                "pending": operations.pending(limit=limit),
+                "events": operations.events(limit=limit),
+                "account_verification": operations.verify(subject="account", limit=limit),
+                "reservation_verification": operations.verify(
+                    subject="reservation", limit=limit,
+                ),
+            }
+        reservation_id = _string(params.get("reservation_id"), limit=128)
+        reservation = operations.reservation(reservation_id)
+        if reservation is None:
+            raise KeyError(reservation_id)
+        return {
+            "configured": True,
+            "reservation": reservation,
+            "settlements": operations.settlements(reservation_id, limit=limit),
+        }
+
+    def _budget_operations(self, scope) -> BudgetOperations | None:
+        with closing(sqlite3.connect(self.database, timeout=2)) as connection:
+            tables = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'budget_%'"
+                )
+            }
+        if not tables:
+            return None
+        if "budget_schema" not in tables:
+            raise BudgetSchemaError("budget ledger schema is missing")
+        return BudgetOperations(self.database, scope)
 
     @staticmethod
     def _result(
