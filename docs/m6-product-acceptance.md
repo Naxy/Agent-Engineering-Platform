@@ -19,12 +19,12 @@
 | 能力 | 已有证据 | 待验收 |
 | --- | --- | --- |
 | Agent 生命周期 | 浏览器注册、绑定和运行，本地测试覆盖版本、取消和历史 | 在目标配置复测完整管理流程 |
-| Workflow 生命周期 | 浏览器建立三步依赖、执行、查看结果和重开历史 | 联调过程中断与恢复 |
-| Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 统一入口的 Trace 验收 |
+| Workflow 生命周期 | 浏览器建立三步依赖、执行、查看结果和重开历史 | 运行中断后的 Workflow 恢复 |
+| Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 目标配置下复核同一旅程 |
 | Tool / MCP | 浏览器显式绑定知识与记忆工具；M5.3 GitHub 只读工具本地证据 | MCP 注册、授权和失败路径的产品演示 |
 | Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
 | Runtime | Workflow 结果持久化并可在浏览器重开；[Spring 冒烟](v1-spring-runtime-smoke.md)已有本地取消和负载证据 | 在目标配置复测预算、审计和恢复 |
-| 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | Coding Agent 和 Trace 是否可在统一界面闭环 |
+| 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | 合入 main 后在发布候选包复测 |
 | 发布和演示 | [现有 wheel 与 Coding Agent 冒烟](v1-release-smoke.md)提供安装、失败后修复及备份续跑步骤 | 目标环境部署、回滚及完整演示 |
 
 
@@ -79,3 +79,20 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - 从 Workflow 页面导航到统一 Runs，按时间检查三类运行，逐条打开详情并刷新列表。Coding Agent 详情仅包含运行元数据与报告统计，Workflow 详情显示 Trace。浏览器未捕获页面脚本异常。
 - `python -m pytest -q -rs` 全量复测 927 项通过、14 项跳过。跳过原因包括缺少 Java 17+ JDK（1 项）、未配置预加载 Alpine 验证镜像（10 项）及符号链接权限受限（3 项）。首轮全量测试有 1 项失败，既有 Coding Agent 进程恢复测试在冲突重试时仍观察到已领取的队列条目，未得到预期的重试或死信状态。未修改该路径，第二轮全量通过。
 - PR #157 保持 Draft，等待后续评审。
+
+## M6-B 本地集成旅程（2026-12-14）
+
+受测提交为 `a796325f74f87a48c92425c9af774fc3aba822c2`，以 Draft PR #157 为开发基线。使用 Windows 10 19045、Python 3.14.10、SQLite 3.50.4 和 Playwright 驱动的 Chrome 159.0.8154.58。控制台、工作线程、工具执行、检索、队列与 SQLite 均在本机运行。模型响应使用确定性提供方，以便控制工具调用和取消时间。实时模型的 Memory/RAG 证据见 PR #153。
+
+### 复现步骤与观察结果
+
+1. 在隔离工作区打开 Knowledge Base，新增 Travel policy 文档，内容为 “Expense reimbursement requires source-marker-927.”。搜索 `reimbursement`，记录预览中的 Source ID。
+2. 注册 Policy assistant，显式选中 `knowledge_search` 和 `memory_search`。保存 “Preferred formatting is memory-marker-927.”，运行该 Agent。检查两个工具返回的内容和预览中的 Source ID。测试提供方在首次完成调用中请求两项检索，在第二次调用中输出工具结果供核对。
+3. 注册 Reviewer，创建两步骤 Workflow，第二步依赖第一步 `step1`。第一步使用 Policy assistant，第二步输出接收到的上游内容。提交同类任务，核对最终输出中的两个标记和同一 Source ID。两次调用均通过控制台注册的真实检索工具读回数据。
+4. 配置已有 M3 Coding Agent 数据库，在 Runs 中查看 Agent、Workflow 和 Coding Agent 共三条记录。检查 Workflow Trace 和 Coding Agent 最终报告摘要。
+5. 从 Agent 控制台另发起一次运行。测试提供方在完成调用中等待，浏览器确认运行进入 `claimed` 后点击 Cancel run，观察 `cancelling`。解除等待后确认状态为 `cancelled`，结果为空，提供方迟到的输出未发布。
+6. 关闭控制台和工作线程，在同一 SQLite 工作区重新实例化并启动控制台和工作线程。打开 Runs，确认四条记录仍可见，取消状态仍可查询，Workflow 结果可读且 Trace 仍可展开。浏览器未捕获页面脚本异常。
+
+统一 Runs、Coding Agent 历史、Agent、工具绑定、Workflow 和 Trace 专项共 34 项通过，Ruff 通过。Windows 全量 `python -m pytest -q -rs` 927 项通过、14 项跳过，分别因 Java 17+ JDK 缺失（1 项）、预加载 Alpine 镜像未配置（10 项）和符号链接权限受限（3 项）。
+
+本轮关闭 M6 跟踪任务 #152 的集成旅程验收项。MCP 注册与授权、目标配置下预算与审计、运行中断后的 Workflow 恢复和发布候选的目标环境演示仍待验证。
