@@ -15,6 +15,7 @@ from agent_engineering.budget_models import BudgetAmounts, BudgetUsage
 from agent_engineering.budget_operations import BudgetOperations
 from agent_engineering.budget_store import BudgetReservationRejected, SQLiteBudgetStore
 from agent_engineering.execution import tool_ledger_worker_lease
+from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.models import Message
 from agent_engineering.queue import SQLiteRunQueue
 from agent_engineering.token_usage import TokenUsage
@@ -143,6 +144,11 @@ def test_existing_tenant_policy_mismatch_fails_closed(tmp_path):
     second = TenantBudgetBindings(database, changed, model="qwen-plus")
     with pytest.raises(BudgetConfigurationError, match="policy differs"):
         second.account_for_run("run-one")
+
+    changed_price = replace(config, price=ModelPrice("1.01", "2.00"))
+    third = TenantBudgetBindings(database, changed_price, model="qwen-plus")
+    with pytest.raises(BudgetConfigurationError, match="policy differs"):
+        third.account_for_run("run-one")
 
 
 def test_missing_queue_identity_uses_only_the_local_budget_scope(tmp_path):
