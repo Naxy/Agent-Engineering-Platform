@@ -386,101 +386,6 @@ class BudgetStore(Protocol):
         self, scope: BudgetReadScope, account_id: str,
     ) -> str | None: ...
 
-    def get_latest_account_configuration_id(
-        self, scope: BudgetReadScope, account_id: str,
-    ) -> str | None:
-        tenant = _scope_id(scope)
-        validate_id(account_id)
-        with self._connection() as connection:
-            row = connection.execute(
-                """SELECT event_id FROM budget_events
-                   WHERE tenant_account_id = ? AND account_id = ? AND event_type = 'configure'
-                   ORDER BY sequence DESC LIMIT 1""",
-                (tenant, account_id),
-            ).fetchone()
-        return None if row is None else str(row["event_id"])
-
-    def reconfigure_account(
-        self, scope: BudgetReadScope, account_id: str, *, expected_version: int,
-        limits: BudgetUsage, concurrent_limit: int | None, operation_id: str,
-    ) -> BudgetAccount:
-        tenant = _scope_id(scope)
-        validate_id(account_id)
-        validate_id(operation_id)
-        validate_count(expected_version, minimum=1)
-        if not isinstance(limits, BudgetUsage):
-            raise ValueError("new budget limits must be validated BudgetUsage")
-        if concurrent_limit is not None:
-            validate_count(concurrent_limit)
-        assignments = ", ".join(f"limit_{name} = ?" for name in _DIMENSIONS)
-        with self._connection(write=True) as connection:
-            prior = connection.execute(
-                """SELECT account_id, event_type FROM budget_events
-                   WHERE tenant_account_id = ? AND event_id = ?""",
-                (tenant, operation_id),
-            ).fetchone()
-            account = self._get_account(connection, tenant, account_id)
-            if account is None or account.kind is not BudgetScopeKind.TENANT:
-                raise BudgetConflictError(
-                    "only an existing tenant root account can be reconfigured"
-                )
-            if prior is not None:
-                latest = connection.execute(
-                    """SELECT event_id FROM budget_events
-                       WHERE tenant_account_id = ? AND account_id = ? AND event_type = 'configure'
-                       ORDER BY sequence DESC LIMIT 1""",
-                    (tenant, account_id),
-                ).fetchone()
-                if (
-                    prior["account_id"] == account_id
-                    and prior["event_type"] == "configure"
-                    and latest is not None and latest["event_id"] == operation_id
-                    and account.limits == limits
-                    and account.concurrent_limit == concurrent_limit
-                ):
-                    return account
-                raise BudgetConflictError("policy operation ID conflicts with durable evidence")
-            if account.version != expected_version:
-                raise BudgetConflictError("tenant budget policy version changed")
-            active = connection.execute(
-                """SELECT COUNT(*) FROM budget_reservation_accounts a
-                   JOIN budget_reservations r USING (tenant_account_id, reservation_id)
-                   WHERE a.tenant_account_id = ? AND a.account_id = ?
-                     AND r.state IN ('reserved', 'outcome_unknown')""",
-                (tenant, account_id),
-            ).fetchone()[0]
-            if active:
-                raise BudgetConflictError("cannot change policy while reservations are pending")
-            for name, limit in limits.to_dict().items():
-                used = getattr(account.committed, name) + getattr(account.reserved, name)
-                if limit is not None and used > limit:
-                    raise BudgetConflictError("new policy limit is below already committed usage")
-            next_version = account.version + 1
-            validate_count(next_version, minimum=1)
-            timestamp = max(
-                datetime.now(UTC), datetime.fromisoformat(account.updated_at)
-            ).isoformat()
-            values = [getattr(limits, name) for name in _DIMENSIONS]
-            connection.execute(
-                f"""UPDATE budget_accounts SET {assignments}, concurrent_limit = ?,
-                    version = ?, updated_at = ?
-                    WHERE tenant_account_id = ? AND account_id = ? AND version = ?""",
-                (*values, concurrent_limit, next_version, timestamp,
-                 tenant, account_id, expected_version),
-            )
-            connection.execute(
-                """INSERT INTO budget_events
-                   (event_id, tenant_account_id, account_id, event_type,
-                    before_version, after_version, recorded_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (operation_id, tenant, account_id, BudgetEventType.CONFIGURE,
-                 expected_version, next_version, timestamp),
-            )
-            updated = self._get_account(connection, tenant, account_id)
-            if updated is None:
-                raise BudgetSchemaError("reconfigured tenant account disappeared")
-            return updated
-
     def reserve(
         self, scope: BudgetReadScope, reservation_id: str, leaf_account_id: str,
         amounts: BudgetAmounts, *, run_id: str | None = None,
@@ -706,6 +611,101 @@ class SQLiteBudgetStore:
         except sqlite3.IntegrityError as error:
             raise BudgetConflictError("account identity or operation conflict") from error
         return account
+
+    def get_latest_account_configuration_id(
+        self, scope: BudgetReadScope, account_id: str,
+    ) -> str | None:
+        tenant = _scope_id(scope)
+        validate_id(account_id)
+        with self._connection() as connection:
+            row = connection.execute(
+                """SELECT event_id FROM budget_events
+                   WHERE tenant_account_id = ? AND account_id = ? AND event_type = 'configure'
+                   ORDER BY sequence DESC LIMIT 1""",
+                (tenant, account_id),
+            ).fetchone()
+        return None if row is None else str(row["event_id"])
+
+    def reconfigure_account(
+        self, scope: BudgetReadScope, account_id: str, *, expected_version: int,
+        limits: BudgetUsage, concurrent_limit: int | None, operation_id: str,
+    ) -> BudgetAccount:
+        tenant = _scope_id(scope)
+        validate_id(account_id)
+        validate_id(operation_id)
+        validate_count(expected_version, minimum=1)
+        if not isinstance(limits, BudgetUsage):
+            raise ValueError("new budget limits must be validated BudgetUsage")
+        if concurrent_limit is not None:
+            validate_count(concurrent_limit)
+        assignments = ", ".join(f"limit_{name} = ?" for name in _DIMENSIONS)
+        with self._connection(write=True) as connection:
+            prior = connection.execute(
+                """SELECT account_id, event_type FROM budget_events
+                   WHERE tenant_account_id = ? AND event_id = ?""",
+                (tenant, operation_id),
+            ).fetchone()
+            account = self._get_account(connection, tenant, account_id)
+            if account is None or account.kind is not BudgetScopeKind.TENANT:
+                raise BudgetConflictError(
+                    "only an existing tenant root account can be reconfigured"
+                )
+            if prior is not None:
+                latest = connection.execute(
+                    """SELECT event_id FROM budget_events
+                       WHERE tenant_account_id = ? AND account_id = ? AND event_type = 'configure'
+                       ORDER BY sequence DESC LIMIT 1""",
+                    (tenant, account_id),
+                ).fetchone()
+                if (
+                    prior["account_id"] == account_id
+                    and prior["event_type"] == "configure"
+                    and latest is not None and latest["event_id"] == operation_id
+                    and account.limits == limits
+                    and account.concurrent_limit == concurrent_limit
+                ):
+                    return account
+                raise BudgetConflictError("policy operation ID conflicts with durable evidence")
+            if account.version != expected_version:
+                raise BudgetConflictError("tenant budget policy version changed")
+            active = connection.execute(
+                """SELECT COUNT(*) FROM budget_reservation_accounts a
+                   JOIN budget_reservations r USING (tenant_account_id, reservation_id)
+                   WHERE a.tenant_account_id = ? AND a.account_id = ?
+                     AND r.state IN ('reserved', 'outcome_unknown')""",
+                (tenant, account_id),
+            ).fetchone()[0]
+            if active:
+                raise BudgetConflictError("cannot change policy while reservations are pending")
+            for name, limit in limits.to_dict().items():
+                used = getattr(account.committed, name) + getattr(account.reserved, name)
+                if limit is not None and used > limit:
+                    raise BudgetConflictError("new policy limit is below already committed usage")
+            next_version = account.version + 1
+            validate_count(next_version, minimum=1)
+            timestamp = max(
+                datetime.now(UTC), datetime.fromisoformat(account.updated_at)
+            ).isoformat()
+            values = [getattr(limits, name) for name in _DIMENSIONS]
+            connection.execute(
+                f"""UPDATE budget_accounts SET {assignments}, concurrent_limit = ?,
+                    version = ?, updated_at = ?
+                    WHERE tenant_account_id = ? AND account_id = ? AND version = ?""",
+                (*values, concurrent_limit, next_version, timestamp,
+                 tenant, account_id, expected_version),
+            )
+            connection.execute(
+                """INSERT INTO budget_events
+                   (event_id, tenant_account_id, account_id, event_type,
+                    before_version, after_version, recorded_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (operation_id, tenant, account_id, BudgetEventType.CONFIGURE,
+                 expected_version, next_version, timestamp),
+            )
+            updated = self._get_account(connection, tenant, account_id)
+            if updated is None:
+                raise BudgetSchemaError("reconfigured tenant account disappeared")
+            return updated
 
     def reserve(
         self, scope: BudgetReadScope, reservation_id: str, leaf_account_id: str,
