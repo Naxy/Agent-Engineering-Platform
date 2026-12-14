@@ -250,12 +250,20 @@ class RunHostJsonAdapter:
         if not trusted:
             raise PermissionError("budget inspection requires an authenticated host")
         if tenant_id is not None:
-            authorization = SQLiteAuthorizationStore(self.database)
-            with authorization.transaction() as connection:
-                if not authorization.active_member(
-                    connection, tenant_id, actor, kind=principal_kind,
-                ):
-                    raise KeyError(tenant_id)
+            uri = self.database.resolve().as_uri() + "?mode=ro"
+            try:
+                with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
+                    member = connection.execute(
+                        """SELECT 1 FROM authorization_memberships m
+                           JOIN authorization_principals p USING (principal_id)
+                           WHERE m.tenant_id = ? AND m.principal_id = ?
+                             AND m.state = 'active' AND p.state = 'active' AND p.kind = ?""",
+                        (tenant_id, actor, principal_kind),
+                    ).fetchone()
+            except sqlite3.Error:
+                raise PermissionError("tenant authorization unavailable") from None
+            if member is None:
+                raise KeyError(tenant_id)
         allowed = (
             {"limit"} if method == "budget-summary"
             else {"reservation_id", "limit"}
