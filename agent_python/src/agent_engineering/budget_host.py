@@ -113,7 +113,7 @@ class BudgetHostConfig:
             )
         except BudgetConfigurationError:
             raise
-        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as error:
+        except (OSError, UnicodeError, json.JSONDecodeError, RecursionError, TypeError, ValueError) as error:
             raise BudgetConfigurationError("invalid budget configuration") from error
 
 
@@ -159,13 +159,14 @@ class TenantBudgetBindings:
             BudgetAccount(
                 tenant_id, tenant_id, BudgetScopeKind.TENANT, tenant, None,
                 self.config.limits, BudgetAmounts(), BudgetAmounts(), now, now,
+                subject_id=_identifier("tenant-subject-", tenant),
                 concurrent_limit=self.config.concurrent_limit,
             ),
         )
         self._ensure_account(
             scope,
             BudgetAccount(
-                user_id, tenant_id, BudgetScopeKind.USER, actor, tenant_id,
+                user_id, tenant_id, BudgetScopeKind.USER, _identifier("actor-", actor), tenant_id,
                 BudgetUsage(), BudgetAmounts(), BudgetAmounts(), now, now,
             ),
         )
