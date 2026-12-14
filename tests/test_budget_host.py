@@ -153,7 +153,7 @@ def test_missing_queue_identity_uses_only_the_local_budget_scope(tmp_path):
     bindings = TenantBudgetBindings(database, config, model="qwen-plus")
     scope = bindings.scope_for_run("legacy-run")
     account = bindings.account_for_run("legacy-run")
-    assert scope.tenant_account_id.startswith("tenant-")
+    assert scope == budget_scope_for_tenant("local:")
     store = SQLiteBudgetStore(database)
     run = store.get_account(scope, account)
     assert run.subject_id == "legacy-run"
