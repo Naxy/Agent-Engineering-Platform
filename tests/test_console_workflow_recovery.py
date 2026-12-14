@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+from contextlib import closing
 import sys
 from pathlib import Path
 
@@ -79,7 +80,7 @@ assert console.resume_next()
     console = WorkflowConsole(database, lookup, execute)
     assert console.resume_next()
     assert not console.resume_next()
-    with console._connect() as db:
+    with closing(console._connect()) as db:
         row = db.execute("SELECT finished FROM workflow_runs").fetchone()
     assert row["finished"] == 1
     assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
