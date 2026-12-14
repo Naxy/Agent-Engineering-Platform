@@ -350,7 +350,7 @@ def test_budget_inspection_reports_unconfigured_and_corrupt_ledgers_closed(tmp_p
         ))
 
     assert summary()["result"] == {"configured": False}
-    store = SQLiteBudgetStore(database)
+    SQLiteBudgetStore(database)
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("UPDATE budget_schema SET version = 99")
     assert summary()["error"] == "budget_unavailable"
