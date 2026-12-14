@@ -92,3 +92,86 @@ assert console.resume_next()
     assert report["status"] == "succeeded"
     assert report["steps"][0]["output"] == "durable step result"
     assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
+
+
+def test_workflow_restart_after_execution_creation_before_first_claim(tmp_path):
+    database = tmp_path / "workflow.sqlite"
+    marker = tmp_path / "step-calls"
+    script = r"""
+import os
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from agent_engineering.console_workflows import WorkflowConsole
+from agent_engineering.multi_agent import MultiAgentCoordinator
+
+database, marker = map(Path, sys.argv[1:])
+
+def lookup(agent_id, version):
+    return {"id": agent_id, "version": version, "name": "Recovery Agent"}
+
+def execute(agent, goal, dependencies):
+    with marker.open("a", encoding="utf-8") as stream:
+        stream.write("step-executed\\n")
+    return "resumed after execution registration"
+
+console = WorkflowConsole(database, lookup, execute)
+agent_id = uuid4().hex
+workflow = console.save({
+    "name": "Resume after registration",
+    "steps": [{
+        "id": "step1",
+        "title": "Execute after restart",
+        "agent_id": agent_id,
+        "agent_version": 1,
+        "dependencies": [],
+    }],
+})
+run_id = uuid4().hex
+console.submit(workflow["id"], {
+    "goal": "Resume the registered execution",
+    "run_id": run_id,
+    "version": 1,
+})
+
+def crash_before_first_claim(self, execution_id, *, scope=None):
+    report = self.load_report(execution_id, scope=scope)
+    assert report is not None and report.status == "in_progress"
+    os._exit(74)
+
+MultiAgentCoordinator.resume = crash_before_first_claim
+assert console.resume_next()
+"""
+    env = os.environ.copy()
+    source = str(Path(__file__).resolve().parents[1] / "agent_python" / "src")
+    env["PYTHONPATH"] = source + os.pathsep + env.get("PYTHONPATH", "")
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(database), str(marker)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        env=env,
+    )
+    assert completed.returncode == 74, completed.stderr
+    assert not marker.exists()
+
+    def lookup(agent_id, version):
+        return {"id": agent_id, "version": version, "name": "Recovery Agent"}
+
+    def execute(agent, goal, dependencies):
+        with marker.open("a", encoding="utf-8") as stream:
+            stream.write("step-executed\\n")
+        return "resumed after execution registration"
+
+    console = WorkflowConsole(database, lookup, execute)
+    assert console.resume_next()
+    assert not console.resume_next()
+    with closing(console._connect()) as db:
+        row = db.execute("SELECT id, workflow_id, execution_id, finished FROM workflow_runs").fetchone()
+    assert row["execution_id"]
+    assert row["finished"] == 1
+    report = console.run(row["workflow_id"], row["id"])
+    assert report["status"] == "succeeded"
+    assert report["steps"][0]["output"] == "resumed after execution registration"
+    assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
