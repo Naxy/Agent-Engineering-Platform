@@ -1,0 +1,56 @@
+# Persistent Runtime Budget · Shared Durable Worker
+
+The durable worker can opt into the existing SQLite-backed `PersistentBudgetRuntime` without introducing a second database. The budget ledger, queue, checkpoint store and Worker lease store must all use the same SQLite file. This preserves the existing same-database Worker fencing checks.
+
+## Configure
+
+Copy `examples/durable-worker-budget.example.json` to a host-controlled file outside the repository, then set:
+
+- `model`: exact provider model name. Startup fails if it differs from the selected provider.
+- `input_price_usd_per_million` / `output_price_usd_per_million`: host-maintained USD rates. Confirm current provider pricing before use.
+- `input_token_estimate` / `output_token_estimate`: positive admission estimates used before dispatch.
+- `limits`: tenant-root limits for model requests, input tokens, output tokens and USD cost. A `null` dimension is unbounded.
+- `concurrent_limit`: optional maximum number of outstanding reservations in the tenant hierarchy.
+
+Run the worker with the same database path used by the Spring host:
+
+~~~powershell
+python examples/durable_async_worker.py --db data/agent-runtime.db worker --budget-config path/to/budget.json
+~~~
+
+Do not put API keys or other credentials in this JSON file. Provider credentials continue to come from the worker's host environment.
+
+## Tenant binding and account hierarchy
+
+The binding factory reads `tenant_id` and `submitted_by` from the durable `agent_run_queue_tenants` table. It never accepts tenant or account identity from model output or task input. The hierarchy is:
+
+`tenant → user → durable-worker Agent → run`
+
+A legacy local queue task without a tenant mapping is assigned to the explicit `local` budget scope. A malformed ownership record or a missing queue record fails closed.
+
+Tenant account identifiers are deterministic hashes of the host-owned tenant identity. For example:
+
+~~~python
+import hashlib
+tenant_account_id = "tenant-" + hashlib.sha256(b"team-a").hexdigest()[:32]
+~~~
+
+Use the existing read-only operator interface to inspect the ledger:
+
+~~~powershell
+python -m agent_engineering.budget_operations --database data/agent-runtime.db --tenant <tenant-account-id> account <tenant-account-id>
+python -m agent_engineering.budget_operations --database data/agent-runtime.db --tenant <tenant-account-id> pending --limit 50
+python -m agent_engineering.budget_operations --database data/agent-runtime.db --tenant <tenant-account-id> events --limit 50
+python -m agent_engineering.budget_operations --database data/agent-runtime.db --tenant <tenant-account-id> verify account
+python -m agent_engineering.budget_operations --database data/agent-runtime.db --tenant <tenant-account-id> verify reservation
+~~~
+
+Inspection is read-only, tenant-scoped and bounded. It omits provider-attempt identifiers, fingerprints, raw prompts and credentials. The CLI tenant argument is a filter, not authentication; restrict access to the local database file and run it only as an authorized operator.
+
+## Policy changes and failure behavior
+
+Account identity and limits are immutable in this first host binding. If the JSON policy changes while durable accounts already exist, startup/dispatch refuses the mismatch rather than silently resetting committed usage or overwriting history. A future operator policy-change workflow must record an explicit versioned change.
+
+Missing, malformed or corrupt budget configuration/ledger fails closed when budgeting is enabled. If no `--budget-config` is supplied, the worker retains its existing unbudgeted behavior; it does not claim that a budget is enforced.
+
+This slice covers the shared durable worker and trusted queue tenant metadata. Browser/API budget inspection and direct Agent Console budget configuration remain separate follow-up acceptance work.
