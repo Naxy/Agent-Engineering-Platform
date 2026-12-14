@@ -269,7 +269,10 @@ class TenantBudgetBindings:
             existing.account_id != expected.account_id
             or existing.tenant_account_id != expected.tenant_account_id
             or existing.kind is not expected.kind
-            or existing.subject_id != expected.subject_id
+            or (
+                expected.kind is not BudgetScopeKind.TENANT
+                and existing.subject_id != expected.subject_id
+            )
             or existing.parent_account_id != expected.parent_account_id
             or existing.limits != expected.limits
             or existing.concurrent_limit != expected.concurrent_limit
