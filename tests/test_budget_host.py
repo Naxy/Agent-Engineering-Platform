@@ -311,6 +311,29 @@ def test_operator_policy_change_preserves_usage_and_requires_expected_version(
     assert operations.verify(subject="account")["findings"] == []
     assert operations.verify(subject="reservation")["findings"] == []
 
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "budget_admin", "reconfigure",
+            "--database", str(database),
+            "--tenant-id", "team-a",
+            "--budget-config", str(config_path),
+            "--expected-version", str(expected_version),
+            "--confirm", "reconfigure",
+        ],
+    )
+    assert budget_admin_main() == 0
+    retry = json.loads(capsys.readouterr().out)
+    assert retry["version"] == root.version
+
+    low_operation = budget_policy_operation_id(scope, "a" * 64)
+    with pytest.raises(BudgetConflictError, match="below already committed"):
+        updated.store.reconfigure_account(
+            scope, scope.tenant_account_id, expected_version=root.version,
+            limits=BudgetUsage(model_requests=0), concurrent_limit=1,
+            operation_id=low_operation,
+        )
+
     raw["limits"]["model_requests"] = 3
     config_path.write_text(json.dumps(raw), encoding="utf-8")
     monkeypatch.setattr(
