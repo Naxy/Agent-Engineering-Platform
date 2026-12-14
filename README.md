@@ -82,6 +82,22 @@ python -m ruff check .
 python examples/openai_tool_calling.py
 ~~~
 
+### Optional Coding Agent history in the unified Runs console
+
+The Runs console can optionally display durable Coding Agent runs from an
+existing host-managed SQLite database. Configure both environment variables
+before starting the console:
+
+- `AEP_CODING_RUN_DATABASE`: path to the existing durable Coding Agent SQLite database.
+- `AEP_CODING_REPOSITORY_ID`: exact repository identity to display.
+
+This integration is read-only. It does not create or migrate the database, start
+or control runs, or expose prompts, diffs, raw validation output or full report
+contents. Without both settings (or when the database file is absent), Coding
+Agent history remains disabled while Agent and Workflow history continue to
+work normally. Keep the database local and restrict filesystem access to the
+trusted host process.
+
 ## 目录结构
 
 ~~~text
