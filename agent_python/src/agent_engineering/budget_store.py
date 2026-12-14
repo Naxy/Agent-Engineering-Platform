@@ -421,7 +421,9 @@ class BudgetStore(Protocol):
             ).fetchone()
             account = self._get_account(connection, tenant, account_id)
             if account is None or account.kind is not BudgetScopeKind.TENANT:
-                raise BudgetConflictError("only an existing tenant root account can be reconfigured")
+                raise BudgetConflictError(
+                    "only an existing tenant root account can be reconfigured"
+                )
             if prior is not None:
                 latest = connection.execute(
                     """SELECT event_id FROM budget_events
@@ -455,7 +457,9 @@ class BudgetStore(Protocol):
                     raise BudgetConflictError("new policy limit is below already committed usage")
             next_version = account.version + 1
             validate_count(next_version, minimum=1)
-            timestamp = max(datetime.now(UTC), datetime.fromisoformat(account.updated_at)).isoformat()
+            timestamp = max(
+                datetime.now(UTC), datetime.fromisoformat(account.updated_at)
+            ).isoformat()
             values = [getattr(limits, name) for name in _DIMENSIONS]
             connection.execute(
                 f"""UPDATE budget_accounts SET {assignments}, concurrent_limit = ?,
