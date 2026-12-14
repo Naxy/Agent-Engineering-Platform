@@ -86,6 +86,7 @@ async def _utc_time_tool() -> str:
 def build_console_tool_registry(
     *, memory_store: SQLiteMemoryStore | None = None, agent_id: str | None = None,
     knowledge: KnowledgeStore | None = None,
+    mcp_tools: tuple[AsyncFunctionTool, ...] = (),
 ) -> AsyncToolRegistry:
     """Create host-owned tools; memory tools are scoped to one explicitly selected Agent."""
     registry = AsyncToolRegistry()
@@ -268,13 +269,15 @@ def build_console_tool_registry(
         parameters={"type": "object", "properties": {}, "additionalProperties": False},
         handler=_utc_time_tool,
     ))
+    for tool in mcp_tools:
+        registry.register(tool)
     return registry
 
 
-def list_console_tools() -> list[dict]:
+def list_console_tools(mcp_tools: tuple[AsyncFunctionTool, ...] = ()) -> list[dict]:
     """Return the public metadata for the host-owned tool catalog."""
     registry = build_console_tool_registry(
-        memory_store=SQLiteMemoryStore(Path(":memory:")), agent_id="0" * 32,
+        memory_store=SQLiteMemoryStore(Path(":memory:")), agent_id="0" * 32, mcp_tools=mcp_tools,
     )
     descriptions = {
         "calculator": "Safe arithmetic for totals, ratios, and simple calculations.",
@@ -286,6 +289,7 @@ def list_console_tools() -> list[dict]:
         "knowledge_search": "Search local knowledge documents and return source references.",
         "memory_search": "Search this Agent’s explicitly saved private memories.",
         "memory_save": "Explicitly save a fact to this Agent’s private memory.",
+        **{tool.name: tool.description for tool in mcp_tools},
     }
     return [
         {
