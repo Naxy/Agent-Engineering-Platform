@@ -63,12 +63,19 @@ PR 的 GitHub Actions Run `49107095758` 对应较早提交 `59648b3`，标记为
 
 ### M6-A Coding Agent unified history — PR #157
 
-Implementation commit tested by GitHub Actions: `cdaa547cf17903a171b2ee7942d20ccdfc4fb207`; base main: `b1d88d91d9cba2ecb31c03df777a72461188d48d`.
+Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d2030995358bfdc626`; base main: `b1d88d91d9cba2ecb31c03df777a72461188d48d`.
 
 - Added a read-only projection over the existing durable Coding Agent SQLite database; no new database or schema initialization.
 - Host configuration: `AEP_CODING_RUN_DATABASE` (existing database file) and `AEP_CODING_REPOSITORY_ID` (repository identity). Missing configuration or file disables the feature and does not create a database.
 - Lists at most 100 runs, scoped to the configured repository. Detail exposes run status/phase and final-report counts only; raw prompts, diffs, changed paths, validation output and report text are not returned.
 - Read path uses SQLite read-only mode. It does not dispatch, mutate run state, acquire leases or perform workspace operations.
 - Added unit tests for disabled/missing database, repository isolation, malformed records, report redaction and authenticated HTTP list/detail APIs.
-- GitHub Actions Run [49288593641](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49288593641): **931 passed, 10 skipped**, Ruff passed. Environment: GitHub-hosted Ubuntu, Python 3.11. The 10 skipped tests require a preloaded Docker validation image (`AEP_VALIDATION_DOCKER_IMAGE`).
-- Windows local and interactive Chrome browser acceptance have not been performed in this execution environment. PR #157 remains Draft and M6-A is not formally accepted.
+- GitHub Actions Run [49288926488](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49288926488): **931 passed, 10 skipped**, Ruff passed. Environment: GitHub-hosted Ubuntu, Python 3.11. The 10 skipped tests require a preloaded Docker validation image (`AEP_VALIDATION_DOCKER_IMAGE`).
+#### Windows 与 Chrome 验收（2026-12-14）
+
+- 环境为 Windows 10 19045、Python 3.14.10、SQLite 3.50.4、Chrome 159.0.8154.58 和 Docker CLI 29.9.3。统一 Runs、Coding Agent 历史、Workflow Trace 和导航专项共 14 项通过，Ruff 通过。
+- 将控制台配置指向此前 M3 实时模型验收留存的 Coding Agent SQLite 库。列表及详情 HTTP 接口返回原有成功运行（ID 前缀 `f020dfc6`），其报告摘要与源库一致，共 1 项任务、1 个变更文件、1 项验证。验收前后源库 SHA-256 一致。
+- 使用 Playwright 驱动本机 Chrome，通过页面注册 Agent、保存单步骤 Workflow 并启动两者。在独立临时工作区运行真实控制台、工作线程和 SQLite，模型响应使用本地 Demo 提供方。两个原有控制台可从历史打开结果，Workflow Trace 可查看。
+- 从 Workflow 页面导航到统一 Runs，按时间检查三类运行，逐条打开详情并刷新列表。Coding Agent 详情仅包含运行元数据与报告统计，Workflow 详情显示 Trace。浏览器未捕获页面脚本异常。
+- `python -m pytest -q -rs` 全量复测 927 项通过、14 项跳过。跳过原因包括缺少 Java 17+ JDK（1 项）、未配置预加载 Alpine 验证镜像（10 项）及符号链接权限受限（3 项）。首轮全量测试有 1 项失败，既有 Coding Agent 进程恢复测试在冲突重试时仍观察到已领取的队列条目，未得到预期的重试或死信状态。未修改该路径，第二轮全量通过。
+- PR #157 保持 Draft，等待后续评审。
