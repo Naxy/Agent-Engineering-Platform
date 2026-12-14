@@ -1,6 +1,9 @@
 import asyncio
 import json
+import sqlite3
 import time
+from contextlib import closing
+from datetime import UTC, datetime
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -14,6 +17,11 @@ from agent_engineering import (
     SQLiteWorkerLeaseStore,
 )
 from agent_engineering.authorization import SQLiteAuthorizationStore
+from agent_engineering.budget_host import budget_scope_for_tenant
+from agent_engineering.budget_models import (
+    BudgetAccount, BudgetAmounts, BudgetScopeKind, BudgetUsage,
+)
+from agent_engineering.budget_store import SQLiteBudgetStore
 from agent_engineering.run_host_json import RunHostJsonAdapter
 
 
@@ -258,3 +266,91 @@ def test_service_submit_revocation_serializes_with_queue_write(tmp_path, monkeyp
         assert pending.result(timeout=10)["result"]["status"] == "pending"
         revoked.result(timeout=10)
     assert submit("after")["error"] == "not_found"
+
+
+def test_budget_inspection_is_trusted_tenant_scoped_bounded_and_redacted(tmp_path):
+    database = tmp_path / "budget-host.db"
+    host = RunHostJsonAdapter(database)
+    authorization = SQLiteAuthorizationStore(database)
+    for tenant, actor in (("alpha", "alice"), ("beta", "bob")):
+        authorization.add_tenant(tenant)
+        authorization.set_principal(actor, "human")
+        authorization.set_membership(tenant, actor)
+
+    store = SQLiteBudgetStore(database)
+    scopes = {tenant: budget_scope_for_tenant(tenant) for tenant in ("alpha", "beta")}
+    for tenant, scope in scopes.items():
+        now = datetime.now(UTC).isoformat()
+        root = BudgetAccount(
+            scope.tenant_account_id, scope.tenant_account_id, BudgetScopeKind.TENANT,
+            f"tenant-subject-{tenant}", None, BudgetUsage(cost_units=1_000),
+            BudgetAmounts(), BudgetAmounts(), now, now,
+        )
+        store.create_account(scope, root, operation_id=f"configure-{tenant}")
+    scope = scopes["alpha"]
+    store.reserve(
+        scope, "alpha-reservation", scope.tenant_account_id, BudgetAmounts(1, 10, 5, 20),
+        provider_attempt_id="private-provider-attempt",
+    )
+    store.begin_dispatch(scope, "alpha-reservation", operation_id="alpha-dispatch")
+    store.settle(
+        scope, "alpha-reservation", BudgetUsage(1, 8, 4, 15),
+        operation_id="alpha-settlement",
+    )
+
+    def trusted(method, tenant, actor, params):
+        return json.loads(host.dispatch(
+            "budget-request", method, params, actor, tenant, 10, trusted=True,
+        ))
+
+    alpha = trusted("budget-summary", "alpha", "alice", {"limit": 20})
+    assert alpha["result"]["configured"] is True
+    assert alpha["result"]["tenant_account_id"] == scopes["alpha"].tenant_account_id
+    assert alpha["result"]["pending"] == []
+    assert alpha["result"]["account_verification"]["findings"] == []
+    assert alpha["result"]["reservation_verification"]["findings"] == []
+    assert all("private-provider-attempt" not in str(value) for value in alpha.values())
+
+    reservation = trusted(
+        "budget-reservation", "alpha", "alice",
+        {"reservation_id": "alpha-reservation", "limit": 20},
+    )["result"]
+    assert reservation["reservation"]["state"] == "settled"
+    assert reservation["settlements"][0]["actual"]["cost_units"] == 15
+    assert "fingerprint" not in str(reservation)
+    assert "provider_attempt_id" not in str(reservation)
+
+    beta = trusted("budget-summary", "beta", "bob", {"limit": 20})["result"]
+    assert beta["configured"] is True
+    assert beta["pending"] == []
+    assert trusted(
+        "budget-reservation", "beta", "bob",
+        {"reservation_id": "alpha-reservation", "limit": 20},
+    )["error"] == "not_found"
+
+    assert json.loads(host.dispatch(
+        "budget-request", "budget-summary", {"limit": 20}, "alice", "alpha", 10,
+    ))["error"] == "forbidden"
+    assert trusted("budget-summary", "alpha", "mallory", {"limit": 20})["error"] == "not_found"
+    assert trusted("budget-summary", "alpha", "alice", {"limit": 101})["error"] == "invalid_params"
+
+
+def test_budget_inspection_reports_unconfigured_and_corrupt_ledgers_closed(tmp_path):
+    database = tmp_path / "budget-host.db"
+    host = RunHostJsonAdapter(database)
+    authorization = SQLiteAuthorizationStore(database)
+    authorization.add_tenant("alpha")
+    authorization.set_principal("alice", "human")
+    authorization.set_membership("alpha", "alice")
+
+    def summary():
+        return json.loads(host.dispatch(
+            "budget-request", "budget-summary", {"limit": 10},
+            "alice", "alpha", 10, trusted=True,
+        ))
+
+    assert summary()["result"] == {"configured": False}
+    store = SQLiteBudgetStore(database)
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("UPDATE budget_schema SET version = 99")
+    assert summary()["error"] == "budget_unavailable"
