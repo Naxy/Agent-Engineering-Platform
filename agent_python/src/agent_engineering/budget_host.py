@@ -23,6 +23,7 @@ from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.persistent_budget import PersistentBudgetRuntime
 
 _MAX_CONFIG_BYTES = 16 * 1024
+_LOCAL_BUDGET_TENANT = "local:"
 
 
 class BudgetConfigurationError(ValueError):
@@ -153,7 +154,7 @@ class TenantBudgetBindings:
         if tenant is None and actor is None:
             # Legacy local queue submissions have no tenant mapping. They share one
             # explicitly local budget root, rather than trusting request/model fields.
-            return "local", "local-worker"
+            return _LOCAL_BUDGET_TENANT, "local-worker"
         if not isinstance(tenant, str) or not tenant or not isinstance(actor, str) or not actor:
             raise BudgetConfigurationError("durable queue ownership metadata is invalid")
         return tenant, actor
