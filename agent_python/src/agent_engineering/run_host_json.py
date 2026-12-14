@@ -295,7 +295,8 @@ class RunHostJsonAdapter:
         }
 
     def _budget_operations(self, scope) -> BudgetOperations | None:
-        with closing(sqlite3.connect(self.database, timeout=2)) as connection:
+        uri = self.database.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
             tables = {
                 row[0] for row in connection.execute(
                     "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'budget_%'"
