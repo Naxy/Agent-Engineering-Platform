@@ -50,8 +50,9 @@ class TenantHostTest {
     @DynamicPropertySource
     static void configure(DynamicPropertyRegistry registry) throws Exception {
         Path file = Files.writeString(temp.resolve("tenants.json"), """
-                {"members":{"alice":"alpha","peer":"alpha",
+                {"members":{"alice":"alpha","peer":"alpha","auditor":"alpha",
                  "bob":{"tenant":"beta","principal_id":"beta-alice","kind":"human"},
+                 "beta-auditor":"beta",
                  "robot":{"tenant":"alpha","principal_id":"build-service","kind":"service"},
                  "observer":"alpha"},
                  "quotas":{"alpha":1,"beta":1}}
@@ -64,7 +65,8 @@ class TenantHostTest {
                     store.add_tenant(tenant)
                 for tenant, principal, kind in (
                     ('alpha', 'alice', 'human'), ('alpha', 'peer', 'human'),
-                    ('alpha', 'observer', 'human'), ('beta', 'beta-alice', 'human'),
+                    ('alpha', 'observer', 'human'), ('alpha', 'auditor', 'human'),
+                    ('beta', 'beta-alice', 'human'), ('beta', 'beta-auditor', 'human'),
                     ('alpha', 'build-service', 'service'),
                 ):
                     store.set_principal(principal, kind)
@@ -87,6 +89,8 @@ class TenantHostTest {
                     account("bob", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
                     account("robot", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"),
                     account("observer", "RUN_READ"),
+                    account("auditor", "BUDGET_READ"),
+                    account("beta-auditor", "BUDGET_READ"),
                     account("outsider", "RUN_SUBMIT", "RUN_READ", "RUN_CANCEL"));
         }
 
