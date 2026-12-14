@@ -63,12 +63,12 @@ PR 的 GitHub Actions Run `49107095758` 对应较早提交 `59648b3`，标记为
 
 ### M6-A Coding Agent unified history — PR #157
 
-Implementation commit tested by GitHub Actions: `dd0fe9e6d364f263332e4556c474044be2bda9e5`; base main: `b1d88d91d9cba2ecb31c03df777a72461188d48d`.
+Implementation commit tested by GitHub Actions: `cdaa547cf17903a171b2ee7942d20ccdfc4fb207`; base main: `b1d88d91d9cba2ecb31c03df777a72461188d48d`.
 
 - Added a read-only projection over the existing durable Coding Agent SQLite database; no new database or schema initialization.
 - Host configuration: `AEP_CODING_RUN_DATABASE` (existing database file) and `AEP_CODING_REPOSITORY_ID` (repository identity). Missing configuration or file disables the feature and does not create a database.
 - Lists at most 100 runs, scoped to the configured repository. Detail exposes run status/phase and final-report counts only; raw prompts, diffs, changed paths, validation output and report text are not returned.
 - Read path uses SQLite read-only mode. It does not dispatch, mutate run state, acquire leases or perform workspace operations.
 - Added unit tests for disabled/missing database, repository isolation, malformed records, report redaction and authenticated HTTP list/detail APIs.
-- GitHub Actions Run [49288178091](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49288178091): **931 passed, 10 skipped**, Ruff passed. Environment: GitHub-hosted Ubuntu, Python 3.11. The 10 skipped tests require a preloaded Docker validation image (`AEP_VALIDATION_DOCKER_IMAGE`).
+- GitHub Actions Run [49288593641](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49288593641): **931 passed, 10 skipped**, Ruff passed. Environment: GitHub-hosted Ubuntu, Python 3.11. The 10 skipped tests require a preloaded Docker validation image (`AEP_VALIDATION_DOCKER_IMAGE`).
 - Windows local and interactive Chrome browser acceptance have not been performed in this execution environment. PR #157 remains Draft and M6-A is not formally accepted.
