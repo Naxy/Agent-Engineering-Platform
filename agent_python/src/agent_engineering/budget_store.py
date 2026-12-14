@@ -415,7 +415,7 @@ class BudgetStore(Protocol):
         assignments = ", ".join(f"limit_{name} = ?" for name in _DIMENSIONS)
         with self._connection(write=True) as connection:
             prior = connection.execute(
-                """SELECT account_id, event_type, after_version FROM budget_events
+                """SELECT account_id, event_type FROM budget_events
                    WHERE tenant_account_id = ? AND event_id = ?""",
                 (tenant, operation_id),
             ).fetchone()
@@ -423,10 +423,16 @@ class BudgetStore(Protocol):
             if account is None or account.kind is not BudgetScopeKind.TENANT:
                 raise BudgetConflictError("only an existing tenant root account can be reconfigured")
             if prior is not None:
+                latest = connection.execute(
+                    """SELECT event_id FROM budget_events
+                       WHERE tenant_account_id = ? AND account_id = ? AND event_type = 'configure'
+                       ORDER BY sequence DESC LIMIT 1""",
+                    (tenant, account_id),
+                ).fetchone()
                 if (
                     prior["account_id"] == account_id
                     and prior["event_type"] == "configure"
-                    and prior["after_version"] == account.version
+                    and latest is not None and latest["event_id"] == operation_id
                     and account.limits == limits
                     and account.concurrent_limit == concurrent_limit
                 ):
