@@ -150,3 +150,53 @@ def test_missing_queue_identity_uses_only_the_local_budget_scope(tmp_path):
     run = store.get_account(scope, account)
     assert run.subject_id == "legacy-run"
     assert run.parent_account_id == "agent-durable-worker"
+
+
+def test_async_budget_binding_resolves_tenant_before_provider_dispatch(tmp_path):
+    import asyncio
+
+    class AsyncProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def complete(self, messages, tools=()):
+            self.calls += 1
+            return Message(
+                role="assistant",
+                content="async ok",
+                usage=TokenUsage(input_tokens=2, output_tokens=3),
+            )
+
+    database = tmp_path / "runtime.sqlite"
+    config_path = tmp_path / "budget.json"
+    write_config(config_path)
+    config = BudgetHostConfig.load(config_path)
+    queue = SQLiteRunQueue(database)
+    queue.submit("async-a1", "a", tenant_id="team-a", submitted_by="alice", require_owner=True)
+    queue.submit("async-b1", "b", tenant_id="team-b", submitted_by="bob", require_owner=True)
+    queue.submit("async-a2", "c", tenant_id="team-a", submitted_by="alice", require_owner=True)
+
+    bindings = TenantBudgetBindings(database, config, model="qwen-plus")
+    runtime = bindings.runtime()
+    leases = SQLiteWorkerLeaseStore(database)
+    provider = AsyncProvider()
+
+    async def execute(run_id):
+        lease = leases.acquire(run_id, "async-worker", 30)
+        assert lease is not None
+        try:
+            with tool_ledger_worker_lease(str(database), lease):
+                return await runtime.complete_async(
+                    provider, (), (), run_id=run_id, turn=1, require_worker=True,
+                )
+        finally:
+            leases.release(lease)
+
+    async def run():
+        assert (await execute("async-a1")).content == "async ok"
+        assert (await execute("async-b1")).content == "async ok"
+        with pytest.raises(BudgetReservationRejected):
+            await execute("async-a2")
+
+    asyncio.run(run())
+    assert provider.calls == 2
