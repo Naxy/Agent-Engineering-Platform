@@ -138,6 +138,22 @@ class TenantBudgetBindings:
             )
         self.database = Path(database).resolve()
         self.config = config
+        policy = {
+            "model": config.model,
+            "input_usd": str(config.price.input_usd),
+            "output_usd": str(config.price.output_usd),
+            "cached_input_usd": (
+                None if config.price.cached_input_usd is None
+                else str(config.price.cached_input_usd)
+            ),
+            "input_token_estimate": config.input_token_estimate,
+            "output_token_estimate": config.output_token_estimate,
+            "limits": config.limits.to_dict(),
+            "concurrent_limit": config.concurrent_limit,
+        }
+        self.policy_fingerprint = hashlib.sha256(
+            json.dumps(policy, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
         self.store = SQLiteBudgetStore(self.database)
 
     def _identity(self, run_id: str) -> tuple[str, str]:
@@ -175,7 +191,7 @@ class TenantBudgetBindings:
             scope,
             BudgetAccount(
                 tenant_id, tenant_id, BudgetScopeKind.TENANT,
-                _identifier("tenant-subject-", tenant), None,
+                _identifier("tenant-subject-", tenant + "\\0" + self.policy_fingerprint), None,
                 self.config.limits, BudgetAmounts(), BudgetAmounts(), now, now,
                 concurrent_limit=self.config.concurrent_limit,
             ),
