@@ -72,7 +72,7 @@ class RunController {
                 mapper.createObjectNode().put("run_id", runId));
     }
 
-    private ResponseEntity<JsonNode> response(JsonNode body, HttpStatus success) {
+    static ResponseEntity<JsonNode> response(JsonNode body, HttpStatus success) {
         String error = body.path("error").asText("");
         HttpStatus status = switch (error) {
             case "" -> success;
