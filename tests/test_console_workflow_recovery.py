@@ -24,7 +24,7 @@ def lookup(agent_id, version):
 
 def execute(agent, goal, dependencies):
     with marker.open("a", encoding="utf-8") as stream:
-        stream.write("step-executed\\n")
+        stream.write("step-executed\n")
     return "durable step result"
 
 console = WorkflowConsole(database, lookup, execute)
@@ -67,8 +67,6 @@ assert console.resume_next()
     )
     assert completed.returncode == 73, completed.stderr
     assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
-
-    from uuid import uuid4
 
     from agent_engineering.console_workflows import WorkflowConsole
 
