@@ -86,6 +86,9 @@ assert console.resume_next()
     assert console.resume_next()
     assert not console.resume_next()
     with closing(console._connect()) as db:
-        row = db.execute("SELECT finished FROM workflow_runs").fetchone()
+        row = db.execute("SELECT id, workflow_id, finished FROM workflow_runs").fetchone()
     assert row["finished"] == 1
+    report = console.run(row["workflow_id"], row["id"])
+    assert report["status"] == "succeeded"
+    assert report["steps"][0]["output"] == "durable step result"
     assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
