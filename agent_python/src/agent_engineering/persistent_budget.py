@@ -47,6 +47,7 @@ class PersistentBudgetRuntime:
         if (
             not isinstance(self.scope, BudgetReadScope) or not isinstance(self.price, ModelPrice)
             or not isinstance(self.store, SQLiteBudgetStore) or not callable(self.account_for_run)
+            or (self.scope_for_run is not None and not callable(self.scope_for_run))
         ):
             raise ValueError("persistent budget requires a trusted binding and explicit price")
         if min(self.estimate.input_tokens, self.estimate.output_tokens) < 1:
@@ -83,7 +84,9 @@ class PersistentBudgetRuntime:
             authorized_scope, attempt_id, self.account_for_run(run_id), self.estimate,
             run_id=run_id if fenced else None, provider_attempt_id=attempt_id,
         )
-        if not self.store.begin_dispatch(authorized_scope, attempt_id, operation_id=f"go:{attempt_id}"):
+        if not self.store.begin_dispatch(
+            authorized_scope, attempt_id, operation_id=f"go:{attempt_id}",
+        ):
             raise PersistentBudgetOutcomeUnknown("provider attempt was already dispatched")
         return attempt_id
 
