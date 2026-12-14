@@ -8,8 +8,8 @@ import pytest
 from agent_engineering.budget_host import (
     BudgetConfigurationError,
     BudgetHostConfig,
-    budget_scope_for_tenant,
     TenantBudgetBindings,
+    budget_scope_for_tenant,
 )
 from agent_engineering.budget_models import BudgetAmounts, BudgetUsage
 from agent_engineering.budget_operations import BudgetOperations
