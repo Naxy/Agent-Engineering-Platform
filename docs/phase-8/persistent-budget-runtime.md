@@ -49,7 +49,13 @@ Inspection is read-only, tenant-scoped and bounded. It omits provider-attempt id
 
 ## Policy changes and failure behavior
 
-Account identity, limits, model pricing, token estimates and concurrency settings are bound into the durable tenant account policy fingerprint and are immutable in this first host binding. If the JSON policy changes while durable accounts already exist, startup/dispatch refuses the mismatch rather than silently changing cost accounting, resetting committed usage or overwriting history. A future operator policy-change workflow must record an explicit versioned change.
+Account identity, limits, model pricing, token estimates and concurrency settings are bound into a durable tenant policy fingerprint. A changed policy fails closed until an authorized operator records an explicit versioned change. The operator command is:
+
+~~~powershell
+python -m agent_engineering.budget_admin reconfigure --database data/agent-runtime.db --tenant-id team-a --budget-config path/to/budget.json --expected-version 4 --confirm reconfigure
+~~~
+
+The tenant root account must already exist (the first budgeted run creates it). Obtain the current version from the read-only budget inspection API or CLI, then pass it as `--expected-version`. Reconfiguration preserves committed and reserved usage, increments the account version and appends a `configure` lifecycle event. It refuses stale versions, pending or outcome-unknown reservations, and limits below already committed usage. Repeating the same successful operation is idempotent. This is a privileged local operator command requiring direct access to the runtime database; no HTTP write endpoint is exposed.
 
 Missing, malformed or corrupt budget configuration/ledger fails closed when budgeting is enabled. If no `--budget-config` is supplied, the worker retains its existing unbudgeted behavior; it does not claim that a budget is enforced.
 
