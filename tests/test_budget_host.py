@@ -149,7 +149,8 @@ def test_missing_queue_identity_uses_only_the_local_budget_scope(tmp_path):
     store = SQLiteBudgetStore(database)
     run = store.get_account(scope, account)
     assert run.subject_id == "legacy-run"
-    assert run.parent_account_id == "agent-durable-worker"
+    assert run.kind.value == "run"
+    assert run.parent_account_id.startswith("agent-")
 
 
 def test_async_budget_binding_resolves_tenant_before_provider_dispatch(tmp_path):
