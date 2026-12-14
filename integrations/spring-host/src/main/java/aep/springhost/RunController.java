@@ -72,7 +72,7 @@ class RunController {
                 mapper.createObjectNode().put("run_id", runId));
     }
 
-    private ResponseEntity<JsonNode> response(JsonNode body, HttpStatus success) {
+    static ResponseEntity<JsonNode> response(JsonNode body, HttpStatus success) {
         String error = body.path("error").asText("");
         HttpStatus status = switch (error) {
             case "" -> success;
@@ -82,7 +82,7 @@ class RunController {
             case "not_found", "unknown_method" -> HttpStatus.NOT_FOUND;
             case "conflict" -> HttpStatus.CONFLICT;
             case "tenant_quota_exceeded" -> HttpStatus.TOO_MANY_REQUESTS;
-            case "busy" -> HttpStatus.SERVICE_UNAVAILABLE;
+            case "busy", "budget_unavailable" -> HttpStatus.SERVICE_UNAVAILABLE;
             case "host_timeout" -> HttpStatus.GATEWAY_TIMEOUT;
             case "host_unavailable" -> HttpStatus.BAD_GATEWAY;
             default -> HttpStatus.INTERNAL_SERVER_ERROR;

@@ -23,6 +23,7 @@ from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.persistent_budget import PersistentBudgetRuntime
 
 _MAX_CONFIG_BYTES = 16 * 1024
+_LOCAL_BUDGET_TENANT = "local:"
 
 
 class BudgetConfigurationError(ValueError):
@@ -38,6 +39,12 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict:
 
 def _identifier(prefix: str, value: str) -> str:
     return prefix + hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
+
+
+def budget_scope_for_tenant(tenant_id: str) -> BudgetReadScope:
+    if not isinstance(tenant_id, str) or not tenant_id.strip():
+        raise BudgetConfigurationError("a trusted tenant identity is required")
+    return BudgetReadScope(_identifier("tenant-", tenant_id))
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +138,22 @@ class TenantBudgetBindings:
             )
         self.database = Path(database).resolve()
         self.config = config
+        policy = {
+            "model": config.model,
+            "input_usd": str(config.price.input_usd),
+            "output_usd": str(config.price.output_usd),
+            "cached_input_usd": (
+                None if config.price.cached_input_usd is None
+                else str(config.price.cached_input_usd)
+            ),
+            "input_token_estimate": config.input_token_estimate,
+            "output_token_estimate": config.output_token_estimate,
+            "limits": config.limits.to_dict(),
+            "concurrent_limit": config.concurrent_limit,
+        }
+        self.policy_fingerprint = hashlib.sha256(
+            json.dumps(policy, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
         self.store = SQLiteBudgetStore(self.database)
 
     def _identity(self, run_id: str) -> tuple[str, str]:
@@ -147,14 +170,14 @@ class TenantBudgetBindings:
         if tenant is None and actor is None:
             # Legacy local queue submissions have no tenant mapping. They share one
             # explicitly local budget root, rather than trusting request/model fields.
-            return "local", "local-worker"
+            return _LOCAL_BUDGET_TENANT, "local-worker"
         if not isinstance(tenant, str) or not tenant or not isinstance(actor, str) or not actor:
             raise BudgetConfigurationError("durable queue ownership metadata is invalid")
         return tenant, actor
 
     def scope_for_run(self, run_id: str) -> BudgetReadScope:
         tenant, _ = self._identity(run_id)
-        return BudgetReadScope(_identifier("tenant-", tenant))
+        return budget_scope_for_tenant(tenant)
 
     def account_for_run(self, run_id: str) -> str:
         tenant, actor = self._identity(run_id)
@@ -168,7 +191,7 @@ class TenantBudgetBindings:
             scope,
             BudgetAccount(
                 tenant_id, tenant_id, BudgetScopeKind.TENANT,
-                _identifier("tenant-subject-", tenant), None,
+                _identifier("tenant-subject-", tenant + "\\0" + self.policy_fingerprint), None,
                 self.config.limits, BudgetAmounts(), BudgetAmounts(), now, now,
                 concurrent_limit=self.config.concurrent_limit,
             ),

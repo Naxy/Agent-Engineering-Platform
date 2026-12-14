@@ -211,3 +211,21 @@ def test_protocol_mode_is_explicit_and_legacy_preserves_local_calls(tmp_path):
         legacy_command, input=frame, capture_output=True, timeout=10, check=True, env=env,
     )
     assert json.loads(local.stdout)["error"] == "not_found"
+
+
+@pytest.mark.parametrize(
+    "method, params",
+    [
+        ("budget-summary", {"limit": 50}),
+        ("budget-reservation", {"reservation_id": "reservation-1", "limit": 50}),
+    ],
+)
+def test_authenticated_budget_inspection_actions_are_supported(method, params):
+    key = secrets.token_bytes(32)
+    payload = _payload()
+    payload["method"] = method
+    payload["params"] = params
+    payload["principal"]["action"] = method
+    request = decode_frame(_frame(payload, key), key)
+    assert request.action == method
+    assert request.tenant == "team"

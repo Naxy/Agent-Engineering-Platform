@@ -154,6 +154,7 @@ class PythonRunHost {
             case "submit" -> "ROLE_RUN_SUBMIT";
             case "status", "result" -> "ROLE_RUN_READ";
             case "cancel" -> "ROLE_RUN_CANCEL";
+            case "budget-summary", "budget-reservation" -> "ROLE_BUDGET_READ";
             default -> "";
         };
         return authentication != null && authentication.isAuthenticated()

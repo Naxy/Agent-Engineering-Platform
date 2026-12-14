@@ -1,0 +1,56 @@
+name: Spring Host Quality
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/spring-host-quality.yml"
+      - "integrations/spring-host/**"
+      - "examples/java/**"
+      - "agent_python/src/agent_engineering/run_host_json.py"
+      - "agent_python/src/agent_engineering/trusted_run_channel.py"
+      - "agent_python/src/agent_engineering/budget_host.py"
+      - "agent_python/src/agent_engineering/budget_operations.py"
+      - "agent_python/src/agent_engineering/budget_store.py"
+      - "agent_python/src/agent_engineering/budget_models.py"
+      - "tests/test_run_host_json.py"
+      - "tests/test_trusted_run_channel.py"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/spring-host-quality.yml"
+      - "integrations/spring-host/**"
+      - "examples/java/**"
+      - "agent_python/src/agent_engineering/run_host_json.py"
+      - "agent_python/src/agent_engineering/trusted_run_channel.py"
+      - "agent_python/src/agent_engineering/budget_host.py"
+      - "agent_python/src/agent_engineering/budget_operations.py"
+      - "agent_python/src/agent_engineering/budget_store.py"
+      - "agent_python/src/agent_engineering/budget_models.py"
+      - "tests/test_run_host_json.py"
+      - "tests/test_trusted_run_channel.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spring-host-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Python host dependencies
+        run: python -m pip install -e .
+      - name: Run Spring host and trusted Python host tests
+        run: mvn -B -f integrations/spring-host/pom.xml test

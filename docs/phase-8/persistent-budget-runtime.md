@@ -49,8 +49,8 @@ Inspection is read-only, tenant-scoped and bounded. It omits provider-attempt id
 
 ## Policy changes and failure behavior
 
-Account identity and limits are immutable in this first host binding. If the JSON policy changes while durable accounts already exist, startup/dispatch refuses the mismatch rather than silently resetting committed usage or overwriting history. A future operator policy-change workflow must record an explicit versioned change.
+Account identity, limits, model pricing, token estimates and concurrency settings are bound into the durable tenant account policy fingerprint and are immutable in this first host binding. If the JSON policy changes while durable accounts already exist, startup/dispatch refuses the mismatch rather than silently changing cost accounting, resetting committed usage or overwriting history. A future operator policy-change workflow must record an explicit versioned change.
 
 Missing, malformed or corrupt budget configuration/ledger fails closed when budgeting is enabled. If no `--budget-config` is supplied, the worker retains its existing unbudgeted behavior; it does not claim that a budget is enforced.
 
-This slice covers the shared durable worker and trusted queue tenant metadata. Browser/API budget inspection and direct Agent Console budget configuration remain separate follow-up acceptance work.
+Spring Host exposes authenticated read-only inspection at `GET /v1/budgets` and `GET /v1/budgets/reservations/{reservationId}`. Both require the dedicated `BUDGET_READ` role, derive tenant scope from the authenticated host principal, recheck active tenant membership, cap pages at 100, and omit provider attempt IDs, fingerprints, prompts and credentials. Cross-tenant reservation lookup returns 404. The local read-only CLI remains available for authorized operators. Direct Agent Console budget configuration and an explicit operator policy-change workflow remain separate follow-up acceptance work.

@@ -15,7 +15,9 @@ KEY_ENV = "AEP_RUN_HOST_V2_KEY"
 PAYLOAD_LIMIT = 64 * 1024
 WIRE_LIMIT = 88 * 1024
 DOMAIN = b"aep.run-host.request.v2\0"
-ACTIONS = frozenset({"submit", "status", "result", "cancel"})
+ACTIONS = frozenset({
+    "submit", "status", "result", "cancel", "budget-summary", "budget-reservation",
+})
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+")
 

@@ -9,11 +9,13 @@ from agent_engineering.budget_host import (
     BudgetConfigurationError,
     BudgetHostConfig,
     TenantBudgetBindings,
+    budget_scope_for_tenant,
 )
 from agent_engineering.budget_models import BudgetAmounts, BudgetUsage
 from agent_engineering.budget_operations import BudgetOperations
 from agent_engineering.budget_store import BudgetReservationRejected, SQLiteBudgetStore
 from agent_engineering.execution import tool_ledger_worker_lease
+from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.models import Message
 from agent_engineering.queue import SQLiteRunQueue
 from agent_engineering.token_usage import TokenUsage
@@ -143,6 +145,11 @@ def test_existing_tenant_policy_mismatch_fails_closed(tmp_path):
     with pytest.raises(BudgetConfigurationError, match="policy differs"):
         second.account_for_run("run-one")
 
+    changed_price = replace(config, price=ModelPrice("1.01", "2.00"))
+    third = TenantBudgetBindings(database, changed_price, model="qwen-plus")
+    with pytest.raises(BudgetConfigurationError, match="policy differs"):
+        third.account_for_run("run-one")
+
 
 def test_missing_queue_identity_uses_only_the_local_budget_scope(tmp_path):
     database = tmp_path / "runtime.sqlite"
@@ -153,7 +160,7 @@ def test_missing_queue_identity_uses_only_the_local_budget_scope(tmp_path):
     bindings = TenantBudgetBindings(database, config, model="qwen-plus")
     scope = bindings.scope_for_run("legacy-run")
     account = bindings.account_for_run("legacy-run")
-    assert scope.tenant_account_id.startswith("tenant-")
+    assert scope == budget_scope_for_tenant("local:")
     store = SQLiteBudgetStore(database)
     run = store.get_account(scope, account)
     assert run.subject_id == "legacy-run"
