@@ -82,7 +82,7 @@ class RunController {
             case "not_found", "unknown_method" -> HttpStatus.NOT_FOUND;
             case "conflict" -> HttpStatus.CONFLICT;
             case "tenant_quota_exceeded" -> HttpStatus.TOO_MANY_REQUESTS;
-            case "busy" -> HttpStatus.SERVICE_UNAVAILABLE;
+            case "busy", "budget_unavailable" -> HttpStatus.SERVICE_UNAVAILABLE;
             case "host_timeout" -> HttpStatus.GATEWAY_TIMEOUT;
             case "host_unavailable" -> HttpStatus.BAD_GATEWAY;
             default -> HttpStatus.INTERNAL_SERVER_ERROR;
