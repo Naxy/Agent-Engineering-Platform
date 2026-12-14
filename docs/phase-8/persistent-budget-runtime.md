@@ -53,4 +53,4 @@ Account identity and limits are immutable in this first host binding. If the JSO
 
 Missing, malformed or corrupt budget configuration/ledger fails closed when budgeting is enabled. If no `--budget-config` is supplied, the worker retains its existing unbudgeted behavior; it does not claim that a budget is enforced.
 
-This slice covers the shared durable worker and trusted queue tenant metadata. Browser/API budget inspection and direct Agent Console budget configuration remain separate follow-up acceptance work.
+Spring Host exposes authenticated read-only inspection at `GET /v1/budgets` and `GET /v1/budgets/reservations/{reservationId}`. Both require the dedicated `BUDGET_READ` role, derive tenant scope from the authenticated host principal, recheck active tenant membership, cap pages at 100, and omit provider attempt IDs, fingerprints, prompts and credentials. Cross-tenant reservation lookup returns 404. The local read-only CLI remains available for authorized operators. Direct Agent Console budget configuration and an explicit operator policy-change workflow remain separate follow-up acceptance work.
