@@ -637,7 +637,7 @@ class SQLiteBudgetStore:
         if not isinstance(limits, BudgetUsage):
             raise ValueError("new budget limits must be validated BudgetUsage")
         if concurrent_limit is not None:
-            validate_count(concurrent_limit)
+            validate_count(concurrent_limit, minimum=1)
         assignments = ", ".join(f"limit_{name} = ?" for name in _DIMENSIONS)
         with self._connection(write=True) as connection:
             prior = connection.execute(
@@ -687,13 +687,15 @@ class SQLiteBudgetStore:
                 datetime.now(UTC), datetime.fromisoformat(account.updated_at)
             ).isoformat()
             values = [getattr(limits, name) for name in _DIMENSIONS]
-            connection.execute(
+            updated_rows = connection.execute(
                 f"""UPDATE budget_accounts SET {assignments}, concurrent_limit = ?,
                     version = ?, updated_at = ?
                     WHERE tenant_account_id = ? AND account_id = ? AND version = ?""",
                 (*values, concurrent_limit, next_version, timestamp,
                  tenant, account_id, expected_version),
             )
+            if updated_rows.rowcount != 1:
+                raise BudgetConflictError("tenant budget policy changed during reconfiguration")
             connection.execute(
                 """INSERT INTO budget_events
                    (event_id, tenant_account_id, account_id, event_type,
