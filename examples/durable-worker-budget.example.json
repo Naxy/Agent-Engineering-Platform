@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "model": "replace-with-exact-provider-model",
+  "input_price_usd_per_million": "1.00",
+  "output_price_usd_per_million": "2.00",
+  "input_token_estimate": 4096,
+  "output_token_estimate": 1024,
+  "limits": {
+    "model_requests": 100,
+    "input_tokens": 200000,
+    "output_tokens": 50000,
+    "cost_usd": "0.50"
+  },
+  "concurrent_limit": 2
+}

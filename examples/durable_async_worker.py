@@ -31,6 +31,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 
 import agent_engineering as ae
+from agent_engineering.budget_host import BudgetHostConfig, TenantBudgetBindings
 
 logger = logging.getLogger("durable_async_worker")
 
@@ -87,6 +88,10 @@ def parse_args() -> argparse.Namespace:
     worker.add_argument("--queue-lease-seconds", type=float, default=30.0)
     worker.add_argument("--worker-lease-seconds", type=float, default=30.0)
     worker.add_argument("--enable-interventions", action="store_true")
+    worker.add_argument(
+        "--budget-config", type=Path,
+        help="Optional host-owned JSON pricing and tenant budget policy",
+    )
 
     status = commands.add_parser("status", help="Inspect a queued run")
     status.add_argument("run_id")
@@ -252,6 +257,12 @@ async def run_worker(args: argparse.Namespace) -> None:
     queue = ae.SQLiteRunQueue(args.db)
     lease_store = ae.SQLiteWorkerLeaseStore(args.db)
 
+    budget_runtime = None
+    if args.budget_config is not None:
+        budget_config = BudgetHostConfig.load(args.budget_config)
+        bindings = TenantBudgetBindings(args.db, budget_config, model=provider_client.model)
+        budget_runtime = bindings.runtime()
+
     async with provider_client as provider:
         agent = ae.AsyncAgent(
             provider=provider,
@@ -263,6 +274,7 @@ async def run_worker(args: argparse.Namespace) -> None:
             checkpoint_store=checkpoints,
             execution_ledger=ledger,
             admission_controller=admission,
+            persistent_budget=budget_runtime,
             event_handler=_on_agent_event,
         )
         worker = ae.AsyncAgentWorker(
@@ -291,8 +303,8 @@ async def run_worker(args: argparse.Namespace) -> None:
             format="%(asctime)s %(levelname)s %(name)s - %(message)s",
         )
         logger.info(
-            "worker.started owner_id=%s database=%s poll_interval=%s",
-            args.owner_id, args.db, args.poll_interval,
+            "worker.started owner_id=%s database=%s poll_interval=%s budget_enabled=%s",
+            args.owner_id, args.db, args.poll_interval, budget_runtime is not None,
         )
         worker_task = asyncio.create_task(
             dispatcher.run_forever(poll_interval=args.poll_interval),

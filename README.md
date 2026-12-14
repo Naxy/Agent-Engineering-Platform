@@ -191,6 +191,7 @@ agent-engineering-platform/
 - [Phase 8.6.3 · Provider Token Usage](docs/phase-8/provider-token-usage.md)
 - [Phase 8.6.4 · Model Pricing](docs/phase-8/model-pricing.md)
 - [Phase 8.6.5 · Budget Governance](docs/phase-8/budget-governance.md)
+- [Persistent Runtime Budget · Shared Durable Worker](docs/phase-8/persistent-budget-runtime.md)
 - [Phase 8.7 · Durable Run Intervention](docs/phase-8/run-intervention.md)
 - [Phase 9 · Spring Boot 宿主](docs/phase-9/spring-host.md)
 - [Phase 10.1 · 验证命令隔离](docs/phase-10/validation-isolation.md)
