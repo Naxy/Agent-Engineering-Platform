@@ -201,7 +201,7 @@ def lookup(agent_id, version):
 
 def execute(agent, goal, dependencies):
     with step_marker.open("a", encoding="utf-8") as stream:
-        stream.write("step-executed\\n")
+        stream.write("step-executed\n")
     return "recovered after outer link crash"
 
 console = WorkflowConsole(database, lookup, execute)
@@ -252,7 +252,7 @@ assert console.resume_next()
 
     def execute(agent, goal, dependencies):
         with step_marker.open("a", encoding="utf-8") as stream:
-            stream.write("step-executed\\n")
+            stream.write("step-executed\n")
         return "recovered after outer link crash"
 
     console = WorkflowConsole(database, lookup, execute)
@@ -290,13 +290,13 @@ def lookup(agent_id, version):
 def execute(agent, goal, dependencies):
     if not marker.exists():
         with marker.open("a", encoding="utf-8") as stream:
-            stream.write("started\\n")
+            stream.write("started\n")
         with sqlite3.connect(database) as db:
             db.execute("UPDATE task_leases SET expires_at = 0")
         # Simulate abrupt process death while the task is RUNNING.
         os._exit(77)
     with marker.open("a", encoding="utf-8") as stream:
-        stream.write("completed\\n")
+        stream.write("completed\n")
     return "recovered after interrupted step"
 
 console = WorkflowConsole(database, lookup, execute)
@@ -336,7 +336,7 @@ assert console.resume_next()
 
     def execute(agent, goal, dependencies):
         with marker.open("a", encoding="utf-8") as stream:
-            stream.write("completed\\n")
+            stream.write("completed\n")
         return "recovered after interrupted step"
 
     console = WorkflowConsole(database, lookup, execute)
