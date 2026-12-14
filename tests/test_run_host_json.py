@@ -2,9 +2,9 @@ import asyncio
 import json
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -19,7 +19,10 @@ from agent_engineering import (
 from agent_engineering.authorization import SQLiteAuthorizationStore
 from agent_engineering.budget_host import budget_scope_for_tenant
 from agent_engineering.budget_models import (
-    BudgetAccount, BudgetAmounts, BudgetScopeKind, BudgetUsage,
+    BudgetAccount,
+    BudgetAmounts,
+    BudgetScopeKind,
+    BudgetUsage,
 )
 from agent_engineering.budget_store import SQLiteBudgetStore
 from agent_engineering.run_host_json import RunHostJsonAdapter
