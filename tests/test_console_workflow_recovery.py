@@ -113,7 +113,7 @@ def lookup(agent_id, version):
 
 def execute(agent, goal, dependencies):
     with marker.open("a", encoding="utf-8") as stream:
-        stream.write("step-executed\\n")
+        stream.write("step-executed\n")
     return "resumed after execution registration"
 
 console = WorkflowConsole(database, lookup, execute)
@@ -161,14 +161,16 @@ assert console.resume_next()
 
     def execute(agent, goal, dependencies):
         with marker.open("a", encoding="utf-8") as stream:
-            stream.write("step-executed\\n")
+            stream.write("step-executed\n")
         return "resumed after execution registration"
 
     console = WorkflowConsole(database, lookup, execute)
     assert console.resume_next()
     assert not console.resume_next()
     with closing(console._connect()) as db:
-        row = db.execute("SELECT id, workflow_id, execution_id, finished FROM workflow_runs").fetchone()
+        row = db.execute(
+            "SELECT id, workflow_id, execution_id, finished FROM workflow_runs"
+        ).fetchone()
     assert row["execution_id"]
     assert row["finished"] == 1
     report = console.run(row["workflow_id"], row["id"])
