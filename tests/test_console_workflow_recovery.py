@@ -352,3 +352,83 @@ assert console.resume_next()
     assert report["steps"][0]["output"] == "recovered after interrupted step"
     # An interrupted external call may be retried; durable publication is once.
     assert marker.read_text(encoding="utf-8").splitlines() == ["started", "completed"]
+
+
+def test_workflow_restart_before_execution_plan_creation(tmp_path):
+    database = tmp_path / "workflow.sqlite"
+    marker = tmp_path / "step-calls"
+    script = r"""
+import os
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from agent_engineering.console_workflows import WorkflowConsole
+
+database, marker = map(Path, sys.argv[1:])
+
+def lookup(agent_id, version):
+    return {"id": agent_id, "version": version, "name": "Recovery Agent"}
+
+def execute(agent, goal, dependencies):
+    with marker.open("a", encoding="utf-8") as stream:
+        stream.write("step-executed\n")
+    return "recovered before plan creation"
+
+console = WorkflowConsole(database, lookup, execute)
+agent_id = uuid4().hex
+workflow = console.save({
+    "name": "Recover before plan creation",
+    "steps": [{
+        "id": "step1",
+        "title": "Create plan after restart",
+        "agent_id": agent_id,
+        "agent_version": 1,
+        "dependencies": [],
+    }],
+})
+console.submit(workflow["id"], {
+    "goal": "Recover before execution registration",
+    "run_id": uuid4().hex,
+    "version": 1,
+})
+
+def crash_before_plan(run_id, goal, steps):
+    os._exit(78)
+
+WorkflowConsole._plan = staticmethod(crash_before_plan)
+assert console.resume_next()
+"""
+    env = os.environ.copy()
+    source = str(Path(__file__).resolve().parents[1] / "agent_python" / "src")
+    env["PYTHONPATH"] = source + os.pathsep + env.get("PYTHONPATH", "")
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(database), str(marker)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        env=env,
+    )
+    assert completed.returncode == 78, completed.stderr
+    assert not marker.exists()
+
+    def lookup(agent_id, version):
+        return {"id": agent_id, "version": version, "name": "Recovery Agent"}
+
+    def execute(agent, goal, dependencies):
+        with marker.open("a", encoding="utf-8") as stream:
+            stream.write("step-executed\n")
+        return "recovered before plan creation"
+
+    console = WorkflowConsole(database, lookup, execute)
+    assert console.resume_next()
+    with closing(console._connect()) as db:
+        row = db.execute(
+            "SELECT id, workflow_id, finished FROM workflow_runs"
+        ).fetchone()
+        plan_count = db.execute("SELECT COUNT(*) FROM task_plans").fetchone()[0]
+    assert row["finished"] == 1
+    assert plan_count == 1
+    report = console.run(row["workflow_id"], row["id"])
+    assert report["status"] == "succeeded"
+    assert marker.read_text(encoding="utf-8").splitlines() == ["step-executed"]
