@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -45,6 +46,13 @@ def budget_scope_for_tenant(tenant_id: str) -> BudgetReadScope:
     if not isinstance(tenant_id, str) or not tenant_id.strip():
         raise BudgetConfigurationError("a trusted tenant identity is required")
     return BudgetReadScope(_identifier("tenant-", tenant_id))
+
+
+def budget_policy_operation_id(scope: BudgetReadScope, fingerprint: str) -> str:
+    if not isinstance(scope, BudgetReadScope) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None:
+        raise BudgetConfigurationError("a valid tenant scope and policy fingerprint are required")
+    payload = scope.tenant_account_id + "\\0" + fingerprint
+    return "policy-" + hashlib.sha256(payload.encode("ascii")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +228,7 @@ class TenantBudgetBindings:
         return run_id_account
 
     def _ensure_account(self, scope: BudgetReadScope, expected: BudgetAccount) -> None:
-        policy_operation = "policy-" + self.policy_fingerprint
+        policy_operation = budget_policy_operation_id(scope, self.policy_fingerprint)
         existing = self.store.get_account(scope, expected.account_id)
         if existing is not None:
             self._check_policy_event(scope, expected, policy_operation)
