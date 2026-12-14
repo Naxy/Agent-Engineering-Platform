@@ -234,6 +234,11 @@ class TenantHostTest {
                 .andExpect(status().isNotFound());
         mvc.perform(get("/v1/budgets?limit=101").header("Authorization", auth("auditor")))
                 .andExpect(status().isBadRequest());
+        provision("""
+                SQLiteAuthorizationStore(database).set_membership('alpha', 'auditor', 'disabled')
+                """);
+        mvc.perform(get("/v1/budgets").header("Authorization", auth("auditor")))
+                .andExpect(status().isNotFound());
     }
 
     private HttpResponse<String> readStatus(String actor, String id) throws Exception {
