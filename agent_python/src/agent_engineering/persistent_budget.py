@@ -41,6 +41,7 @@ class PersistentBudgetRuntime:
     price: ModelPrice
     input_tokens: int
     output_tokens: int
+    scope_for_run: Callable[[str], BudgetReadScope] | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -62,21 +63,33 @@ class PersistentBudgetRuntime:
             cost.total_usd,
         ))
 
-    def _admit(self, run_id: str, route: str, turn: int | str, require_worker: bool) -> str:
+    def _scope(self, run_id: str) -> BudgetReadScope:
+        scope = self.scope if self.scope_for_run is None else self.scope_for_run(run_id)
+        if not isinstance(scope, BudgetReadScope):
+            raise ValueError("host budget scope resolver returned an invalid scope")
+        return scope
+
+    def _admit(
+        self, run_id: str, route: str, turn: int | str, require_worker: bool,
+        *, scope: BudgetReadScope | None = None,
+    ) -> str:
         fenced = has_sqlite_worker_lease_context()
         if require_worker and not fenced:
             raise CheckpointLeaseRejected("persistent budget requires a SQLite Worker lease")
+        authorized_scope = self._scope(run_id) if scope is None else scope
         payload = json.dumps((run_id, route, turn), ensure_ascii=True)
         attempt_id = hashlib.sha256(payload.encode("ascii")).hexdigest()
         self.store.reserve(
-            self.scope, attempt_id, self.account_for_run(run_id), self.estimate,
+            authorized_scope, attempt_id, self.account_for_run(run_id), self.estimate,
             run_id=run_id if fenced else None, provider_attempt_id=attempt_id,
         )
-        if not self.store.begin_dispatch(self.scope, attempt_id, operation_id=f"go:{attempt_id}"):
+        if not self.store.begin_dispatch(authorized_scope, attempt_id, operation_id=f"go:{attempt_id}"):
             raise PersistentBudgetOutcomeUnknown("provider attempt was already dispatched")
         return attempt_id
 
-    def _settle(self, attempt_id: str, usage: TokenUsage | None) -> bool:
+    def _settle(
+        self, attempt_id: str, usage: TokenUsage | None, *, scope: BudgetReadScope | None = None,
+    ) -> bool:
         actual = BudgetUsage(model_requests=1)
         if usage is not None and not usage.invalid_fields:
             cost = self.price.calculate(usage)
@@ -85,7 +98,8 @@ class PersistentBudgetRuntime:
                 None if cost.estimated else usd_to_units(cost.total_usd),
             )
         self.store.settle(
-            self.scope, attempt_id, actual, operation_id=f"settle:{attempt_id}",
+            self.scope if scope is None else scope, attempt_id, actual,
+            operation_id=f"settle:{attempt_id}",
         )
         return actual.cost_units is not None
 
@@ -102,14 +116,15 @@ class PersistentBudgetRuntime:
         guard: Callable[[], None] | None = None, run_control: RunControl | None = None,
     ) -> Message:
         self._guard(guard, run_control)
-        attempt_id = self._admit(run_id, route, turn, require_worker)
+        scope = self._scope(run_id)
+        attempt_id = self._admit(run_id, route, turn, require_worker, scope=scope)
         self._guard(guard, run_control)
         try:
             response = provider.complete(messages, tools)
         except ProviderError as error:
-            self._settle(attempt_id, error.usage)
+            self._settle(attempt_id, error.usage, scope=scope)
             raise
-        if not self._settle(attempt_id, getattr(response, "usage", None)):
+        if not self._settle(attempt_id, getattr(response, "usage", None), scope=scope):
             raise PersistentBudgetOutcomeUnknown("provider usage requires reconciliation")
         return response
 
@@ -120,15 +135,18 @@ class PersistentBudgetRuntime:
         run_control: RunControl | None = None,
     ) -> Message:
         self._guard(guard, run_control)
-        attempt_id = await asyncio.to_thread(self._admit, run_id, "agent", turn, require_worker)
+        scope = self._scope(run_id)
+        attempt_id = await asyncio.to_thread(
+            self._admit, run_id, "agent", turn, require_worker, scope=scope,
+        )
         self._guard(guard, run_control)
         try:
             response = await provider.complete(messages, tools)
         except ProviderError as error:
-            await asyncio.to_thread(self._settle, attempt_id, error.usage)
+            await asyncio.to_thread(self._settle, attempt_id, error.usage, scope=scope)
             raise
         usage = getattr(response, "usage", None)
-        settled = await asyncio.to_thread(self._settle, attempt_id, usage)
+        settled = await asyncio.to_thread(self._settle, attempt_id, usage, scope=scope)
         if not settled:
             raise PersistentBudgetOutcomeUnknown("provider usage requires reconciliation")
         return response
