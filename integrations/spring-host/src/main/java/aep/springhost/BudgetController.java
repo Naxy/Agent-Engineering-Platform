@@ -32,7 +32,8 @@ class BudgetController {
             return RunController.response(host.error(id, "invalid_params"), HttpStatus.OK);
         }
         return RunController.response(
-                host.exchange(id, principal, "budget-summary", mapper.createObjectNode().put("limit", limit)),
+                host.exchange(
+                        id, principal, "budget-summary", mapper.createObjectNode().put("limit", limit)),
                 HttpStatus.OK);
     }
 
