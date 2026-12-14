@@ -6,6 +6,8 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+from agent_engineering.console_workflows import WorkflowConsole
+
 
 def test_workflow_restart_after_execution_commit_before_run_finalization(tmp_path):
     database = tmp_path / "workflow.sqlite"
