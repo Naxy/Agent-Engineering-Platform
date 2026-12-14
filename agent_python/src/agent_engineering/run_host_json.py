@@ -300,7 +300,8 @@ class RunHostJsonAdapter:
             with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
                 tables = {
                     row[0] for row in connection.execute(
-                        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'budget_%'"
+                        "SELECT name FROM sqlite_schema "
+                        "WHERE type = 'table' AND name LIKE 'budget_%'"
                     )
                 }
         except sqlite3.Error:
