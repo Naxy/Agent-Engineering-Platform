@@ -40,6 +40,12 @@ def _identifier(prefix: str, value: str) -> str:
     return prefix + hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
 
 
+def budget_scope_for_tenant(tenant_id: str) -> BudgetReadScope:
+    if not isinstance(tenant_id, str) or not tenant_id.strip():
+        raise BudgetConfigurationError("a trusted tenant identity is required")
+    return BudgetReadScope(_identifier("tenant-", tenant_id))
+
+
 @dataclass(frozen=True, slots=True)
 class BudgetHostConfig:
     """Explicit host-owned model pricing, request estimates and tenant root limits."""
@@ -154,7 +160,7 @@ class TenantBudgetBindings:
 
     def scope_for_run(self, run_id: str) -> BudgetReadScope:
         tenant, _ = self._identity(run_id)
-        return BudgetReadScope(_identifier("tenant-", tenant))
+        return budget_scope_for_tenant(tenant)
 
     def account_for_run(self, run_id: str) -> str:
         tenant, actor = self._identity(run_id)
