@@ -91,7 +91,9 @@ class BudgetHostConfig:
             for key in ("model_requests", "input_tokens", "output_tokens"):
                 value = limits[key]
                 if value is not None and (type(value) is not int or value < 0):
-                    raise BudgetConfigurationError(f"limits.{key} must be a non-negative integer or null")
+                    raise BudgetConfigurationError(
+                        f"limits.{key} must be a non-negative integer or null"
+                    )
             cost = limits["cost_usd"]
             if cost is not None and not isinstance(cost, str):
                 raise BudgetConfigurationError("limits.cost_usd must be a decimal string or null")
@@ -113,7 +115,9 @@ class BudgetHostConfig:
             )
         except BudgetConfigurationError:
             raise
-        except (OSError, UnicodeError, json.JSONDecodeError, RecursionError, TypeError, ValueError) as error:
+        except (
+            OSError, UnicodeError, json.JSONDecodeError, RecursionError, TypeError, ValueError,
+        ) as error:
             raise BudgetConfigurationError("invalid budget configuration") from error
 
 
@@ -122,7 +126,9 @@ class TenantBudgetBindings:
 
     def __init__(self, database: str | Path, config: BudgetHostConfig, *, model: str) -> None:
         if model != config.model:
-            raise BudgetConfigurationError("budget pricing model does not match the configured provider")
+            raise BudgetConfigurationError(
+                "budget pricing model does not match the configured provider"
+            )
         self.database = Path(database).resolve()
         self.config = config
         self.store = SQLiteBudgetStore(self.database)
