@@ -80,7 +80,9 @@ def test_budget_binding_is_host_scoped_tenant_isolated_and_persistent(tmp_path):
     queue = SQLiteRunQueue(database)
     queue.submit("a-first", "not a tenant selector", tenant_id="team-a", submitted_by="alice", require_owner=True)
     queue.submit("b-first", "not a tenant selector", tenant_id="team-b", submitted_by="alice", require_owner=True)
-    queue.submit("a-second", "another input", tenant_id="team-a", submitted_by="alice")
+    queue.submit(
+        "a-second", "another input", tenant_id="team-a", submitted_by="alice", require_owner=True,
+    )
 
     bindings = TenantBudgetBindings(database, config, model="qwen-plus")
     runtime = bindings.runtime()
@@ -124,7 +126,7 @@ def test_existing_tenant_policy_mismatch_fails_closed(tmp_path):
     write_config(config_path)
     config = BudgetHostConfig.load(config_path)
     queue = SQLiteRunQueue(database)
-    queue.submit("run-one", "task", tenant_id="team-a", submitted_by="alice")
+    queue.submit("run-one", "task", tenant_id="team-a", submitted_by="alice", require_owner=True)
 
     first = TenantBudgetBindings(database, config, model="qwen-plus")
     first.account_for_run("run-one")
