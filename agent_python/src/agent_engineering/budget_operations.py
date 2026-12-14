@@ -581,8 +581,6 @@ def _account_history_valid(db: sqlite3.Connection, account: BudgetAccount) -> bo
     version, timestamp = 1, created
     for row in rows:
         kind = row["event_type"]
-        if kind == "configure":
-            return False
         after = version + (kind != "reject")
         current = datetime.fromisoformat(row["recorded_at"])
         if (row["before_version"], row["after_version"]) != (version, after):
