@@ -10,7 +10,7 @@ from agent_engineering.budget_host import (
     BudgetHostConfig,
     TenantBudgetBindings,
 )
-from agent_engineering.budget_models import BudgetAmounts, BudgetReadScope, BudgetUsage
+from agent_engineering.budget_models import BudgetAmounts, BudgetUsage
 from agent_engineering.budget_operations import BudgetOperations
 from agent_engineering.budget_store import BudgetReservationRejected, SQLiteBudgetStore
 from agent_engineering.execution import tool_ledger_worker_lease
@@ -78,8 +78,8 @@ def test_budget_binding_is_host_scoped_tenant_isolated_and_persistent(tmp_path):
     config = BudgetHostConfig.load(config_path)
 
     queue = SQLiteRunQueue(database)
-    queue.submit("a-first", "not a tenant selector", tenant_id="team-a", submitted_by="alice")
-    queue.submit("b-first", "not a tenant selector", tenant_id="team-b", submitted_by="bob")
+    queue.submit("a-first", "not a tenant selector", tenant_id="team-a", submitted_by="alice", require_owner=True)
+    queue.submit("b-first", "not a tenant selector", tenant_id="team-b", submitted_by="bob", require_owner=True)
     queue.submit("a-second", "another input", tenant_id="team-a", submitted_by="alice")
 
     bindings = TenantBudgetBindings(database, config, model="qwen-plus")
