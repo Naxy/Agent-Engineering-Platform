@@ -10,11 +10,16 @@ from agent_engineering.budget_host import (
     BudgetConfigurationError,
     BudgetHostConfig,
     TenantBudgetBindings,
+    budget_policy_operation_id,
     budget_scope_for_tenant,
 )
 from agent_engineering.budget_models import BudgetAmounts, BudgetUsage
 from agent_engineering.budget_operations import BudgetOperations
-from agent_engineering.budget_store import BudgetReservationRejected, SQLiteBudgetStore
+from agent_engineering.budget_store import (
+    BudgetConflictError,
+    BudgetReservationRejected,
+    SQLiteBudgetStore,
+)
 from agent_engineering.execution import tool_ledger_worker_lease
 from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.models import Message
