@@ -34,6 +34,8 @@ class HostSecurity {
                         .requestMatchers(HttpMethod.POST, "/v1/runs").hasRole("RUN_SUBMIT")
                         .requestMatchers(HttpMethod.GET, "/v1/runs/*", "/v1/runs/*/result").hasRole("RUN_READ")
                         .requestMatchers(HttpMethod.DELETE, "/v1/runs/*").hasRole("RUN_CANCEL")
+                        .requestMatchers(HttpMethod.GET, "/v1/budgets", "/v1/budgets/**")
+                        .hasRole("BUDGET_READ")
                         .anyRequest().denyAll())
                 .build();
     }
