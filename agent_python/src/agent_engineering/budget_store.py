@@ -22,6 +22,7 @@ from agent_engineering.budget_models import (
     BudgetEventType,
     BudgetReadScope,
     BudgetReason,
+    BudgetScopeKind,
     BudgetReservation,
     BudgetSettlement,
     BudgetUsage,
