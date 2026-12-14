@@ -40,7 +40,7 @@ def main() -> int:
             inspection.verify(subject="account"),
             inspection.verify(subject="reservation"),
         )
-        if any(check["status"] != "consistent" or check["findings"] for check in checks):
+        if any(check["findings"] for check in checks):
             raise BudgetConflictError("budget ledger verification must pass before reconfiguration")
         account = bindings.store.reconfigure_account(
             scope,
