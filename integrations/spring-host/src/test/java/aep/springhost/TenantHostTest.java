@@ -179,6 +179,63 @@ class TenantHostTest {
         submit("alice", "run-2").andExpect(status().isAccepted());
     }
 
+
+    @Test
+    void exposesReadOnlyBudgetInspectionOnlyWithinAuthorizedTenant() throws Exception {
+        provision("""
+                from datetime import UTC, datetime
+                from agent_engineering.budget_host import budget_scope_for_tenant
+                from agent_engineering.budget_models import (
+                    BudgetAccount, BudgetAmounts, BudgetScopeKind, BudgetUsage,
+                )
+                from agent_engineering.budget_store import SQLiteBudgetStore
+                store = SQLiteBudgetStore(database)
+                for tenant in ('alpha', 'beta'):
+                    scope = budget_scope_for_tenant(tenant)
+                    now = datetime.now(UTC).isoformat()
+                    root = BudgetAccount(
+                        scope.tenant_account_id, scope.tenant_account_id,
+                        BudgetScopeKind.TENANT, 'tenant-subject-' + tenant, None,
+                        BudgetUsage(cost_units=1000), BudgetAmounts(), BudgetAmounts(), now, now,
+                    )
+                    store.create_account(scope, root, operation_id='configure-' + tenant)
+                scope = budget_scope_for_tenant('alpha')
+                store.reserve(
+                    scope, 'alpha-reservation', scope.tenant_account_id,
+                    BudgetAmounts(1, 10, 5, 20), provider_attempt_id='private-attempt',
+                )
+                store.begin_dispatch(scope, 'alpha-reservation', operation_id='alpha-dispatch')
+                store.settle(
+                    scope, 'alpha-reservation', BudgetUsage(1, 8, 4, 15),
+                    operation_id='alpha-settlement',
+                )
+                """);
+
+        mvc.perform(get("/v1/budgets").header("Authorization", auth("auditor")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.configured").value(true))
+                .andExpect(jsonPath("$.result.pending").isEmpty())
+                .andExpect(jsonPath("$.result.account_verification.findings").isEmpty())
+                .andExpect(jsonPath("$.result.reservation_verification.findings").isEmpty())
+                .andExpect(jsonPath("$.result.events").isArray());
+        mvc.perform(get("/v1/budgets/reservations/alpha-reservation")
+                        .header("Authorization", auth("auditor")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.reservation.state").value("settled"))
+                .andExpect(jsonPath("$.result.settlements[0].actual.cost_units").value(15))
+                .andExpect(jsonPath("$.result.reservation.fingerprint").doesNotExist())
+                .andExpect(jsonPath("$.result.reservation.provider_attempt_id").doesNotExist());
+        mvc.perform(get("/v1/budgets").header("Authorization", auth("alice")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/v1/budgets").header("Authorization", auth("observer")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/v1/budgets/reservations/alpha-reservation")
+                        .header("Authorization", auth("beta-auditor")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/v1/budgets?limit=101").header("Authorization", auth("auditor")))
+                .andExpect(status().isBadRequest());
+    }
+
     private HttpResponse<String> readStatus(String actor, String id) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(
                         URI.create("http://127.0.0.1:" + port + "/v1/runs/" + id))
