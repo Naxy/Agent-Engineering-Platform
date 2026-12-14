@@ -13,6 +13,7 @@ from agent_engineering.budget_host import (
     budget_policy_operation_id,
     budget_scope_for_tenant,
 )
+from agent_engineering.budget_operations import BudgetOperations
 from agent_engineering.budget_store import BudgetConflictError, BudgetSchemaError
 
 
@@ -34,6 +35,12 @@ def main() -> int:
         bindings = TenantBudgetBindings(args.database, config, model=config.model)
         scope = budget_scope_for_tenant(args.tenant_id)
         operation_id = budget_policy_operation_id(scope, bindings.policy_fingerprint)
+        inspection = BudgetOperations(args.database, scope)
+        if (
+            inspection.verify(subject="account")["findings"]
+            or inspection.verify(subject="reservation")["findings"]
+        ):
+            raise BudgetConflictError("budget ledger verification must pass before reconfiguration")
         account = bindings.store.reconfigure_account(
             scope,
             scope.tenant_account_id,
