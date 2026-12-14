@@ -130,14 +130,18 @@ class TenantBudgetBindings:
     def _identity(self, run_id: str) -> tuple[str, str]:
         with closing(sqlite3.connect(self.database, timeout=2)) as db:
             row = db.execute(
-                "SELECT tenant_id, submitted_by FROM agent_run_queue_tenants WHERE run_id = ?",
+                """SELECT t.tenant_id, t.submitted_by FROM agent_run_queue q
+                   LEFT JOIN agent_run_queue_tenants t ON t.run_id = q.run_id
+                   WHERE q.run_id = ?""",
                 (run_id,),
             ).fetchone()
         if row is None:
+            raise BudgetConfigurationError("budget run is missing from the durable queue")
+        tenant, actor = row
+        if tenant is None and actor is None:
             # Legacy local queue submissions have no tenant mapping. They share one
             # explicitly local budget root, rather than trusting request/model fields.
             return "local", "local-worker"
-        tenant, actor = row
         if not isinstance(tenant, str) or not tenant or not isinstance(actor, str) or not actor:
             raise BudgetConfigurationError("durable queue ownership metadata is invalid")
         return tenant, actor
