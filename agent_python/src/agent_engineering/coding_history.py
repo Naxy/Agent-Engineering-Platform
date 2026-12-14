@@ -15,7 +15,10 @@ _TERMINAL = {"succeeded", "failed", "rejected"}
 class CodingHistory:
     def __init__(self, database: str | None, repository: str | None):
         self.database = Path(database).resolve() if database else None
-        self.repository = repository if repository and re.fullmatch(r"[a-zA-Z0-9:_.\/-]{1,128}", repository) else None
+        valid_repository = repository and re.fullmatch(
+            r"[a-zA-Z0-9:_.\/-]{1,128}", repository
+        )
+        self.repository = repository if valid_repository else None
 
     def _connect(self):
         assert self.database is not None
