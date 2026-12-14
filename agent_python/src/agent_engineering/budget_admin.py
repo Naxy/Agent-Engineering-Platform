@@ -8,7 +8,6 @@ import sqlite3
 from pathlib import Path
 
 from agent_engineering.budget_host import (
-    BudgetConfigurationError,
     BudgetHostConfig,
     TenantBudgetBindings,
     budget_policy_operation_id,
@@ -52,8 +51,7 @@ def main() -> int:
             "concurrent_limit": account.concurrent_limit,
         }, sort_keys=True))
         return 0
-    except (BudgetConfigurationError, BudgetConflictError, BudgetSchemaError, ValueError,
-            OSError, sqlite3.Error):
+    except (BudgetConflictError, BudgetSchemaError, ValueError, OSError, sqlite3.Error):
         print(json.dumps({"error": "budget_policy_change_rejected"}))
         return 2
 
