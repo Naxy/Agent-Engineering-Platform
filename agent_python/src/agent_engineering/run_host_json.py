@@ -296,12 +296,15 @@ class RunHostJsonAdapter:
 
     def _budget_operations(self, scope) -> BudgetOperations | None:
         uri = self.database.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
-            tables = {
-                row[0] for row in connection.execute(
-                    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'budget_%'"
-                )
-            }
+        try:
+            with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
+                tables = {
+                    row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'budget_%'"
+                    )
+                }
+        except sqlite3.Error:
+            raise BudgetSchemaError("budget inspection unavailable") from None
         if not tables:
             return None
         if "budget_schema" not in tables:
