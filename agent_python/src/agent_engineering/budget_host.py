@@ -191,7 +191,7 @@ class TenantBudgetBindings:
             scope,
             BudgetAccount(
                 tenant_id, tenant_id, BudgetScopeKind.TENANT,
-                _identifier("tenant-subject-", tenant + "\\0" + self.policy_fingerprint), None,
+                _identifier("tenant-subject-", tenant), None,
                 self.config.limits, BudgetAmounts(), BudgetAmounts(), now, now,
                 concurrent_limit=self.config.concurrent_limit,
             ),
@@ -220,13 +220,18 @@ class TenantBudgetBindings:
         return run_id_account
 
     def _ensure_account(self, scope: BudgetReadScope, expected: BudgetAccount) -> None:
+        policy_operation = "policy-" + self.policy_fingerprint
         existing = self.store.get_account(scope, expected.account_id)
         if existing is not None:
+            self._check_policy_event(scope, expected, policy_operation)
             self._check_account(existing, expected)
             return
-        operation_id = "configure-" + hashlib.sha256(
-            expected.account_id.encode("ascii")
-        ).hexdigest()
+        operation_id = (
+            policy_operation if expected.kind is BudgetScopeKind.TENANT
+            else "configure-" + hashlib.sha256(
+                expected.account_id.encode("ascii")
+            ).hexdigest()
+        )
         try:
             self.store.create_account(scope, expected, operation_id=operation_id)
         except BudgetConflictError:
@@ -234,7 +239,21 @@ class TenantBudgetBindings:
             existing = self.store.get_account(scope, expected.account_id)
             if existing is None:
                 raise
+            self._check_policy_event(scope, expected, policy_operation)
             self._check_account(existing, expected)
+
+    def _check_policy_event(
+        self, scope: BudgetReadScope, expected: BudgetAccount, policy_operation: str,
+    ) -> None:
+        if expected.kind is BudgetScopeKind.TENANT:
+            current = self.store.get_latest_account_configuration_id(
+                scope, expected.account_id,
+            )
+            if current != policy_operation:
+                raise BudgetConfigurationError(
+                    "durable tenant budget policy differs; an authorized operator must "
+                    "reconfigure it with an expected account version"
+                )
 
     @staticmethod
     def _check_account(existing: BudgetAccount, expected: BudgetAccount) -> None:
