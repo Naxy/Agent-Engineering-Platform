@@ -13,6 +13,7 @@ dependencies = ["python-dotenv>=1.0.1"]
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-timeout>=2.3", "ruff>=0.6"]
 async-openai = ["httpx>=0.27"]
+mcp = ["mcp>=1.30,<2"]
 otel = [
     "opentelemetry-api>=1.25",
     "opentelemetry-sdk>=1.25",

@@ -21,7 +21,7 @@
 | Agent 生命周期 | 浏览器注册、绑定和运行，本地测试覆盖版本、取消和历史 | 在目标配置复测完整管理流程 |
 | Workflow 生命周期 | 浏览器建立三步依赖、执行、查看结果和重开历史 | 运行中断后的 Workflow 恢复 |
 | Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 目标配置下复核同一旅程 |
-| Tool / MCP | 浏览器显式绑定知识与记忆工具；M5.3 GitHub 只读工具本地证据 | MCP 注册、授权和失败路径的产品演示 |
+| Tool / MCP | M5.3 GitHub 只读工具、本地工具绑定与 M6-C stdio MCP 浏览器验收 | 在发布候选环境复测配置与绑定 |
 | Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
 | Runtime | Workflow 结果持久化并可在浏览器重开；[Spring 冒烟](v1-spring-runtime-smoke.md)已有本地取消和负载证据 | 在目标配置复测预算、审计和恢复 |
 | 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | 合入 main 后在发布候选包复测 |
@@ -78,7 +78,7 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - 使用 Playwright 驱动本机 Chrome，通过页面注册 Agent、保存单步骤 Workflow 并启动两者。在独立临时工作区运行真实控制台、工作线程和 SQLite，模型响应使用本地 Demo 提供方。两个原有控制台可从历史打开结果，Workflow Trace 可查看。
 - 从 Workflow 页面导航到统一 Runs，按时间检查三类运行，逐条打开详情并刷新列表。Coding Agent 详情仅包含运行元数据与报告统计，Workflow 详情显示 Trace。浏览器未捕获页面脚本异常。
 - `python -m pytest -q -rs` 全量复测 927 项通过、14 项跳过。跳过原因包括缺少 Java 17+ JDK（1 项）、未配置预加载 Alpine 验证镜像（10 项）及符号链接权限受限（3 项）。首轮全量测试有 1 项失败，既有 Coding Agent 进程恢复测试在冲突重试时仍观察到已领取的队列条目，未得到预期的重试或死信状态。未修改该路径，第二轮全量通过。
-- PR #157 保持 Draft，等待后续评审。
+- 上述验收针对当时的 Draft PR #157。该 PR 随后合入 main（`9618dad`）。
 
 ## M6-B 本地集成旅程（2026-12-14）
 
@@ -96,3 +96,13 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 统一 Runs、Coding Agent 历史、Agent、工具绑定、Workflow 和 Trace 专项共 34 项通过，Ruff 通过。Windows 全量 `python -m pytest -q -rs` 927 项通过、14 项跳过，分别因 Java 17+ JDK 缺失（1 项）、预加载 Alpine 镜像未配置（10 项）和符号链接权限受限（3 项）。
 
 本轮关闭 M6 跟踪任务 #152 的集成旅程验收项。MCP 注册与授权、目标配置下预算与审计、运行中断后的 Workflow 恢复和发布候选的目标环境演示仍待验证。
+
+## M6-C 本地 MCP 工具验收（2026-12-14）
+
+开发基线为 `718628e`。Windows 10 19045、Python 3.14.10、Chrome 159.0.8154.58、MCP Python SDK 1.30.0。
+
+- 操作者在 JSON 中注册测试服务的库存查询工具，浏览器的工具目录显示该工具，未注册的服务端工具未出现在目录中。通过现有表单分别创建未绑定和已绑定的 Agent。
+- 在真实控制台与 stdio 子进程之间执行实际 MCP 握手和调用。已绑定 Agent 返回测试 SKU 及库存 7，未绑定 Agent 没有调用子进程。模型响应由测试提供方生成。
+- 浏览器验证服务端异常令运行失败，页面只显示简短的执行错误。专项测试进一步验证直接调用时拒绝无授权工具和不符合 Schema 的输入，并覆盖超时、服务端错误与超限结果。
+- Windows 全量 `python -m pytest -q -rs` 在安装 MCP 可选依赖的环境通过，共 932 项通过、14 项因环境条件跳过。MCP、工具绑定和 Workflow 专项 24 项通过，Ruff 通过。
+- 集成范围为操作者配置的本地 stdio 服务和显式列出的只读工具。参见 [配置及复现步骤](../README.md#本地-mcp-工具)。

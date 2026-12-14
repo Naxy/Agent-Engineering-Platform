@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-14
-- 本次核对的远端 main：`b1d88d9`（PR #154 已合并，涵盖 Agent 与 Workflow 统一运行历史和 Workflow Trace）
+- 本次核对的远端 main：`718628e`（#157、#158 和 #155 已合并）
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -19,7 +19,7 @@
 | M5.2 Workflow | 已合并，步骤输入缺陷已修复并补充回归测试 | 浏览器运行、依赖阻断、版本历史和真实模型对照，见 [Workflow 指南](m5-2-workflow.md) |
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
-| M6 / V1.0 产品交付 | 进行中 | PR #153 已合入 main（`7e0c929`）：三个控制台导航统一、Knowledge Base 保存后刷新修复、Chrome 实时模型 Memory/RAG 联调和本机 wheel 升级回滚证据已记录。PR #154 已合入 Agent 与 Workflow 统一运行历史和 Workflow Trace。PR #157 的 Coding Agent 只读运行历史已通过本地验收。M6-B 跨控制台集成旅程已在候选代码上通过。 |
+| M6 / V1.0 产品交付 | 进行中 | PR #153 已合入 main（`7e0c929`）：三个控制台导航统一、Knowledge Base 保存后刷新修复、Chrome 实时模型 Memory/RAG 联调和本机 wheel 升级回滚证据已记录。PR #154 已合入 Agent 与 Workflow 统一运行历史和 Workflow Trace。PR #157 的 Coding Agent 只读运行历史与 PR #158 的集成验收记录已合并。当前阶段为本地 MCP 工具注册与授权。 |
 
 ## Phase 11 当前状态
 
@@ -50,7 +50,7 @@
 - [Issue #150：M5.4 Agent Memory](https://github.com/Naxy/Agent-Engineering-Platform/issues/150) 已由 [PR #151](https://github.com/Naxy/Agent-Engineering-Platform/pull/151) 合入 main，合并提交 `cd516618`。实现已进入主干；测试尚未获得执行证据。
 - [PR #149：M5.4 Agent Knowledge Base / RAG](https://github.com/Naxy/Agent-Engineering-Platform/pull/149) 已合并，合并提交 `10870e7`。包含 SQLite FTS5 知识库、来源检索工具、浏览器管理页面、API 和共享 Workspace 存储。
 - [Issue #152：M6 V1.0 产品验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/152) 持续跟踪八项能力验收。 [PR #153](https://github.com/Naxy/Agent-Engineering-Platform/pull/153) 已合并（`7e0c929`）：三个控制台导航统一，Knowledge Base 保存刷新问题修复；候选代码通过 Chrome 实时模型 Memory/RAG 联调和本机 wheel 升级回滚演练，见 [M6 验收记录](m6-product-acceptance.md)。[PR #154](https://github.com/Naxy/Agent-Engineering-Platform/pull/154) 已合入 main（`b1d88d9`），实现 Agent 与 Workflow 统一运行历史，并新增 Workflow Trace 持久化、只读查询 API 和运行详情轨迹面板；Windows 本地专项、Ruff、全量 pytest 和 Chrome 统一运行历史验收已通过，见 [M6 验收记录](m6-product-acceptance.md)。
-- [PR #155](https://github.com/Naxy/Agent-Engineering-Platform/pull/155) 为开放的独立 PR，涉及 Actions 权限和手动触发。
+- [PR #155](https://github.com/Naxy/Agent-Engineering-Platform/pull/155) 已合入 main（`718628e`），将默认 Actions 令牌权限设为 `contents: read`，并增加手动触发。
 - PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过。M6 候选分支已补齐真实浏览器链路证据，实时模型复测已通过。
 
 ## 已知项目约束
@@ -79,13 +79,18 @@
 
 ### M6-A Coding Agent unified history — PR #157
 
-- [Issue #156](https://github.com/Naxy/Agent-Engineering-Platform/issues/156) / [Draft PR #157](https://github.com/Naxy/Agent-Engineering-Platform/pull/157).
+- [Issue #156](https://github.com/Naxy/Agent-Engineering-Platform/issues/156) / [PR #157](https://github.com/Naxy/Agent-Engineering-Platform/pull/157) 已合入 main（`9618dad`）。
 - Tested head: `fcee103757867c62af6945d2030995358bfdc626`; base main remains `b1d88d91d9cba2ecb31c03df777a72461188d48d`.
 - GitHub Actions Run [49288926488](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49288926488): 931 passed, 10 skipped; Ruff passed (Ubuntu / Python 3.11).
 - Implements read-only, repository-scoped Coding Agent run history using the existing durable SQLite database. Configuration: `AEP_CODING_RUN_DATABASE` and `AEP_CODING_REPOSITORY_ID`. Missing configuration disables the feature without creating a database. Details expose only final-report counts, not raw report content.
-- Windows 与 Chrome 验收已通过。专项 14 项通过，Windows 全量复测 927 项通过、14 项跳过，Ruff 通过。既有 SQLite 库的运行历史、最终报告摘要及 Agent 和 Workflow 回归验证见 [M6 验收记录](m6-product-acceptance.md)。PR #157 保持 Draft。
+- Windows 与 Chrome 验收已通过。专项 14 项通过，Windows 全量复测 927 项通过、14 项跳过，Ruff 通过。既有 SQLite 库的运行历史、最终报告摘要及 Agent 和 Workflow 回归验证见 [M6 验收记录](m6-product-acceptance.md)。
 
 ### M6-B 跨控制台集成旅程
 
 - [M6 产品跟踪 #152](https://github.com/Naxy/Agent-Engineering-Platform/issues/152) 的浏览器集成旅程已在 `a796325` 上完成。Chrome 验证了真实检索工具、带依赖的 Workflow、统一 Runs、Trace、Agent 运行取消及控制台重启后的历史读取。详见 [M6 验收记录](m6-product-acceptance.md)。
-- PR #157 仍为 Draft。M6-B 分支基于该候选提交。后续 V1.0 验收仍包括 MCP 注册与授权、预算与审计、Workflow 恢复以及目标环境发布演示。
+- [PR #158](https://github.com/Naxy/Agent-Engineering-Platform/pull/158) 的验收记录已合入 main（`60f6fd5`）。
+
+### M6-C 本地 MCP 工具
+
+- 使用宿主 JSON 注册本地 stdio 服务的指定工具，将其加入现有目录。Agent 依旧通过版本定义显式绑定，Workflow 复用 Agent 版本。
+- Windows 全量 932 项通过、14 项跳过，Ruff 通过。Chrome 已验证本地服务的注册、授权和失败路径。证据见 [M6 验收记录](m6-product-acceptance.md)，安装与使用步骤见 [README](../README.md)。后续 V1.0 验收跟踪预算与审计、Workflow 恢复以及目标环境发布演示。

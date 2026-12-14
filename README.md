@@ -82,6 +82,51 @@ python -m ruff check .
 python examples/openai_tool_calling.py
 ~~~
 
+### 本地 MCP 工具
+
+运行 `python -m pip install -e ".[mcp]"` 安装可选集成。由控制台操作者准备 JSON 配置，并在现有启动命令中增加 `--mcp-config <配置文件>`。以下示例注册本地 stdio 服务端的只读库存查询。
+
+```json
+{
+  "command": "python",
+  "args": ["inventory_server.py"],
+  "timeout": 10,
+  "tools": {
+    "mcp_inventory": {
+      "name": "lookup",
+      "description": "Look up stock for a SKU.",
+      "schema": {
+        "type": "object",
+        "properties": {"sku": {"type": "string", "maxLength": 12}},
+        "required": ["sku"],
+        "additionalProperties": false
+      }
+    }
+  }
+}
+```
+
+用于本地演示的 `inventory_server.py` 可以由安装同一可选依赖的 Python 运行。
+
+```python
+from mcp.server.fastmcp import FastMCP
+
+inventory = FastMCP("Local inventory")
+
+@inventory.tool()
+def lookup(sku: str) -> dict:
+    return {"sku": sku, "available": 7}
+
+if __name__ == "__main__":
+    inventory.run()
+```
+
+配置中的 `name` 对应服务端函数名 `lookup`。从启动目录解析相对路径，或在配置中填写绝对路径。配置加载后，在 Agent Console 注册或编辑 Agent 时显式选中 `mcp_inventory`。Workflow 运行同一已绑定的 Agent 版本时也可使用该工具。
+
+每次调用在新的本地 stdio 会话中执行。只配置可信、适合重试的只读服务端。配置由宿主控制，工具描述和输入 Schema 也由宿主提供。控制台校验输入并限制请求与结果的大小，失败时返回简短错误。删除宿主工具配置后需重启控制台，并为仍引用该工具的 Agent 或 Workflow 选择更新的版本。
+
+**安全边界：** stdio MCP 服务作为控制台子进程运行，拥有与控制台进程相同的操作系统用户权限；这不是进程沙箱或容器隔离。工具 allowlist、Schema、超时和数据大小限制约束的是 Agent 可调用的 MCP 接口，不会限制服务端进程对本机文件、网络或其他操作系统资源的访问。只加载经过操作者审查的命令、参数和服务端代码；不要把不可信 MCP 服务接入具有敏感文件或凭据访问权限的控制台。即使子进程环境变量被清空，也不能将其视为权限隔离。
+
 ### Optional Coding Agent history in the unified Runs console
 
 The Runs console can optionally display durable Coding Agent runs from an
