@@ -33,7 +33,8 @@ class BudgetController {
         }
         return RunController.response(
                 host.exchange(
-                        id, principal, "budget-summary", mapper.createObjectNode().put("limit", limit)),
+                        id, principal, "budget-summary",
+                        mapper.createObjectNode().put("limit", limit)),
                 HttpStatus.OK);
     }
 
