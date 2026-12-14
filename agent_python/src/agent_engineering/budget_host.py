@@ -157,9 +157,9 @@ class TenantBudgetBindings:
         self._ensure_account(
             scope,
             BudgetAccount(
-                tenant_id, tenant_id, BudgetScopeKind.TENANT, tenant, None,
+                tenant_id, tenant_id, BudgetScopeKind.TENANT,
+                _identifier("tenant-subject-", tenant), None,
                 self.config.limits, BudgetAmounts(), BudgetAmounts(), now, now,
-                subject_id=_identifier("tenant-subject-", tenant),
                 concurrent_limit=self.config.concurrent_limit,
             ),
         )
