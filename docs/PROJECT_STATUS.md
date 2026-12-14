@@ -79,7 +79,7 @@
 ### M6-A Coding Agent unified history — PR #157
 
 - [Issue #156](https://github.com/Naxy/Agent-Engineering-Platform/issues/156) / [Draft PR #157](https://github.com/Naxy/Agent-Engineering-Platform/pull/157).
-- Tested head: `dd0fe9e6d364f263332e4556c474044be2bda9e5`; base main remains `b1d88d91d9cba2ecb31c03df777a72461188d48d`.
-- GitHub Actions Run [49288178091](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49288178091): 931 passed, 10 skipped; Ruff passed (Ubuntu / Python 3.11).
+- Tested head: `cdaa547cf17903a171b2ee7942d20ccdfc4fb207`; base main remains `b1d88d91d9cba2ecb31c03df777a72461188d48d`.
+- GitHub Actions Run [49288593641](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49288593641): 931 passed, 10 skipped; Ruff passed (Ubuntu / Python 3.11).
 - Implements read-only, repository-scoped Coding Agent run history using the existing durable SQLite database. Configuration: `AEP_CODING_RUN_DATABASE` and `AEP_CODING_REPOSITORY_ID`. Missing configuration disables the feature without creating a database. Details expose only final-report counts, not raw report content.
 - Windows local and interactive Chrome acceptance remain outstanding. PR #157 remains Draft; do not mark M6-A accepted until those checks are recorded.
