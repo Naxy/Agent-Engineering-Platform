@@ -73,3 +73,28 @@ Windows 10、Python 3.14.10、SQLite 3.50.4、JBR 25.0.4.1 和 Docker 29.9.3，
 异步派发、运行宿主和可信传输专项 37 项通过。带 Java 与 Docker 的全量 pytest
 通过 867 项，跳过 3 项。跳过项均因 Windows 不允许创建符号链接。
 Ruff 通过，Docker 无验收容器残留。
+
+## M6-E 租户预算端到端验收
+
+新增 `examples/spring_tenant_budget_smoke.py`，将 Spring Basic Auth、宿主租户映射、
+可信运行提交、Durable Worker、持久化预算准入/结算和 Spring 只读预算审计串成一条
+离线可复现链路。脚本使用固定的离线 Provider 与显式 TokenUsage，不需要真实模型
+API Key，也不会产生外部模型调用费用。
+
+该脚本会在独立目录创建租户授权数据库、租户映射和宿主预算配置；通过 Spring
+`POST /v1/runs` 提交租户运行，由持有同一 SQLite 数据库的 fenced Worker 执行；
+随后通过 Spring 查询运行结果、`GET /v1/budgets` 和 reservation 详情。验收检查
+租户根账户的 committed request/token 用量、结算事件、reservation 状态以及账本
+account/reservation verification findings，并确认审计响应不泄露 fingerprint 或
+provider attempt ID。
+
+```powershell
+$output = Join-Path $env:TEMP ("aep-spring-tenant-budget-" + [guid]::NewGuid().ToString("N"))
+& $python -I examples/spring_tenant_budget_smoke.py --java (Get-Command java).Source --jar integrations/spring-host/target/spring-host-0.1.0.jar --output $output
+```
+
+`$python` 仍须指向安装了候选 wheel 的独立 Python 环境。先按本页前面的命令
+运行 Spring Host Maven 验收并构建 JAR。脚本输出和 `report.json` 记录 Git SHA、
+JAR SHA-256、运行状态和预算审计结果。该脚本验证的是 Spring + Durable Worker
+预算链路，不代表 Agent Console 本身已接入持久化预算；后者仍是独立的产品能力
+边界，不能由此冒充完成。
