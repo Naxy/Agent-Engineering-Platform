@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -42,8 +43,10 @@ class CodingConsoleConfig:
     validation_profile: str = "project-check"
 
     def __post_init__(self) -> None:
-        if not self.repository_id or len(self.repository_id.encode("utf-8")) > 128:
-            raise ValueError("coding repository ID must contain 1–128 UTF-8 bytes")
+        if not isinstance(self.repository_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9:_.\/-]{1,128}", self.repository_id,
+        ):
+            raise ValueError("coding repository ID must be a safe 1–128 character identifier")
         if not self.write_paths or len(self.write_paths) > 40:
             raise ValueError("configure between 1 and 40 approved write paths")
         if len(set(self.write_paths)) != len(self.write_paths):
@@ -161,7 +164,9 @@ class CodingTaskConsole:
             raise ValueError("persisted repository snapshot is invalid") from exc
         current = self._repository_state()
         if current != captured:
-            raise ValueError("repository identity, branch or base revision changed; create a new run")
+            raise ValueError(
+                "repository identity, branch or base revision changed; create a new run"
+            )
         if not isinstance(write_scopes, list) or not isinstance(validation_profiles, list):
             raise ValueError("approval scopes and validation profiles must be arrays")
         scopes = []
