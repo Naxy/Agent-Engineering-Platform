@@ -171,6 +171,7 @@ def _workflow_journey(
     page: Page, base_url: str, inventory_agent: str, knowledge_agent: str,
 ) -> str:
     page.goto(base_url + "/workflows")
+    page.locator(".agent option").filter(has_text="Inventory Agent").wait_for(timeout=10_000)
     page.locator("#name").fill("M6-E Cross-Agent Release Workflow")
     page.locator(".agent").nth(0).select_option(f"{inventory_agent}:1")
     page.locator(".title").nth(0).fill("Inspect inventory")
