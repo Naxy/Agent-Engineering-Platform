@@ -160,7 +160,7 @@ def test_runs_console_exposes_authenticated_coding_intake_and_approval(tmp_path)
             thread.join(timeout=5)
 
 def test_coding_task_plan_and_approval_are_linked_to_shared_trace_store(tmp_path):
-    repository, original = make_console(tmp_path)
+    _repository, original = make_console(tmp_path)
     trace_store = SQLiteTraceStore(tmp_path / "agent-runtime.sqlite")
     console = CodingTaskConsole(
         original.config, PlanningProvider(), trace_store=trace_store,
