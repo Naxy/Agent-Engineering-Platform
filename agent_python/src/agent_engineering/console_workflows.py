@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -35,7 +36,8 @@ def _text(value: object, limit: int) -> str:
 class _StepAgent:
     definition: dict
     goal: str
-    execute_step: Callable[[dict, str, Mapping[str, str]], str]
+    execute_step: Callable[[dict, str, Mapping[str, str], str], str]
+    workflow_run_id: str
 
     def execute(self, task: Task, dependencies: Mapping[str, str]) -> str:
         step_goal = (
@@ -43,13 +45,16 @@ class _StepAgent:
             f"Step: {task.title}\n"
             f"Instructions: {task.description}"
         )
-        return self.execute_step(self.definition, step_goal, dependencies)
+        run_id = hashlib.sha256(
+            f"{self.workflow_run_id}:{task.task_id}".encode("utf-8")
+        ).hexdigest()[:32]
+        return self.execute_step(self.definition, step_goal, dependencies, run_id)
 
 
 class WorkflowConsole:
     def __init__(
         self, database: Path, lookup: Callable[[str, int], dict],
-        execute_step: Callable[[dict, str, Mapping[str, str]], str],
+        execute_step: Callable[[dict, str, Mapping[str, str], str], str],
     ) -> None:
         self.database = database
         self.lookup = lookup
@@ -245,7 +250,9 @@ class WorkflowConsole:
             return False
         steps = json.loads(row["steps"])
         agents = {
-            step["id"]: _StepAgent(step["agent"], row["goal"], self.execute_step) for step in steps
+            step["id"]: _StepAgent(
+                step["agent"], row["goal"], self.execute_step, row["id"],
+            ) for step in steps
         }
         coordinator = MultiAgentCoordinator(
             self.store, agents, owner_id=self.owner, trace_store=self.trace_store,
