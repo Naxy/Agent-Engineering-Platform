@@ -19,13 +19,13 @@
 | 能力 | 已有证据 | 待验收 |
 | --- | --- | --- |
 | Agent 生命周期 | 浏览器注册、绑定和运行，本地测试覆盖版本、取消和历史 | 在目标配置复测完整管理流程 |
-| Workflow 生命周期 | 浏览器建立三步依赖、执行、查看结果和重开历史 | 运行中断后的 Workflow 恢复 |
+| Workflow 生命周期 | 浏览器建立依赖 DAG；进程崩溃恢复矩阵覆盖 TaskPlan 创建前、持久化后未关联、关联后未领取、步骤执行中租约过期、结果提交后外层收尾前；单次持久化结果发布 | 在 Release Candidate 浏览器旅程中复核用户可见状态与恢复结果 |
 | Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 目标配置下复核同一旅程 |
-| Tool / MCP | M5.3 GitHub 只读工具、本地工具绑定与 M6-C stdio MCP 浏览器验收 | 在发布候选环境复测配置与绑定 |
+| Tool / MCP | M5.3 GitHub 只读工具；M6-C stdio MCP 注册、Agent 显式绑定、Workflow 继承版本授权、超时/错误/大小边界及 OS 权限信任边界 | 在 Release Candidate 环境复测配置、绑定和失败路径 |
 | Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
-| Runtime | Workflow 结果持久化并可在浏览器重开；[Spring 冒烟](v1-spring-runtime-smoke.md)已有本地取消和负载证据 | 在目标配置复测预算、审计和恢复 |
+| Runtime | Durable Worker 同库预算账本、宿主定价/估算/租户策略、fenced admission/settlement；Spring 只读租户审计 API；版本化策略变更；Workflow 崩溃恢复矩阵 | 在 Release Candidate 旅程中端到端验证成本、审计、租户隔离及恢复 |
 | 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | 合入 main 后在发布候选包复测 |
-| 发布和演示 | [现有 wheel 与 Coding Agent 冒烟](v1-release-smoke.md)提供安装、失败后修复及备份续跑步骤 | 目标环境部署、回滚及完整演示 |
+| 发布和演示 | [现有 wheel 与 Spring 冒烟](v1-release-smoke.md)提供历史安装、重启、备份恢复及单机负载基线 | 当前 main 的干净构建/安装、集成浏览器演示、Spring smoke、升级和回滚 |
 
 
 ## 本地测试
@@ -106,3 +106,27 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - 浏览器验证服务端异常令运行失败，页面只显示简短的执行错误。专项测试进一步验证直接调用时拒绝无授权工具和不符合 Schema 的输入，并覆盖超时、服务端错误与超限结果。
 - Windows 全量 `python -m pytest -q -rs` 在安装 MCP 可选依赖的环境通过，共 932 项通过、14 项因环境条件跳过。MCP、工具绑定和 Workflow 专项 24 项通过，Ruff 通过。
 - 集成范围为操作者配置的本地 stdio 服务和显式列出的只读工具。参见 [配置及复现步骤](../README.md#本地-mcp-工具)。
+
+
+## M6-D Runtime 预算、审计与 Workflow 崩溃恢复（2026-12-14）
+
+受测主干基线：`db1145b6194280abfa836aad8d9cf2052f93cd77`；预算策略变更最终 PR head：`488abf5ecd12303d67dbdecb8463f66b1d7a0d39`，合并至 main 的提交：`4989e4afc7a42cc7fb00e3369b2360575c1d0a24`。
+
+### Runtime 预算与审计
+
+- PR #164 将宿主控制的模型价格、Token 估算和租户根额度接入 Durable Worker。租户与操作者身份来自可信队列元数据；预算账本与 Worker Lease / Checkpoint 共用 SQLite 数据库；预算准入、结算及恢复遵循既有 fencing。策略漂移 fail closed。
+- PR #165 增加 Spring 认证只读预算审计 API：要求 `BUDGET_READ` 和有效租户成员关系；只读数据库访问；分页上限 100；跨租户 reservation 返回 404；损坏账本返回 503。
+- PR #167 增加租户根账户的版本化策略变更。操作者必须提供 expected version；变更前校验账户与 reservation 历史；拒绝 pending / outcome-unknown reservation，拒绝低于已累计用量的限额；保留 committed / reserved 使用量，原子递增版本并追加 configure 事件。策略变更通过显式本地运维 CLI 完成，不新增 HTTP 写接口。
+- 预算策略变更受测 PR head `488abf5` 的 GitHub Actions Python Quality 和 Spring Host Quality 均成功。此前 #164 Python Quality 为 938 passed / 15 skipped；#165 Python Quality 为 942 passed / 15 skipped，Spring Maven BUILD SUCCESS；#166 恢复矩阵 Python Quality 为 945 passed / 15 skipped，Ruff 通过。各数字对应各自受测 SHA，不代表合并后当前 main 的全量 Windows 验收。
+
+### Workflow 进程中断与恢复
+
+- PR #162：任务结果已经持久化、外层 Workflow finished 标记尚未写入时进程退出；重启后读取既有结果并完成外层收尾，不重复执行已提交步骤。
+- PR #163：TaskPlan 已持久化但 Workflow execution_id 尚未关联时进程退出；重启后幂等重新注册，只保留一个 TaskPlan。
+- PR #166：补齐创建 TaskPlan 前、execution_id 已关联但尚未领取、步骤执行中租约过期并接管等边界。
+- 对外部调用结果未知的中断，允许外部调用重试；验收保证的是 fencing 下单一持久化结果发布，不宣称外部副作用 exactly-once。
+- PR #166 的 Actions Run `49309540336` 成功，945 passed / 15 skipped，Ruff 通过。
+
+### 仍待 V1.0 Release Candidate 验收
+
+上述是合并 PR 的增量验收，不替代当前 main 的综合验收。统一八项能力仍需在同一个 Release Candidate 上完成集成浏览器旅程、租户预算端到端验证、干净 wheel / Spring JAR 构建安装、升级与回滚，并记录实际受测 SHA、环境及跳过原因。跟踪任务：[M6-E #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)。
