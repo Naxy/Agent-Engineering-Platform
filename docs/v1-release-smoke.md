@@ -71,3 +71,12 @@ Worker 启动前结果返回 202。带固定模型响应的 Python Worker 执行
 镜像 ID `sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc`。
 全量通过 865 项，跳过 3 项，均为 Windows 不允许创建符号链接。配置补齐前
 同一提交通过 854 项，跳过 14 项。真实 Docker 验收后无 `aep.validation=true` 容器残留。
+
+## M6-E CI 组合验收
+
+Spring Host Quality 在构建候选 wheel 并安装到隔离虚拟环境后，依次执行：
+
+1. `examples/spring_tenant_budget_smoke.py`：真实 Spring HTTP + 租户授权 + Durable Worker + 持久化预算准入/结算 + Spring 只读审计。
+2. `examples/v1_release_smoke.py`：安装包文件一致性、Agent Console 幂等提交与进程重启恢复、Coding Agent 固定交付回放、SQLite 备份恢复。
+
+这两项均使用离线固定提供方，不需要模型 API Key。它们与 Maven `verify` 在同一个候选 wheel / Spring JAR 构建 job 中运行。该组合扩大了可重复的发布证据，但仍不替代 Chrome 浏览器的八项产品旅程、目标环境升级/回滚和生产部署验收。
