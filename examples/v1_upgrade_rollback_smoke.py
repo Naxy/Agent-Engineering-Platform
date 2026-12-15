@@ -1,5 +1,7 @@
 """Exercise pre-budget downgrade and budget-aware release rollback on durable state."""
 
+# isort: skip_file
+
 from __future__ import annotations
 
 import argparse
