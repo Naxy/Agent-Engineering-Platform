@@ -1,0 +1,224 @@
+"""Host-configured Coding Agent task intake for the local Agent Console."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import subprocess
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from threading import Event
+from uuid import uuid4
+
+from agent_engineering.coding_agent import CodingAgentOrchestrator
+from agent_engineering.coding_history import CodingHistory
+from agent_engineering.coding_host import CodingHostService
+from agent_engineering.coding_plan import (
+    CodingPlanPlanner,
+    CodingPlanPolicy,
+    CodingTaskRequest,
+    TaskWriteScope,
+)
+from agent_engineering.llm_patch_generator import LLMCodingPatchGenerator
+from agent_engineering.patch_application import ScopedPatchApplier
+from agent_engineering.provider import LLMProvider
+from agent_engineering.repository_workspace import LocalRepositoryWorkspace
+from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
+
+_LOG = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class CodingConsoleConfig:
+    """Trusted, operator-owned repository and execution configuration."""
+
+    repository: Path
+    repository_id: str
+    database: Path
+    write_paths: tuple[str, ...]
+    validation_executable: str
+    validation_args: tuple[str, ...] = ()
+    validation_profile: str = "project-check"
+
+    def __post_init__(self) -> None:
+        if not self.repository_id or len(self.repository_id.encode("utf-8")) > 128:
+            raise ValueError("coding repository ID must contain 1–128 UTF-8 bytes")
+        if not self.write_paths or len(self.write_paths) > 40:
+            raise ValueError("configure between 1 and 40 approved write paths")
+        if len(set(self.write_paths)) != len(self.write_paths):
+            raise ValueError("coding write paths must be unique")
+        if not self.validation_executable or not self.validation_profile:
+            raise ValueError("a host-owned validation executable and profile are required")
+        if any(not isinstance(item, str) or "\x00" in item for item in self.validation_args):
+            raise ValueError("validation arguments must be valid strings")
+
+
+class CodingTaskConsole:
+    """Expose durable CodingHostService operations to the authenticated local console."""
+
+    def __init__(self, config: CodingConsoleConfig, provider: LLMProvider) -> None:
+        self.config = config
+        self.root = config.repository.expanduser().resolve(strict=True)
+        self.workspace = LocalRepositoryWorkspace(self.root)
+        self.profile = ValidationProfile(
+            config.validation_profile, config.validation_executable, config.validation_args,
+        )
+        policy = CodingPlanPolicy(
+            allowed_write_paths=config.write_paths,
+            validation_profiles=(self.profile.name,),
+            max_context_chars=20_000,
+        )
+        orchestrator = CodingAgentOrchestrator(
+            workspace=self.workspace,
+            planner=CodingPlanPlanner(provider, policy),
+            patch_generator=LLMCodingPatchGenerator(provider),
+            patch_applier=ScopedPatchApplier(self.workspace),
+            validation_runner=ValidationRunner(
+                self.workspace, ValidationPolicy((self.profile,)),
+            ),
+        )
+        database = config.database.expanduser().resolve()
+        if database == self.root or self.root in database.parents:
+            raise ValueError("Coding Agent database must be outside the target repository")
+        database.parent.mkdir(parents=True, exist_ok=True)
+        self.host = CodingHostService(
+            database, orchestrator, repository_id=config.repository_id, owner_id="agent-console",
+        )
+        self.history = CodingHistory(str(database), config.repository_id)
+        self._repository_state()
+
+    def _git(self, *args: str) -> str:
+        result = subprocess.run(
+            ["git", "--no-pager", "-C", str(self.root), *args],
+            check=True, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=15,
+        )
+        return result.stdout
+
+    def _repository_state(self) -> dict[str, str]:
+        top = Path(self._git("rev-parse", "--show-toplevel").strip()).resolve()
+        if top != self.root:
+            raise ValueError("Coding Agent repository must be the Git checkout root")
+        if self._git("status", "--porcelain", "--untracked-files=all"):
+            raise ValueError("Coding Agent requires a clean repository checkout")
+        base_sha = self._git("rev-parse", "HEAD").strip()
+        if len(base_sha) != 40 or any(char not in "0123456789abcdef" for char in base_sha):
+            raise ValueError("could not establish an immutable Git base revision")
+        return {
+            "base_sha": base_sha,
+            "branch": self._git("branch", "--show-current").strip(),
+            "repository_id": self.config.repository_id,
+        }
+
+    @staticmethod
+    def _proposal(proposal) -> dict | None:
+        if proposal is None:
+            return None
+        return {
+            "fingerprint": proposal.fingerprint,
+            "plan": proposal.plan.to_dict(),
+            "write_scopes": [asdict(scope) for scope in proposal.write_scopes],
+            "validation_profiles": list(proposal.permitted_validation_profiles),
+        }
+
+    def submit(self, goal: str) -> dict:
+        if not isinstance(goal, str) or not goal.strip() or len(goal) > 6000:
+            raise ValueError("coding goal must contain 1–6000 characters")
+        state = self._repository_state()
+        files = self.workspace.list_files()
+        context = json.dumps(
+            {"repository": state, "file_index": list(files), "host_write_paths": list(
+                self.config.write_paths
+            )},
+            ensure_ascii=False, separators=(",", ":"),
+        )
+        if len(context) > 20_000:
+            raise ValueError("repository context exceeds the configured planning limit")
+        run_id = uuid4().hex
+        proposal = asyncio.run(self.host.submit(
+            run_id, CodingTaskRequest(self.config.repository_id, goal.strip(), context),
+        ))
+        status = asyncio.run(self.host.load_status(run_id))
+        return {
+            "id": run_id,
+            "status": status.status.value,
+            "phase": status.phase,
+            "base_sha": state["base_sha"],
+            "proposal": self._proposal(proposal),
+        }
+
+    def approve(
+        self, run_id: str, *, expected_fingerprint: str, write_scopes: list,
+        validation_profiles: list,
+    ) -> dict:
+        proposal = asyncio.run(self.host.load_proposal(run_id))
+        if proposal is None:
+            raise KeyError(run_id)
+        try:
+            captured = json.loads(proposal.request.repository_context)["repository"]
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ValueError("persisted repository snapshot is invalid") from exc
+        current = self._repository_state()
+        if current != captured:
+            raise ValueError("repository identity, branch or base revision changed; create a new run")
+        if not isinstance(write_scopes, list) or not isinstance(validation_profiles, list):
+            raise ValueError("approval scopes and validation profiles must be arrays")
+        scopes = []
+        for item in write_scopes:
+            if not isinstance(item, dict) or set(item) != {"task_id", "paths"}:
+                raise ValueError("each write scope must contain task_id and paths")
+            if not isinstance(item["task_id"], str) or not isinstance(item["paths"], list):
+                raise ValueError("invalid write scope")
+            if any(not isinstance(path, str) for path in item["paths"]):
+                raise ValueError("write scope paths must be strings")
+            scopes.append(TaskWriteScope(item["task_id"], tuple(item["paths"])))
+        if any(not isinstance(name, str) for name in validation_profiles):
+            raise ValueError("validation profiles must be strings")
+        status = asyncio.run(self.host.approve(
+            run_id,
+            expected_fingerprint=expected_fingerprint,
+            approved_by="local-operator",
+            write_scopes=tuple(scopes),
+            validation_profiles=tuple(validation_profiles),
+        ))
+        return {
+            "id": status.run_id,
+            "status": status.status.value,
+            "phase": status.phase,
+            "version": status.version,
+            "queue_status": status.queue_status.value if status.queue_status else None,
+        }
+
+    def detail(self, run_id: str) -> dict:
+        status = asyncio.run(self.host.load_status(run_id))
+        proposal = asyncio.run(self.host.load_proposal(run_id))
+        report = asyncio.run(self.host.load_report(run_id))
+        request_context = json.loads(proposal.request.repository_context) if proposal else {}
+        repository = request_context.get("repository", {})
+        return {
+            "id": status.run_id,
+            "type": "Coding Agent",
+            "name": self.config.repository_id,
+            "status": status.status.value,
+            "phase": status.phase,
+            "version": status.version,
+            "proposal": self._proposal(proposal),
+            "base_sha": repository.get("base_sha"),
+            "branch": repository.get("branch"),
+            "report": report,
+        }
+
+    def list(self) -> dict:
+        return self.history.list()
+
+    def run_once(self):
+        return asyncio.run(self.host.dispatcher.run_once())
+
+    def run_worker(self, stop: Event) -> None:
+        while not stop.is_set():
+            try:
+                self.run_once()
+            except Exception:
+                _LOG.exception("Coding Agent worker iteration failed")
+            stop.wait(0.2)
