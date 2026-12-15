@@ -151,7 +151,8 @@ python -m agent_engineering.agent_console `
   --coding-validation-executable python `
   --coding-validation-arg=-m `
   --coding-validation-arg=pytest `
-  --coding-validation-arg=-q
+  --coding-validation-arg=-q `
+  --coding-trusted-local
 ```
 
 Open `/runs`, submit a natural-language goal, inspect the generated plan, and
@@ -163,10 +164,13 @@ worker and remain visible after console restart.
 
 The host owns the repository path, writable-path allowlist, validation
 executable/arguments, provider credentials, and database location. The browser
-cannot supply or expand these settings. Keep the Coding Agent database outside
-the target checkout. The local console remains bound to loopback and requires
-its per-session console token for writes. This feature does not commit, push,
-merge, or deploy generated changes.
+cannot supply or expand these settings. `--coding-trusted-local` is a required
+operator opt-in: the configured validation command executes with the console
+process's operating-system permissions; it is not a sandbox. Use only a trusted
+checkout and a validation command you have reviewed. Keep the Coding Agent
+database outside the target checkout. The local console remains bound to
+loopback and requires its per-session console token for writes. This feature
+does not commit, push, merge, or deploy generated changes.
 
 ### Optional Coding Agent history in the unified Runs console
 
