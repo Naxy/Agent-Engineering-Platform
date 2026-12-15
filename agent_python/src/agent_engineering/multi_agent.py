@@ -226,7 +226,10 @@ class _RoleExecutor:
         try:
             agent = self.agents[role]
             inputs = MappingProxyType(dependencies)
-            if isinstance(agent, ModelRoleAgent) and agent.persistent_budget is not None:
+            execute_with_context = getattr(agent, "execute_with_context", None)
+            if callable(execute_with_context):
+                result = execute_with_context(task, inputs, context)
+            elif isinstance(agent, ModelRoleAgent) and agent.persistent_budget is not None:
                 with task_budget_lease(self.store.database, context.ensure_current):
                     result = agent._execute_model(task, inputs, context=context)
             else:
