@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-15
-- 本次核对的远端 main：产品/RC 代码 SHA `28e1559`（PR #169–#176 已合入；Spring 预算 E2E、Agent Console 共享租户预算、Chromium 12 项旅程、8 库预算备份恢复、pre-budget 只读降级与 budget-aware 版本间回滚均通过 CI）；验收文档随后更新至 `3b78337`。M6-E 仍待 Windows 本地与目标部署验收。
+- 本次核对的远端 main：产品/RC 代码 SHA `28e1559`（PR #169–#176 已合入；Spring 预算 E2E、Agent Console 共享租户预算、Chromium 12 项旅程、8 库预算备份恢复、pre-budget 只读降级与 budget-aware 版本间回滚均通过 CI）；验收记录与 Windows 操作步骤已同步。M6-E 仍待 Windows 本地与目标部署验收。
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
