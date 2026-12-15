@@ -143,10 +143,23 @@ class CodingTaskConsole:
             raise ValueError("coding goal must contain 1–6000 characters")
         state = self._repository_state()
         files = self.workspace.list_files()
+        previews = {}
+        remaining = 10_000
+        for path in self.config.write_paths:
+            if remaining <= 0:
+                break
+            content = self.workspace.read_file(path)
+            preview = content[:min(2_000, remaining)]
+            previews[path] = preview
+            remaining -= len(preview)
         context = json.dumps(
-            {"repository": state, "file_index": list(files), "host_write_paths": list(
-                self.config.write_paths
-            )},
+            {
+                "repository": state,
+                "file_index": list(files[:150]),
+                "file_index_truncated": len(files) > 150,
+                "approved_path_previews_untrusted_data": previews,
+                "host_write_paths": list(self.config.write_paths),
+            },
             ensure_ascii=False, separators=(",", ":"),
         )
         if len(context) > 20_000:
