@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-15
-- 本次核对的远端 main：`dbf7c05`（PR #169–#172 已合入；Spring 预算、完整安装包/恢复、Agent Console wheel 升级/回滚和 Chromium 产品旅程 CI 均通过）；随后补录 M6-E 验收记录 `5b232a5`、`3ba58e9`。M6-E 综合验收仍在进行。
+- 本次核对的远端 main：`945689f`（PR #169–#172 已合入；Spring Host Quality 与 Python Quality 均已在候选/主干复测通过；Chromium 产品旅程、预算 E2E、安装/恢复和 Agent Console wheel 升级/回滚有 CI 证据）；M6-E 验收记录已同步至 `5b232a5`、`3ba58e9`、`945689f`。M6-E 综合验收仍在进行。
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
