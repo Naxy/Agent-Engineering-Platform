@@ -174,8 +174,10 @@ class AgentConsole:
         raise KeyError("Agent version not found")
 
     def _workflow_step(
-        self, definition: dict, goal: str, dependencies: Mapping[str, str], run_id: str,
+        self, definition: dict, goal: str, dependencies: Mapping[str, str],
+        run_id: str | None = None,
     ) -> str:
+        run_id = run_id or uuid4().hex
         provider = self.provider()
         if self.budget_bindings is not None:
             self.budget_bindings.bind_run(run_id, definition["id"], source="workflow")
