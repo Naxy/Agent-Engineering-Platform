@@ -99,41 +99,46 @@ Run from a clean, full-history checkout of the candidate commit. These commands 
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$repo = (Get-Location).Path
-if ((git status --porcelain --untracked-files=no)) {
-    throw "Start from a clean tracked checkout."
+function Invoke-Checked {
+    param([string]$Label, [scriptblock]$Command)
+    & $Command
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Label failed with exit code $LASTEXITCODE"
+    }
 }
-if ((git rev-parse --is-shallow-repository).Trim() -eq "true") {
-    git fetch --unshallow
+
+$dirty = git status --porcelain --untracked-files=no
+if ($LASTEXITCODE -ne 0) { throw "git status failed" }
+if ($dirty) { throw "Start from a clean tracked checkout." }
+$shallow = git rev-parse --is-shallow-repository
+if ($LASTEXITCODE -ne 0) { throw "git shallow-state check failed" }
+if ($shallow.Trim() -eq "true") {
+    Invoke-Checked "Fetch full Git history" { git fetch --unshallow }
 }
+$candidate = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw "git rev-parse HEAD failed" }
+Write-Host "Candidate SHA: $candidate"
 $work = Join-Path $env:TEMP ("aep-v1-acceptance-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path (Join-Path $work "wheels") | Out-Null
 
-python --version
-git rev-parse HEAD
-java -version
-mvn -version
-
-python -m pip wheel --no-deps --wheel-dir (Join-Path $work "wheels") .
-python -m venv (Join-Path $work "venv")
+Invoke-Checked "Python version" { python --version }
+Invoke-Checked "Java version" { java -version }
+Invoke-Checked "Maven version" { mvn -version }
+Invoke-Checked "Build candidate wheel" { python -m pip wheel --no-deps --wheel-dir (Join-Path $work "wheels") . }
+Invoke-Checked "Create isolated venv" { python -m venv (Join-Path $work "venv") }
 $python = Join-Path $work "venv\Scripts\python.exe"
-$wheel = (Get-ChildItem (Join-Path $work "wheels") -Filter "*.whl").FullName
-& $python -m pip install $wheel
-& $python -m pip install "playwright>=1.50,<2" "mcp>=1.30,<2"
-& $python -m playwright install chromium
+$wheels = @(Get-ChildItem (Join-Path $work "wheels") -Filter "*.whl")
+if ($wheels.Count -ne 1) { throw "Expected exactly one candidate wheel." }
+Invoke-Checked "Install candidate wheel" { & $python -m pip install $wheels[0].FullName }
+Invoke-Checked "Install browser/MCP test dependencies" { & $python -m pip install "playwright>=1.50,<2" "mcp>=1.30,<2" }
+Invoke-Checked "Install Chromium" { & $python -m playwright install chromium }
 
-mvn -B -f integrations/spring-host/pom.xml verify
+Invoke-Checked "Spring Maven verify" { mvn -B -f integrations/spring-host/pom.xml verify }
 $java = (Get-Command java).Source
-& $python -I examples/spring_tenant_budget_smoke.py `
-    --java $java `
-    --jar integrations/spring-host/target/spring-host-0.1.0.jar `
-    --output (Join-Path $work "spring-budget")
-& $python -I examples/v1_release_smoke.py `
-    --output (Join-Path $work "release")
-& $python -I examples/v1_upgrade_rollback_smoke.py `
-    --output (Join-Path $work "upgrade-rollback")
-& $python -I examples/v1_browser_smoke.py `
-    --output (Join-Path $work "browser")
+Invoke-Checked "Spring tenant budget smoke" { & $python -I examples/spring_tenant_budget_smoke.py --java $java --jar integrations/spring-host/target/spring-host-0.1.0.jar --output (Join-Path $work "spring-budget") }
+Invoke-Checked "Installed package/recovery smoke" { & $python -I examples/v1_release_smoke.py --output (Join-Path $work "release") }
+Invoke-Checked "Upgrade/rollback smoke" { & $python -I examples/v1_upgrade_rollback_smoke.py --output (Join-Path $work "upgrade-rollback") }
+Invoke-Checked "Chromium product journey" { & $python -I examples/v1_browser_smoke.py --output (Join-Path $work "browser") }
 
 Write-Host "Acceptance reports: $work"
 ```
