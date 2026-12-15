@@ -62,6 +62,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: maven
       - name: Install Python host dependencies
         run: python -m pip install -e .
       - name: Build candidate wheel and install it in an isolated environment
@@ -70,7 +71,20 @@ jobs:
           python -m venv "$RUNNER_TEMP/aep-wheel-env"
           "$RUNNER_TEMP/aep-wheel-env/bin/python" -m pip install "$RUNNER_TEMP"/wheels/*.whl
       - name: Run Spring host tests and build the candidate JAR
-        run: mvn -B -f integrations/spring-host/pom.xml verify
+        run: |
+          log="$RUNNER_TEMP/maven-verify.log"
+          for attempt in 1 2 3; do
+            if mvn -B -f integrations/spring-host/pom.xml verify >"$log" 2>&1; then
+              cat "$log"
+              exit 0
+            fi
+            cat "$log"
+            if ! grep -q "status code: 429" "$log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 20))"
+          done
+          exit 1
       - name: Run Spring tenant budget end-to-end smoke against installed wheel and JAR
         run: |
           "$RUNNER_TEMP/aep-wheel-env/bin/python" -I examples/spring_tenant_budget_smoke.py --java "$(command -v java)" --jar integrations/spring-host/target/spring-host-0.1.0.jar --output "$RUNNER_TEMP/spring-tenant-budget-smoke"
