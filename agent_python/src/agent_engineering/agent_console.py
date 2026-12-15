@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import UTC, datetime
 import asyncio
 import hashlib
 import json
@@ -172,8 +173,12 @@ class AgentConsole:
                 return asdict(definition)
         raise KeyError("Agent version not found")
 
-    def _workflow_step(self, definition: dict, goal: str, dependencies: Mapping[str, str]) -> str:
+    def _workflow_step(
+        self, definition: dict, goal: str, dependencies: Mapping[str, str], run_id: str,
+    ) -> str:
         provider = self.provider()
+        if self.budget_bindings is not None:
+            self.budget_bindings.bind_run(run_id, definition["id"], source="workflow")
         agent = AsyncAgent(
             provider=_AsyncProvider(provider), tools=build_console_tool_registry(
                 memory_store=self.memory_store, agent_id=definition["id"],
@@ -183,12 +188,13 @@ class AgentConsole:
             system_prompt=self._memory_prompt(
                 definition["instructions"], tuple(definition["tools"]),
             ),
+            persistent_budget=self.persistent_budget,
         )
         prompt = goal if not dependencies else json.dumps({
             "goal": goal, "dependency_outputs": dict(dependencies),
         }, ensure_ascii=False)
         try:
-            output = asyncio.run(agent.run(prompt))
+            output = asyncio.run(agent.run(prompt, run_id=run_id))
         except Exception as exc:
             raise RuntimeError("Agent execution failed. Check the model and tools.") from exc
         if isinstance(provider, DemoProvider) and output.startswith("Calculation failed:"):
@@ -250,7 +256,8 @@ class AgentConsole:
                         placeholders = ", ".join("?" for _ in source_columns)
                         for row in rows:
                             existing = target.execute(
-                                f"SELECT * FROM {table} WHERE {key} = ?", (row[source_columns.index(key)],)
+                                f"SELECT * FROM {table} WHERE {key} = ?",
+                                (row[source_columns.index(key)],),
                             ).fetchone()
                             if existing is not None:
                                 if tuple(existing) != tuple(row):
@@ -264,7 +271,7 @@ class AgentConsole:
                             )
                     target.execute(
                         "INSERT INTO agent_console_runtime_migrations VALUES (?, ?)",
-                        (source_path, __import__("datetime").datetime.now().astimezone().isoformat()),
+                        (source_path, datetime.now(UTC).isoformat()),
                     )
                     target.commit()
 
