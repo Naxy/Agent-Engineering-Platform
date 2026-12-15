@@ -23,7 +23,7 @@ from agent_engineering.execution import (
     tool_ledger_worker_lease,
 )
 from agent_engineering.models import Message
-from agent_engineering.queue import SQLiteRunQueue
+from agent_engineering.queue import RunQueueConflict, SQLiteRunQueue
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.token_usage import TokenUsage
@@ -289,3 +289,13 @@ def test_rollback_export_restores_agent_and_workflow_state_without_moving_budget
     assert legacy_workflows.load(plan.plan_id) is not None
     assert legacy_workflows.is_current(task_lease)
     assert (tmp_path / ".agent-console-rollback-export.json").is_file()
+
+
+def test_shared_runtime_rejects_run_id_reuse_across_different_agents(tmp_path):
+    console = AgentConsole(tmp_path, Provider, profile="run-owner-test", model="qwen-plus")
+    first = console._save("First Agent", "First instructions.", ())
+    second = console._save("Second Agent", "Second instructions.", ())
+    run_id = "8" * 32
+    console._bind_run_owner(run_id, first.id, source="agent")
+    with pytest.raises(RunQueueConflict, match="another Agent"):
+        console._bind_run_owner(run_id, second.id, source="agent")
