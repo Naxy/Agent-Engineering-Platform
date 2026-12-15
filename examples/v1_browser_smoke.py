@@ -348,6 +348,8 @@ def main() -> int:
                 )
                 if budget["usage"]["committed"]["model_requests"] < 5:
                     raise RuntimeError("Agent and Workflow provider calls were not budgeted")
+                if budget["usage"]["reserved"]["model_requests"] != 0:
+                    raise RuntimeError("budget reservations remain unresolved after the journey")
                 if not budget["events"]:
                     raise RuntimeError("Budget audit events were not exposed")
                 report["checks"]["shared_tenant_budget_and_audit"] = True
