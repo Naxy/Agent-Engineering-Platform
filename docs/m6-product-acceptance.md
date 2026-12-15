@@ -25,7 +25,7 @@
 | Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
 | Runtime | Durable Worker 同库预算账本、宿主定价/估算/租户策略、fenced admission/settlement；Spring 只读租户审计 API；版本化策略变更；PR #169 已在干净 wheel + Spring JAR 上跑通 Spring 认证租户提交、Worker 预算准入/结算和审计 | PARTIAL：当前端到端证据覆盖 Spring + Durable Worker；Agent Console 本身尚未接入持久化预算，且仍需在统一 RC 浏览器旅程中验证恢复、租户隔离和权限边界 |
 | 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | 合入 main 后在发布候选包复测 |
-| 发布和演示 | PR #169 的 CI 已从干净源码构建 wheel、安装到隔离 venv、Maven verify 构建 Spring JAR，并通过 Spring 租户预算端到端 smoke；既有 wheel 冒烟提供重启、备份恢复及单机负载基线 | 当前 main 的统一浏览器演示、全产品候选包冒烟、升级和回滚；形成同一 RC SHA 的完整证据 |
+| 发布和演示 | PR #169/#170 的 CI 从干净源码构建 wheel、安装到隔离 venv、Maven verify 构建 Spring JAR；Spring 租户预算 smoke、Agent Console 幂等/重启、Coding Agent 回放、SQLite 备份恢复均通过 | 当前 main 的统一 Chrome 浏览器旅程、全产品候选包升级/回滚；形成同一 RC SHA 的完整证据 |
 
 
 ## 本地测试
@@ -139,3 +139,11 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - Provider 使用离线固定响应及明确 TokenUsage，不调用外部模型 API。该证据覆盖 Spring 认证租户 → 可信队列 → fenced Durable Worker → PersistentBudgetRuntime → Spring 只读审计 API。
 - 本项仍为 PARTIAL：不代表 Agent Console 已启用持久化预算；也不替代八项能力在同一个 Release Candidate 上的完整浏览器旅程、全产品安装/升级/回滚及 Windows/Chrome 验收。
 - CI：[Python Quality #49428988392](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49428988392)；[Spring Host Quality #49428988338](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49428988338)。
+## M6-E 增量：完整安装包与恢复冒烟纳入 CI（PR #170，2026-12-15）
+
+- PR #170 已合入 main，合并提交 `bba2132ab1b1ff70cb89dbb88439a164cc809f5f`。Spring Host Quality 在 PR merge SHA `ee93f1a5de8775a570c86bfddd25bfe903f993a8` 上通过；Python Quality 也通过。
+- Spring Host Quality 使用 `actions/checkout` 完整 Git 历史（供固定 M3 回放基线检出），构建 wheel 并安装到隔离 venv，执行 Maven `verify`，然后依次运行 Spring 租户预算 smoke 和 `examples/v1_release_smoke.py`。
+- 完整发布 smoke：87 个包文件与源码一致；Agent Console 幂等提交、重启恢复通过；4 个客户端提交 8 条任务全部完成（2.336 秒）；Coding Agent 验证退出码 `[1, 0]` 且最终交付 accepted；SQLite 备份恢复从 pending 到 completed，attempts 1、unresolved operations 0、最终报告持久化、源库未变化。
+- 预算端到端数据见前一节 PR #169：1 request、8 input tokens、5 output tokens、13 cost units；1 个 settled reservation；两类 ledger verification 均 0 findings。
+- 该 CI 是可复现的安装包/HTTP/运行与恢复冒烟，不是 Chrome UI 验收，也不覆盖 Workflow/Multi-Agent/MCP/Memory-RAG 的完整浏览器操作。V1.0 仍需在同一个候选 SHA 上完成八项能力的统一浏览器旅程、升级和回滚。
+- CI：[Spring Host Quality #49429837536](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49429837536)；[Python Quality #49429837569](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49429837569)。
