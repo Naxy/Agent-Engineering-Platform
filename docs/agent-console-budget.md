@@ -82,3 +82,60 @@ The old wheel can then be used to inspect the restored definitions and completed
 ## V1.0 acceptance evidence
 
 The Spring Host Quality Chromium journey runs a deterministic local provider with valid usage metadata and a local MCP stdio server. It verifies that Agent and Workflow provider calls are charged to one tenant root and that the browser can read the resulting budget summary and audit events. Separate tests cover cross-version shared limits, host-owned run identity, task-lease fencing, policy identity, restart persistence, and non-destructive migration of Agent and Workflow state.
+
+
+## Budget-aware release-to-release rollback
+
+The V1.0 rollback gate distinguishes two cases:
+
+1. **Pre-budget downgrade** (baseline PR #172, \`dbf7c05\`): the old wheel cannot enforce the shared tenant budget. The exporter restores legacy Agent/Workflow state for offline, read-only inspection only. Do not dispatch real-provider work on this wheel.
+2. **Budget-aware release rollback** (baseline PR #174, \`7d2a548\`): the previous release understands the shared tenant ledger. It must reopen the candidate's Agent versions, runs, budget account and audit events, and continue enforcing the same tenant root after rollback.
+
+PR #176 adds a deterministic installed-wheel smoke for both paths. On main candidate \`28e15596498b1abe62a4f2c8a941d348aaa01aa5\`, the budget-aware path committed one request on the baseline, a second request after candidate upgrade/Agent v2 creation, and a third request after rollback to the previous budget-aware wheel. The same tenant account ID remained in use, both earlier runs and Agent v2 remained readable, all three settlement checks passed, 20 audit events were visible, and outstanding reserved model requests were zero. The provider is local/offline with explicit TokenUsage; this does not call a real model API.
+
+## Windows local acceptance (PowerShell)
+
+Run from a clean, full-history checkout of the candidate commit. These commands create isolated data under \`%TEMP%\`; they do not use production data or call an external model API. Requirements: Python 3.11+, Git with full history, Java 17+, and Maven.
+
+\`\`\`powershell
+$ErrorActionPreference = "Stop"
+$repo = (Get-Location).Path
+if ((git status --porcelain --untracked-files=no)) {
+    throw "Start from a clean tracked checkout."
+}
+if ((git rev-parse --is-shallow-repository).Trim() -eq "true") {
+    git fetch --unshallow
+}
+$work = Join-Path $env:TEMP ("aep-v1-acceptance-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path (Join-Path $work "wheels") | Out-Null
+
+python --version
+git rev-parse HEAD
+java -version
+mvn -version
+
+python -m pip wheel --no-deps --wheel-dir (Join-Path $work "wheels") .
+python -m venv (Join-Path $work "venv")
+$python = Join-Path $work "venv\\Scripts\\python.exe"
+$wheel = (Get-ChildItem (Join-Path $work "wheels") -Filter "*.whl").FullName
+& $python -m pip install $wheel
+& $python -m pip install "playwright>=1.50,<2" "mcp>=1.30,<2"
+& $python -m playwright install chromium
+
+mvn -B -f integrations/spring-host/pom.xml verify
+$java = (Get-Command java).Source
+& $python -I examples/spring_tenant_budget_smoke.py \`
+    --java $java \`
+    --jar integrations/spring-host/target/spring-host-0.1.0.jar \`
+    --output (Join-Path $work "spring-budget")
+& $python -I examples/v1_release_smoke.py \`
+    --output (Join-Path $work "release")
+& $python -I examples/v1_upgrade_rollback_smoke.py \`
+    --output (Join-Path $work "upgrade-rollback")
+& $python -I examples/v1_browser_smoke.py \`
+    --output (Join-Path $work "browser")
+
+Write-Host "Acceptance reports: $work"
+\`\`\`
+
+Review the four generated \`report.json\` files. All must say \`"status": "passed"\`. Keep the Windows report with the exact \`git rev-parse HEAD\`, Python/SQLite/Chrome/Java/Maven versions and skip reasons. The Python Quality workflow remains the source for the full pytest/Ruff result; this local sequence checks the installed wheel, Spring HTTP budget path, package/restart/recovery, both rollback modes and real Chromium UI on Windows.
