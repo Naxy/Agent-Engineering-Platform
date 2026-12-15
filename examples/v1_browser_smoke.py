@@ -345,6 +345,7 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     detail = json.loads(page.locator("#detail").inner_text())
     if detail["status"] != "succeeded" or not detail.get("report"):
         raise RuntimeError("Coding Agent terminal report was not available in Unified Runs")
+    page.locator("#trace").get_by_text("coding_agent.run").wait_for(timeout=10_000)
     return {"run_id": run_id, "base_sha": proposal["base_sha"], "report": detail["report"]}
 
 
@@ -396,7 +397,7 @@ def main() -> int:
     )
     console.coding_tasks = CodingTaskConsole(
         coding_config, BrowserSmokeProvider(), budget_runtime=console.persistent_budget,
-        budget_bindings=console.budget_bindings,
+        budget_bindings=console.budget_bindings, trace_store=console.workflows.trace_store,
     )
     stop = threading.Event()
     report: dict = {"checks": {}}
