@@ -11,6 +11,7 @@ on:
       - "examples/v1_release_smoke.py"
       - "examples/m3_metrics_workflow.py"
       - "examples/durable_coding_end_to_end.py"
+      - "examples/v1_upgrade_rollback_smoke.py"
       - "agent_python/src/agent_engineering/run_host_json.py"
       - "agent_python/src/agent_engineering/trusted_run_channel.py"
       - "agent_python/src/agent_engineering/budget_host.py"
@@ -29,6 +30,7 @@ on:
       - "examples/v1_release_smoke.py"
       - "examples/m3_metrics_workflow.py"
       - "examples/durable_coding_end_to_end.py"
+      - "examples/v1_upgrade_rollback_smoke.py"
       - "agent_python/src/agent_engineering/run_host_json.py"
       - "agent_python/src/agent_engineering/trusted_run_channel.py"
       - "agent_python/src/agent_engineering/budget_host.py"
@@ -75,3 +77,6 @@ jobs:
       - name: Run V1.0 installed-package, Agent Console, Coding Agent, and backup recovery smoke
         run: |
           "$RUNNER_TEMP/aep-wheel-env/bin/python" -I examples/v1_release_smoke.py --output "$RUNNER_TEMP/v1-release-smoke"
+      - name: Run baseline-to-candidate upgrade and rollback against shared durable state
+        run: |
+          "$RUNNER_TEMP/aep-wheel-env/bin/python" -I examples/v1_upgrade_rollback_smoke.py --output "$RUNNER_TEMP/v1-upgrade-rollback-smoke"
