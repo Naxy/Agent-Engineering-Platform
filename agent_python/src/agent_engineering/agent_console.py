@@ -542,6 +542,198 @@ class AgentConsole:
             await asyncio.sleep(0.25)
 
 
+
+def _merge_rollback_row(
+    target: sqlite3.Connection, table: str, columns: list[str], primary: list[str],
+    row: sqlite3.Row,
+) -> bool:
+    where = " AND ".join(f"{key} = ?" for key in primary)
+    key_values = tuple(row[key] for key in primary)
+    existing = target.execute(
+        f"SELECT * FROM {table} WHERE {where}", key_values,
+    ).fetchone()
+    if existing is None:
+        target.execute(
+            f"INSERT INTO {table} ({', '.join(columns)}) VALUES "
+            f"({', '.join('?' for _ in columns)})",
+            tuple(row[column] for column in columns),
+        )
+        return True
+
+    old = dict(zip(columns, tuple(existing), strict=True))
+    new = {column: row[column] for column in columns}
+    if table in {"agent_checkpoints", "task_plans"}:
+        version = "version"
+        if new[version] > old[version]:
+            pass
+        elif new[version] < old[version]:
+            return False
+        elif new == old:
+            return False
+        else:
+            raise RuntimeError(f"rollback export found conflicting {table} version")
+    elif table in {"worker_leases", "task_leases", "task_lease_fences"}:
+        version = "fencing_token"
+        if new[version] < old[version]:
+            return False
+        if table in {"worker_leases", "task_leases"} and (
+            new["owner_id"] != old["owner_id"]
+            or new["fencing_token"] != old["fencing_token"]
+        ):
+            if new["fencing_token"] == old["fencing_token"]:
+                raise RuntimeError(f"rollback export found conflicting {table} owner")
+    elif table == "tool_executions":
+        identity = ("run_id", "tool_call_id", "tool_name", "idempotency_key")
+        if any(new[key] != old[key] for key in identity):
+            raise RuntimeError("rollback export found conflicting tool execution identity")
+        if new["updated_at"] < old["updated_at"]:
+            return False
+        if new["updated_at"] == old["updated_at"]:
+            if new == old:
+                return False
+            raise RuntimeError("rollback export found conflicting tool execution evidence")
+    elif table == "task_plan_registrations":
+        if new == old:
+            return False
+        raise RuntimeError("rollback export found conflicting Workflow registration")
+    else:
+        if new == old:
+            return False
+        raise RuntimeError(f"rollback export does not define merge semantics for {table}")
+
+    assignments = ", ".join(f"{column} = ?" for column in columns if column not in primary)
+    values = tuple(new[column] for column in columns if column not in primary)
+    target.execute(
+        f"UPDATE {table} SET {assignments} WHERE {where}",
+        (*values, *key_values),
+    )
+    return True
+
+
+def _export_runtime_tables(
+    source: sqlite3.Connection,
+    target_path: Path,
+    tables: tuple[str, ...],
+    *,
+    run_ids: tuple[str, ...] | None = None,
+) -> dict[str, int]:
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    counts = {table: 0 for table in tables}
+    with closing(sqlite3.connect(target_path, timeout=10)) as target:
+        target.row_factory = sqlite3.Row
+        target.execute("BEGIN IMMEDIATE")
+        for table in tables:
+            source_exists = source.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?", (table,),
+            ).fetchone()
+            target_exists = target.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?", (table,),
+            ).fetchone()
+            if source_exists is None or target_exists is None:
+                continue
+            info = target.execute(f"PRAGMA table_info({table})").fetchall()
+            columns = [row["name"] for row in info]
+            primary = [row["name"] for row in sorted(
+                (row for row in info if row["pk"]), key=lambda row: row["pk"],
+            )]
+            if not primary:
+                raise RuntimeError(f"rollback export found no primary key for {table}")
+            if run_ids is None:
+                rows = source.execute(f"SELECT * FROM {table}").fetchall()
+                for row in rows:
+                    counts[table] += int(
+                        _merge_rollback_row(target, table, columns, primary, row)
+                    )
+                continue
+            for offset in range(0, len(run_ids), 400):
+                batch = run_ids[offset:offset + 400]
+                placeholders = ", ".join("?" for _ in batch)
+                rows = source.execute(
+                    f"SELECT * FROM {table} WHERE run_id IN ({placeholders})", batch,
+                ).fetchall()
+                for row in rows:
+                    counts[table] += int(
+                        _merge_rollback_row(target, table, columns, primary, row)
+                    )
+        target.commit()
+    return counts
+
+
+def export_legacy_runtime_state(directory: str | Path) -> dict:
+    """Export candidate state for an offline/read-only rollback to a pre-shared-runtime wheel.
+
+    The old wheel does not understand the persistent budget ledger. This export is
+    therefore for state inspection only; do not dispatch real-provider runs while
+    running a wheel that predates the shared-budget implementation.
+    """
+    root = Path(directory).resolve()
+    runtime = root / "agent-runtime.sqlite"
+    registry = root / "registry.sqlite"
+    workflows = root / "workflows.sqlite"
+    if not runtime.is_file() or not registry.is_file():
+        raise RuntimeError("shared Agent Console runtime or registry database is missing")
+
+    with closing(sqlite3.connect(registry, timeout=10)) as db:
+        versions = db.execute(
+            "SELECT agent_id, version FROM definition_versions ORDER BY agent_id, version"
+        ).fetchall()
+    exported_agents = []
+    totals = {"agent_checkpoints": 0, "worker_leases": 0, "tool_executions": 0}
+    with closing(sqlite3.connect(runtime, timeout=10)) as source:
+        source.row_factory = sqlite3.Row
+        for agent_id, version in versions:
+            queue_name = agent_id if version == 1 else f"{agent_id}-v{version}"
+            queue_path = root / f"{queue_name}.sqlite"
+            if not queue_path.is_file():
+                continue
+            with closing(sqlite3.connect(queue_path, timeout=10)) as queue:
+                tables = {row[0] for row in queue.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table'"
+                )}
+                if "agent_run_queue" not in tables:
+                    continue
+                run_ids = tuple(row[0] for row in queue.execute(
+                    "SELECT run_id FROM agent_run_queue ORDER BY run_id"
+                ))
+            if not run_ids:
+                continue
+            SQLiteFencedCheckpointStore(queue_path)
+            SQLiteWorkerLeaseStore(queue_path)
+            from agent_engineering.execution import SQLiteExecutionLedger
+            SQLiteExecutionLedger(queue_path)
+            copied = _export_runtime_tables(
+                source, queue_path,
+                ("agent_checkpoints", "worker_leases", "tool_executions"),
+                run_ids=run_ids,
+            )
+            for key, value in copied.items():
+                totals[key] += value
+            exported_agents.append({
+                "agent_id": agent_id, "version": version, "runs": len(run_ids),
+                "copied": copied,
+            })
+
+        SQLiteTaskExecutionStore(workflows)
+        workflow_counts = _export_runtime_tables(
+            source, workflows,
+            ("task_plans", "task_plan_registrations", "task_leases", "task_lease_fences"),
+        )
+
+    report = {
+        "status": "exported",
+        "rollback_read_only": True,
+        "budget_ledger_retained_in_shared_runtime": True,
+        "agent_queues": exported_agents,
+        "agent_runtime_rows_copied": totals,
+        "workflow_runtime_rows_copied": workflow_counts,
+    }
+    marker = root / ".agent-console-rollback-export.json"
+    marker.write_text(
+        json.dumps(report, indent=2, ensure_ascii=True) + "\n", encoding="utf-8",
+    )
+    return report
+
+
 def _value(value: str, limit: int) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise ValueError(f"expected non-empty text up to {limit} characters")
