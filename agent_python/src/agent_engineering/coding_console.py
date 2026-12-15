@@ -11,10 +11,12 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from threading import Event
 from uuid import uuid4
 
 from agent_engineering.coding_agent import CodingAgentOrchestrator
+from agent_engineering.coding_budget import BudgetedCodingProvider
 from agent_engineering.coding_history import CodingHistory
 from agent_engineering.coding_host import CodingHostService
 from agent_engineering.coding_plan import (
@@ -65,8 +67,21 @@ class CodingConsoleConfig:
 class CodingTaskConsole:
     """Expose durable CodingHostService operations to the authenticated local console."""
 
-    def __init__(self, config: CodingConsoleConfig, provider: LLMProvider) -> None:
+    def __init__(
+        self, config: CodingConsoleConfig, provider: LLMProvider, *,
+        budget_runtime: Any = None, budget_bindings: Any = None,
+    ) -> None:
+        if (budget_runtime is None) != (budget_bindings is None):
+            raise ValueError("Coding Agent budget runtime and bindings must be configured together")
         self.config = config
+        self.budget_bindings = budget_bindings
+        self.budget_agent_id = hashlib.sha256(
+            config.repository_id.encode("utf-8")
+        ).hexdigest()[:32]
+        coding_provider = (
+            BudgetedCodingProvider(provider, budget_runtime)
+            if budget_runtime is not None else provider
+        )
         self.root = config.repository.expanduser().resolve(strict=True)
         self.workspace = LocalRepositoryWorkspace(self.root)
         tracked = set(self._git("ls-files", "-z").split("\0"))
@@ -88,8 +103,8 @@ class CodingTaskConsole:
         )
         orchestrator = CodingAgentOrchestrator(
             workspace=self.workspace,
-            planner=CodingPlanPlanner(provider, policy),
-            patch_generator=LLMCodingPatchGenerator(provider),
+            planner=CodingPlanPlanner(coding_provider, policy),
+            patch_generator=LLMCodingPatchGenerator(coding_provider),
             patch_applier=ScopedPatchApplier(self.workspace),
             validation_runner=ValidationRunner(
                 self.workspace, ValidationPolicy((self.profile,)),
@@ -165,6 +180,7 @@ class CodingTaskConsole:
             remaining -= len(preview)
         context = json.dumps(
             {
+                "coding_run_id": run_id,
                 "repository": state,
                 "file_index": list(files[:150]),
                 "file_index_truncated": len(files) > 150,
@@ -176,6 +192,10 @@ class CodingTaskConsole:
         if len(context) > 20_000:
             raise ValueError("repository context exceeds the configured planning limit")
         run_id = uuid4().hex
+        if self.budget_bindings is not None:
+            self.budget_bindings.bind_run(
+                run_id, self.budget_agent_id, source="agent",
+            )
         proposal = asyncio.run(self.host.submit(
             run_id, CodingTaskRequest(self.config.repository_id, goal.strip(), context),
         ))
