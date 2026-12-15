@@ -103,3 +103,11 @@ Spring Host Quality 在构建候选 wheel 并安装到隔离虚拟环境后，�
 工作流先完整获取 Git 历史，以便在干净 checkout 中检出第一父提交。该演练覆盖 Agent Console
 当前持久化 SQLite 状态兼容，不代表所有产品子系统或未来数据库迁移均已验证；破坏性迁移
 和生产回滚仍需独立验收。
+### M6-E Agent Console wheel 升级与回滚 CI（PR #171，2026-12-15）
+
+- PR #171 已合入 main（`4d5177f855fb751b167ca4ae049ad67eb4a1885d`）。受测 PR merge SHA：`9ca7f53db61f32bd488edf2dc782a382f3c4d153`；基线 SHA：`2129e5d4e5fbc5f0552ee22c1662101afe7df467`。
+- 从基线和候选源码树分别构建 wheel，安装到独立虚拟环境。baseline wheel SHA-256：`ca011588db4fad65c76f92ee4c116bae0e29d810ea606d85861227bc9e53f64c`；candidate wheel SHA-256：`f30e621630ab70f71bc06059e93460694d8bc5f39875b9b0d38e046a384b3601`。
+- 共用同一份 checkout 外 SQLite 数据目录：baseline 创建 Agent 和完成运行；candidate 启动后读取 baseline 的 Agent/运行结果并写入新 Agent/运行；再次使用 baseline 版本启动，成功读取 candidate 新写入的 Agent/运行。报告 `candidate_reads_baseline_state=true`、`rollback_reads_candidate_state=true`。
+- Spring Host Quality 全链路（Maven verify、预算 E2E、完整 V1 smoke、升级/回滚 smoke）通过；Python Quality 全量测试和 Ruff 通过。此次还启用了 Maven 依赖缓存，并对 Maven Central HTTP 429 加入有限重试。
+- 该演练验证 Agent Console 当前 SQLite 持久化数据在两个 wheel 版本间的可读性，不覆盖所有子系统的数据库迁移、未来 schema 变更或生产部署回滚；这些仍需单独验收。
+- CI：[Spring Host Quality #49431671331](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49431671331)；[Python Quality #49431671315](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49431671315)。
