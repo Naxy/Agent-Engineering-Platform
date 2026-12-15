@@ -171,6 +171,8 @@ class CodingTaskConsole:
         if not isinstance(goal, str) or not goal.strip() or len(goal) > 6000:
             raise ValueError("coding goal must contain 1–6000 characters")
         state = self._repository_state()
+        run_id = uuid4().hex
+        trace_started_at = datetime.now(UTC).isoformat()
         files = self.workspace.list_files()
         previews = {}
         remaining = 10_000
@@ -195,7 +197,6 @@ class CodingTaskConsole:
         )
         if len(context) > 20_000:
             raise ValueError("repository context exceeds the configured planning limit")
-        run_id = uuid4().hex
         if self.budget_bindings is not None:
             self.budget_bindings.bind_run(
                 run_id, self.budget_agent_id, source="agent",
