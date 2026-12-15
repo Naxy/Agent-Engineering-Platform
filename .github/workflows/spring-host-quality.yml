@@ -12,6 +12,18 @@ on:
       - "examples/m3_metrics_workflow.py"
       - "examples/durable_coding_end_to_end.py"
       - "examples/v1_upgrade_rollback_smoke.py"
+      - "examples/v1_browser_smoke.py"
+      - "agent_python/src/agent_engineering/agent_console.py"
+      - "agent_python/src/agent_engineering/agent_console.html"
+      - "agent_python/src/agent_engineering/workflow_console.html"
+      - "agent_python/src/agent_engineering/knowledge_console.html"
+      - "agent_python/src/agent_engineering/runs_console.html"
+      - "agent_python/src/agent_engineering/console_workflows.py"
+      - "agent_python/src/agent_engineering/mcp_tools.py"
+      - "agent_python/src/agent_engineering/memory_store.py"
+      - "agent_python/src/agent_engineering/knowledge_store.py"
+      - "agent_python/src/agent_engineering/multi_agent.py"
+      - "agent_python/src/agent_engineering/tracing.py"
       - "agent_python/src/agent_engineering/run_host_json.py"
       - "agent_python/src/agent_engineering/trusted_run_channel.py"
       - "agent_python/src/agent_engineering/budget_host.py"
@@ -31,6 +43,18 @@ on:
       - "examples/m3_metrics_workflow.py"
       - "examples/durable_coding_end_to_end.py"
       - "examples/v1_upgrade_rollback_smoke.py"
+      - "examples/v1_browser_smoke.py"
+      - "agent_python/src/agent_engineering/agent_console.py"
+      - "agent_python/src/agent_engineering/agent_console.html"
+      - "agent_python/src/agent_engineering/workflow_console.html"
+      - "agent_python/src/agent_engineering/knowledge_console.html"
+      - "agent_python/src/agent_engineering/runs_console.html"
+      - "agent_python/src/agent_engineering/console_workflows.py"
+      - "agent_python/src/agent_engineering/mcp_tools.py"
+      - "agent_python/src/agent_engineering/memory_store.py"
+      - "agent_python/src/agent_engineering/knowledge_store.py"
+      - "agent_python/src/agent_engineering/multi_agent.py"
+      - "agent_python/src/agent_engineering/tracing.py"
       - "agent_python/src/agent_engineering/run_host_json.py"
       - "agent_python/src/agent_engineering/trusted_run_channel.py"
       - "agent_python/src/agent_engineering/budget_host.py"
@@ -94,3 +118,10 @@ jobs:
       - name: Run baseline-to-candidate upgrade and rollback against shared durable state
         run: |
           "$RUNNER_TEMP/aep-wheel-env/bin/python" -I examples/v1_upgrade_rollback_smoke.py --output "$RUNNER_TEMP/v1-upgrade-rollback-smoke"
+      - name: Install Playwright, MCP SDK, and Chromium for browser acceptance
+        run: |
+          "$RUNNER_TEMP/aep-wheel-env/bin/python" -m pip install "playwright>=1.50,<2" "mcp>=1.0,<2"
+          "$RUNNER_TEMP/aep-wheel-env/bin/python" -m playwright install --with-deps chromium
+      - name: Run Chromium product journey across Agent, MCP, Memory, Knowledge, Workflow, and Runs
+        run: |
+          "$RUNNER_TEMP/aep-wheel-env/bin/python" -I examples/v1_browser_smoke.py --output "$RUNNER_TEMP/v1-browser-smoke"
