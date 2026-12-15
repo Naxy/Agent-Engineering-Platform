@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
+from urllib.request import Request, urlopen
 
 import pytest
 
+from agent_engineering.agent_console import AgentConsole, ConsoleServer
 from agent_engineering.coding_console import CodingConsoleConfig, CodingTaskConsole
 from agent_engineering.models import Message
 
@@ -93,3 +96,56 @@ def test_submission_rejects_dirty_repository(tmp_path):
 
     with pytest.raises(ValueError, match="clean repository"):
         console.submit("Change the application.")
+
+def test_runs_console_exposes_authenticated_coding_intake_and_approval(tmp_path):
+    _, coding = make_console(tmp_path)
+    console = AgentConsole(
+        tmp_path / "console", PlanningProvider, profile="test", coding_tasks=coding,
+    )
+    with ConsoleServer(0, console) as server:
+        address = f"http://127.0.0.1:{server.server_port}"
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            with urlopen(address + "/runs", timeout=5) as response:
+                page = response.read().decode()
+            import re
+
+            token = re.search(r'const CONSOLE_TOKEN="([a-f0-9]{64})"', page)[1]
+
+            def request(path, body=None, method="GET"):
+                headers = {"X-Console-Token": token}
+                data = None
+                if body is not None:
+                    headers["Content-Type"] = "application/json"
+                    data = json.dumps(body).encode()
+                with urlopen(Request(
+                    address + path, data=data, headers=headers, method=method,
+                ), timeout=10) as response:
+                    return response.status, json.load(response)
+
+            status, created = request(
+                "/api/coding-runs", {"goal": "Change the application value."}, "POST",
+            )
+            assert status == 201
+            assert created["status"] == "awaiting_approval"
+            status, detail = request("/api/coding-runs/" + created["id"])
+            assert status == 200
+            assert detail["proposal"]["fingerprint"] == created["proposal"]["fingerprint"]
+
+            status, approved = request(
+                "/api/coding-runs/" + created["id"] + "/approve",
+                {
+                    "expected_fingerprint": created["proposal"]["fingerprint"],
+                    "write_scopes": created["proposal"]["write_scopes"],
+                    "validation_profiles": created["proposal"]["validation_profiles"],
+                },
+                "POST",
+            )
+            assert status == 202
+            assert approved["status"] == "approved"
+            assert approved["queue_status"] == "pending"
+            assert request("/api/coding-runs")[1]["runs"][0]["id"] == created["id"]
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
