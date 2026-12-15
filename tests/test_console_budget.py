@@ -24,6 +24,9 @@ from agent_engineering.models import Message
 from agent_engineering.budget_store import BudgetReservationRejected, SQLiteBudgetStore
 from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.token_usage import TokenUsage
+from agent_engineering.budget_store import task_budget_lease
+from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
+from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.worker import SQLiteWorkerLeaseStore
 
 
@@ -116,11 +119,22 @@ def test_workflow_steps_use_same_tenant_budget_without_forging_worker_lease(tmp_
     )
     bindings.bind_run("3" * 32, "b" * 32, source="workflow")
     provider = Provider()
+    tasks = SQLiteTaskExecutionStore(database)
+    tasks.save(TaskPlan(
+        "workflow-plan", "goal", (Task("step1", "Review", "Review policy"),),
+    ))
+    lease = tasks.acquire("workflow-plan", "step1", "workflow-worker", 30)
+    assert lease is not None
 
-    result = bindings.runtime().complete(
-        provider, (), (), run_id="3" * 32, route="agent", turn=1,
-        require_worker=False,
-    )
+    def ensure_current():
+        if not tasks.is_current(lease):
+            raise RuntimeError("workflow task lease was lost")
+
+    with task_budget_lease(database, ensure_current):
+        result = bindings.runtime().complete(
+            provider, (), (), run_id="3" * 32, route="agent", turn=1,
+            require_worker=False,
+        )
     assert result.content == "budgeted"
     assert provider.calls == 1
     scope = bindings.scope_for_run("3" * 32)
@@ -160,6 +174,17 @@ def test_console_budget_identity_cannot_be_silently_reassigned(tmp_path):
 def test_legacy_per_version_runtime_state_is_migrated_once_and_preserved(tmp_path):
     run_id = "e" * 32
     legacy = tmp_path / f"{'f' * 32}.sqlite"
+    workflows = tmp_path / "workflows.sqlite"
+    legacy_workflows = __import__(
+        "agent_engineering.console_workflows", fromlist=["WorkflowConsole"],
+    ).WorkflowConsole(workflows, lambda agent, version: {}, lambda *args: "ok")
+    legacy_workflows.store.save(TaskPlan(
+        "legacy-workflow-plan", "goal", (Task("step1", "Review", "Review policy"),),
+    ))
+    task_lease = legacy_workflows.store.acquire(
+        "legacy-workflow-plan", "step1", "legacy-workflow-worker", 30,
+    )
+    assert task_lease is not None
     checkpoint = SQLiteFencedCheckpointStore(legacy)
     checkpoint.save(AgentRunState(
         run_id=run_id,
@@ -182,6 +207,8 @@ def test_legacy_per_version_runtime_state_is_migrated_once_and_preserved(tmp_pat
     assert migrated is not None
     assert migrated.messages[0].content == "resume me"
     assert console.runtime_lease_store.load(run_id) == lease
+    assert console.workflows.store.load("legacy-workflow-plan") is not None
+    assert console.workflows.store.is_current(task_lease)
     with SQLiteExecutionLedger(console.runtime_database)._connect() as db:
         assert db.execute(
             "SELECT status FROM tool_executions WHERE idempotency_key = ?",
