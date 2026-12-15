@@ -314,6 +314,11 @@ class AgentConsole:
             if not database.is_file():
                 continue
             with closing(sqlite3.connect(database, timeout=10)) as queue_db:
+                tables = {row[0] for row in queue_db.execute(
+                    "SELECT name FROM sqlite_schema WHERE type = 'table'"
+                )}
+                if "agent_run_queue" not in tables:
+                    continue
                 rows = queue_db.execute(
                     "SELECT run_id FROM agent_run_queue ORDER BY created_at, run_id"
                 ).fetchall()
