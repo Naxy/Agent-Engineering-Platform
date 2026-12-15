@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -25,7 +27,7 @@ from agent_engineering.budget_models import (
 from agent_engineering.budget_store import BudgetConflictError, SQLiteBudgetStore
 from agent_engineering.persistent_budget import PersistentBudgetRuntime
 
-_AGENT_ID = __import__("re").compile(r"[a-f0-9]{32}")
+_AGENT_ID = re.compile(r"[a-f0-9]{32}")
 
 
 class AgentConsoleBudgetBindings:
@@ -54,7 +56,7 @@ class AgentConsoleBudgetBindings:
         self.scope = budget_scope_for_tenant(tenant_id)
         self.store = SQLiteBudgetStore(self.database)
         self.policy_fingerprint = hashlib.sha256(
-            __import__("json").dumps({
+            json.dumps({
                 "model": config.model,
                 "input_usd": str(config.price.input_usd),
                 "output_usd": str(config.price.output_usd),
