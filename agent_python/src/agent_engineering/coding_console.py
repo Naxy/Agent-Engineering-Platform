@@ -317,7 +317,7 @@ class CodingTaskConsole:
 
     @staticmethod
     def _span_id(run_id: str, name: str) -> str:
-        return hashlib.sha256(f"{run_id}:coding:{name}".encode("utf-8")).hexdigest()[:32]
+        return hashlib.sha256(f"{run_id}:coding:{name}".encode()).hexdigest()[:32]
 
     def _append_trace_once(self, span: TraceSpan) -> None:
         if self.trace_store is None:
