@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Protocol
 
-from agent_engineering.coding_budget import bind_coding_run, reset_coding_run
+from agent_engineering.coding_budget import coding_budget_context
 from agent_engineering.coding_plan import (
     CodingPlanProposal,
     CodingTaskRequest,
@@ -112,11 +112,8 @@ class CodingAgentOrchestrator:
         run_id = self._run_id(request)
         if run_id is None:
             return self.planner.create_proposal(request)
-        token = bind_coding_run(run_id)
-        try:
+        with coding_budget_context(run_id, "coding_plan", "plan"):
             return self.planner.create_proposal(request)
-        finally:
-            reset_coding_run(token)
 
     def execute(
         self,
@@ -127,11 +124,7 @@ class CodingAgentOrchestrator:
         run_id = self._run_id(proposal.request)
         if run_id is None:
             return self._execute(proposal, approval)
-        token = bind_coding_run(run_id)
-        try:
-            return self._execute(proposal, approval)
-        finally:
-            reset_coding_run(token)
+        return self._execute(proposal, approval)
 
     def _execute(
         self,
@@ -167,7 +160,16 @@ class CodingAgentOrchestrator:
                 continue
 
             try:
-                patches, task_previews = self._prepare_task_patches(task, paths, proposal, approval)
+                run_id = self._run_id(proposal.request)
+                if run_id is None:
+                    patches, task_previews = self._prepare_task_patches(
+                        task, paths, proposal, approval,
+                    )
+                else:
+                    with coding_budget_context(run_id, "coding_patch", task.task_id):
+                        patches, task_previews = self._prepare_task_patches(
+                            task, paths, proposal, approval,
+                        )
                 # Preview the complete task patch set before applying any of it.
                 previews.extend(task_previews)
                 task_applied: list[PatchApplicationResult] = []
