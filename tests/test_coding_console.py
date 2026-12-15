@@ -74,6 +74,10 @@ def test_submit_creates_durable_reviewable_run_and_captures_base_revision(tmp_pa
     assert detail["proposal"]["fingerprint"] == created["proposal"]["fingerprint"]
     assert console.list()["runs"][0]["id"] == created["id"]
 
+    reopened = CodingTaskConsole(console.config, PlanningProvider())
+    assert reopened.detail(created["id"])["status"] == "awaiting_approval"
+    assert reopened.detail(created["id"])["base_sha"] == created["base_sha"]
+
 
 def test_approval_rejects_repository_revision_change_after_planning(tmp_path):
     repository, console = make_console(tmp_path)
