@@ -80,3 +80,12 @@ Spring Host Quality 在构建候选 wheel 并安装到隔离虚拟环境后，�
 2. `examples/v1_release_smoke.py`：安装包文件一致性、Agent Console 幂等提交与进程重启恢复、Coding Agent 固定交付回放、SQLite 备份恢复。
 
 这两项均使用离线固定提供方，不需要模型 API Key。它们与 Maven `verify` 在同一个候选 wheel / Spring JAR 构建 job 中运行。该组合扩大了可重复的发布证据，但仍不替代 Chrome 浏览器的八项产品旅程、目标环境升级/回滚和生产部署验收。
+### M6-E GitHub Actions 候选复测（PR #170，2026-12-15）
+
+- PR #170 已合并（`bba2132ab1b1ff70cb89dbb88439a164cc809f5f`）。受测 PR merge SHA：`ee93f1a5de8775a570c86bfddd25bfe903f993a8`；环境 Ubuntu 26.04、Python 3.11.18、SQLite 3.46.1，包元数据版本 `0.1.0`。
+- 隔离 wheel 与 checkout 的 87 个 Python/HTML 文件完全一致。
+- Agent Console：幂等提交成功；进程重启后同一 Agent 与结果可重开；4 个并发客户端提交 8 条任务，8/8 完成，耗时 2.336 秒。
+- Coding Agent：固定回放验证退出码 `[1, 0]`，最终交付状态 `accepted`，基线 commit `29d09e982e7e736648c25b8fad174c5d8e764298`。
+- SQLite 备份恢复：原运行从 `pending` 恢复为 `completed`，attempts 为 1，unresolved operations 为 0，最终报告已持久化，源库未变化。
+- 同一 Spring Host Quality job 先通过 Spring 租户预算端到端 smoke，再通过本节完整发布冒烟；Python Quality 与 Spring Host Quality 均通过。见 [Spring Host Quality #49429837536](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49429837536) 和 [Python Quality #49429837569](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49429837569)。
+- 该证据是安装包、Agent Console HTTP、Coding Agent 和数据库恢复验收，不是 Chrome 浏览器交互验收；Workflow/Multi-Agent/MCP/Memory-RAG 的统一浏览器旅程及全产品升级/回滚仍待完成。
