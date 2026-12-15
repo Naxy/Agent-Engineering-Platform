@@ -27,9 +27,9 @@
 | Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 目标配置下复核同一旅程 |
 | Tool / MCP | M5.3 GitHub 只读工具；M6-C stdio MCP 注册、Agent 显式绑定、Workflow 继承版本授权、超时/错误/大小边界及 OS 权限信任边界；M6-E Chromium 通过本地 FastMCP stdio 子进程真实执行 `mcp_inventory` 并核对 SKU/库存结果 | 在目标 RC 环境复测服务异常、超时、工具授权与 OS 权限边界 |
 | Context / Memory / RAG | 既有 Windows/Chrome 联调验证 Knowledge 文档新增、编辑、检索、删除及 Memory/RAG 来源 ID；M6-E Chromium 实际通过 UI 保存并搜索 Knowledge 文档、Agent 私有 Memory，并分别由绑定工具的 Agent 检索返回 | 扩展上下文边界、长任务及跨 Agent 权限隔离场景验收 |
-| Runtime | 预算范围 B 已实现：standalone Agent Console 每个 data directory 对应一个 host-owned tenant root，所有 Agent ID/版本及 Workflow provider steps 共享额度；多租户 API 仍由 Spring Host + Durable Worker 提供。Agent provider 调用与 Worker lease/checkpoint 同库 fencing，Workflow provider 调用与 task lease 同库 fencing；支持 admission、actual usage settlement、并发/额度控制、预算 UI、最近 20 条只读审计及 8 库完整备份/恢复。PR #176 在统一 RC SHA `28e1559` 验证 budget-aware release rollback：同一 tenant root 的 committed requests 从 1→2→3，回滚后仍能运行并结算，reserved=0 | PARTIAL：CI 已覆盖跨租户隔离（`test_budget_binding_is_host_scoped_tenant_isolated_and_persistent`）、expected-version 策略变更（`test_operator_policy_change_preserves_usage_and_requires_expected_version`）、损坏账本 fail-closed（`test_reopen_rejects_schema_drift_without_repair`）及 Console identity 不可重指派（`test_console_budget_identity_cannot_be_silently_reassigned`）；Windows 本地验收已通过，仍需目标部署验收。降级到 pre-budget wheel 只允许离线只读检查，预算感知版本间回滚可继续 enforcing shared tenant root |
+| Runtime | 预算范围 B 已实现：standalone Agent Console 每个 data directory 对应一个 host-owned tenant root，所有 Agent ID/版本及 Workflow provider steps 共享额度；多租户 API 仍由 Spring Host + Durable Worker 提供。Agent provider 调用与 Worker lease/checkpoint 同库 fencing，Workflow provider 调用与 task lease 同库 fencing；支持 admission、actual usage settlement、并发/额度控制、预算 UI、最近 20 条只读审计及 8 库完整备份/恢复。PR #176 在统一 RC SHA `28e1559` 验证 budget-aware release rollback：同一 tenant root 的 committed requests 从 1→2→3，回滚后仍能运行并结算，reserved=0 | PARTIAL：CI 已覆盖跨租户隔离（`test_budget_binding_is_host_scoped_tenant_isolated_and_persistent`）、expected-version 策略变更（`test_operator_policy_change_preserves_usage_and_requires_expected_version`）、损坏账本 fail-closed（`test_reopen_rejects_schema_drift_without_repair`）及 Console identity 不可重指派（`test_console_budget_identity_cannot_be_silently_reassigned`）；本机 Spring 预算部署和 Agent Console 回滚演练已通过。降级到 pre-budget wheel 只允许离线只读检查，预算感知版本间回滚可继续 enforcing shared tenant root |
 | 统一 API / UI | 统一 RC SHA `28e1559` 的真实 Chromium `160.0.8195.19` 旅程通过 12 项断言：Agent 注册与 v2、MCP stdio、Knowledge、Agent 私有 Memory、绑定工具检索、依赖 Multi-Agent Workflow/Trace、Unified Runs、shared tenant budget/audit、budget backup/restore；浏览器 budget 显示 10 committed requests、120/80 tokens、280 cost units、0 reserved | Windows/Chrome 已复测主旅程和备份恢复；剩余场景须按对应能力核对 |
-| 发布和演示 | PR #169–#176 在同一 main RC SHA `28e1559` 上通过 Python Quality 与 Spring Host Quality；wheel SHA-256 `0730877d…c1f3127`，Spring JAR SHA-256 `74e5ca98…115670eb`；Maven verify、Spring 预算 E2E、安装/重启/并发、Coding Agent、备份恢复、Chromium 12 项及预算感知升级/回滚均通过 | Windows 本地验收已通过，下一步是获授权的目标部署/回滚演练 |
+| 发布和演示 | PR #169–#176 在同一 main RC SHA `28e1559` 上通过 Python Quality 与 Spring Host Quality；wheel SHA-256 `0730877d…c1f3127`，Spring JAR SHA-256 `74e5ca98…115670eb`；Maven verify、Spring 预算 E2E、安装/重启/并发、Coding Agent、备份恢复、Chromium 12 项及预算感知升级/回滚均通过 | 本机部署与回滚演练已通过；验证范围为本机 Windows 与隔离测试数据 |
 
 
 ## 本地测试
@@ -195,7 +195,7 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - 完整发布 smoke：wheel 安装文件匹配 89 项；Agent Console 幂等与重启读回通过；4 个客户端并发提交 8 个运行、8 个完成；Coding Agent replay accepted；备份恢复 pending→completed，attempts=1、unresolved operations=0、source unchanged。
 - 预算感知回滚：pre-budget 基线 `dbf7c05` 只执行离线只读导出；budget-aware 基线 `7d2a548` → candidate `28e1559`，baseline/candidate/rollback 的 committed requests 依次为 1/2/3。回滚后仍读取 candidate Agent v2 与两次运行，并成功执行第三次预算请求；同一 tenant account 保持不变，`rollback_continues_enforcing_budget=true`、reserved requests=0、audit events=20。Wheel hashes 与详细报告见 [V1.0 发布冒烟](v1-release-smoke.md)。
 - 同一 SHA 的 Chromium 旅程通过 12 项检查：Agent v2、MCP stdio、Memory、Knowledge、依赖 Multi-Agent Workflow、Trace、Unified Runs、预算 UI/审计及预算账本备份恢复。10 次请求结算为 120 input / 80 output tokens、280 cost units、0 reserved；备份覆盖 8 个 SQLite 数据库，恢复后 ledger 与审计事件保持。
-- 发布验收仍为 PARTIAL，待 Jon 确认目标环境并授权部署/回滚演练。
+- 本轮部署与回滚采用 Jon 指定的本机 Windows 环境，结果记录如下。
 ### M6-E Windows/Chrome 本地验收（2026-12-16）
 
 - 受测远端 main 为 `0f792161e23bb43e98f404ce52db4a98c13e5901`。相对于 CI 受测产品提交 `28e1559`，差异仅涉及文档。环境为 Windows 10 19045、Python 3.14.10、SQLite 3.50.4、Microsoft OpenJDK 21.0.13.1、Maven 3.9.11、Docker 29.9.3、Playwright 1.66.0 和 MCP SDK 1.30.0。
@@ -206,4 +206,10 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - `v1_browser_smoke.py` 的 12 项检查通过。Playwright 通过临时启动包装使用本机 Chrome 通道（159.0.8154.58），执行脚本原有断言，覆盖 MCP、Memory、Knowledge、Multi-Agent Workflow、统一 Runs、预算审计及 8 个数据库的备份与恢复。
 - 本地预算专项 11 项通过，覆盖租户隔离、预期版本策略更新、损坏账本拒绝和 Console 身份绑定。Workflow 恢复、MCP 与 Console 预算专项 17 项通过。
 - `python -m ruff check .` 通过。配齐 JDK 及 `dev,otel,mcp` 依赖后，`python -m pytest -q -rs` 全量 956 项通过、13 项跳过。10 项 Docker 用例未在全量运行中配置镜像，另有 3 项受 Windows 符号链接权限限制。首次基础环境全量运行出现一次 dispatcher 心跳时序失败，原测试在全量复跑中通过（950 通过、19 跳过）。预加载 Alpine 镜像的 Docker 专项首次出现超时与清理确认失败，单独复跑 `tests/test_validation.py` 通过 22 项。
-- 矩阵中尚待核对的场景及目标环境部署/回滚继续由 [Issue #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168) 跟踪。
+- 矩阵中尚待核对的场景继续由 [Issue #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168) 跟踪。
+
+### M6-E 本机部署与回滚演练（2026-12-16）
+
+- Jon 指定沿用本机 Windows 环境。演练使用独立临时目录、回环地址、离线模型和测试 SQLite 数据。受测 checkout 为 `89e1f41e3b172f71942b6f53b21fde9eacea71d5`，相对 `0f79216` 仅变更验收文档。
+- 使用前次构建的 Spring JAR 和已安装 wheel 启动 Spring Host。预算 HTTP 冒烟通过，提交 202、运行完成、结算一次模型请求，账户和预留校验各发现零项异常。
+- 使用新建的三个虚拟环境运行 `v1_upgrade_rollback_smoke.py`，候选 wheel SHA-256 为 `1a160c7896b591795022927705343ae2157ebda8b271427ffc7a0133c198683f`。pre-budget 基线 `dbf7c05` 通过只读回退。预算感知基线 `7d2a548` 回滚后继续读取候选创建的 Agent v2 和运行历史，在同一租户账本完成第三次结算，最终预留为零，保留 20 条审计事件。
