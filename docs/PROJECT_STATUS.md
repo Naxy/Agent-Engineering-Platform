@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-15
-- 本次核对的远端 main：`437afc1`（产品代码基线 `7d2a548`；PR #169–#174 已合入；Agent Console 共享租户预算、Workflow 任务租约扣减、预算 UI/审计、全量 SQLite 备份恢复和真实 Chromium 产品旅程均有 CI 证据）；M6-E 验收与预算运行手册已同步。M6-E 综合验收仍在进行。
+- 本次核对的远端 main：产品/RC 代码 SHA `28e1559`（PR #169–#176 已合入；Spring 预算 E2E、Agent Console 共享租户预算、Chromium 12 项旅程、8 库预算备份恢复、pre-budget 只读降级与 budget-aware 版本间回滚均通过 CI）；验收文档随后更新至 `3b78337`。M6-E 仍待 Windows 本地与目标部署验收。
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -19,7 +19,7 @@
 | M5.2 Workflow | 已合并，步骤输入缺陷已修复并补充回归测试 | 浏览器运行、依赖阻断、版本历史和真实模型对照，见 [Workflow 指南](m5-2-workflow.md) |
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
-| M6 / V1.0 产品交付 | 进行中 | M6-A/B 统一 Runs、Coding Agent 历史和跨控制台旅程已合并；M6-C #159、M6-D #162–#167 已合并；M6-E PR #169–#174 已合并（新增 #173 `f44ca7a`、#174 `7d2a548`）。Agent Console 现已实现单数据目录共享租户预算，覆盖所有 Agent 版本与 Workflow 步骤；Worker/Workflow task lease 同库 fencing、用量结算、预算 UI/最近审计、全量 SQLite 备份恢复和离线回滚导出均有 CI 证据。当前继续完成八项能力统一 RC SHA 复测、策略版本变更/租户隔离/损坏账本 fail-closed 证据汇总、目标环境验收及预算感知版本间的完整升级/回滚，跟踪 #168。 |
+| M6 / V1.0 产品交付 | 进行中 | M6-A/B 统一 Runs、Coding Agent 历史和跨控制台旅程已合并；M6-C #159、M6-D #162–#167 已合并；M6-E PR #169–#176 已合并（#173 `f44ca7a`、#174 `7d2a548`、#176 `28e1559`）。统一 RC SHA `28e1559` 的 Python Quality（954 passed/15 skipped、Ruff 通过）与 Spring Host Quality 均通过；同一 SHA 覆盖 Spring 预算 E2E、Agent Console shared tenant budget、Chromium 12 项旅程、预算 UI/审计、8 库备份恢复、pre-budget 离线只读降级和 budget-aware 版本间回滚（请求 1→2→3、同一 tenant root、reserved=0）。当前只剩 Windows/Chrome 本地验收与获授权的目标部署/回滚演练，跟踪 #168；不提前宣布 V1.0 完成。 |
 
 ## Phase 11 当前状态
 
@@ -33,7 +33,7 @@
 
 ## 当前活动 PR 与下一步
 
-- 当前无开放 PR。M6-D 已完成并关闭 Issue #160。M6-E 的 PR #169–#174 已合并；PR #173/#174 的 Python Quality（954 passed、15 skipped，Ruff 通过）和 Spring Host Quality 均通过。Chromium 旅程已覆盖 Agent v2、MCP、Memory、Knowledge、Multi-Agent Workflow、Trace、Unified Runs、预算用量/审计及完整数据备份恢复。下一步继续 [Issue #168：V1.0 Release Candidate 综合验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)：统一 RC SHA 复测、策略版本/租户隔离/损坏账本验收，以及目标部署与预算感知版本回滚证据。不得因代码合并而提前将八项能力标记 PASS。
+- 当前无开放 PR。M6-D 已完成并关闭 Issue #160。M6-E 的 PR #169–#176 已合并；统一 RC main SHA `28e1559` 的 [Spring Host Quality](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49560181552) 与 [Python Quality](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49560181534) 均通过。预算感知回滚现已证明上一预算版本能读取 candidate Agent v2/运行/tenant ledger，并在回滚后继续完成第三次结算。下一步按 [Windows PowerShell 验收步骤](agent-console-budget.md#windows-local-acceptance-powershell) 在目标 Windows/Chrome 环境复测，再做获授权的 production-like 部署/回滚演练；跟踪 [Issue #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)，不提前宣布 V1.0 完成。
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
 - [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 已合入 main，合并提交为 `1711b3f`。
@@ -55,7 +55,7 @@
 - [PR #155](https://github.com/Naxy/Agent-Engineering-Platform/pull/155) 已合入 main（`718628e`），将默认 Actions 令牌权限设为 `contents: read`，并增加手动触发。
 - [PR #159](https://github.com/Naxy/Agent-Engineering-Platform/pull/159) 已合并（`b67b97f`）：本地 stdio MCP 工具注册、Agent 显式绑定、Workflow 复用 Agent 版本和受限错误处理；安全文档明确子进程继承控制台 OS 权限，不构成沙箱。
 - [PR #162–#167](https://github.com/Naxy/Agent-Engineering-Platform/issues/160) 已完成 M6-D：Workflow 五类进程崩溃边界恢复；Durable Worker 同库租户预算、fenced admission/settlement；Spring 租户只读审计 API；版本化预算策略变更 CLI。PR #167 合并提交 `4989e4a`，Python Quality 与 Spring Host Quality 均通过。
-- [Issue #160](https://github.com/Naxy/Agent-Engineering-Platform/issues/160) 已关闭。M6-E 的 [PR #169](https://github.com/Naxy/Agent-Engineering-Platform/pull/169)–[PR #172](https://github.com/Naxy/Agent-Engineering-Platform/pull/172) 建立 Spring 预算 E2E、安装/恢复、Agent Console SQLite 升级回滚和真实 Chromium 旅程；[PR #173](https://github.com/Naxy/Agent-Engineering-Platform/pull/173)（`f44ca7a`）实现 Agent Console 共享租户预算、同库 Worker/Workflow lease fencing、预算 UI、完整 SQLite 备份恢复与只读降级导出；[PR #174](https://github.com/Naxy/Agent-Engineering-Platform/pull/174)（`7d2a548`）修正最近审计事件展示，并在 Chromium 验收中创建/运行 Agent v2、断言预算预留全部结清。CI 证据和边界见 [M6 验收记录](m6-product-acceptance.md)、[预算运行手册](agent-console-budget.md) 与 [V1.0 发布冒烟](v1-release-smoke.md)。[Issue #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168) 继续跟踪 M6-E 完整 RC 验收。
+- [Issue #160](https://github.com/Naxy/Agent-Engineering-Platform/issues/160) 已关闭。M6-E [PR #169](https://github.com/Naxy/Agent-Engineering-Platform/pull/169)–[PR #172](https://github.com/Naxy/Agent-Engineering-Platform/pull/172) 建立 Spring 预算 E2E、安装/恢复、wheel 升级回滚和 Chromium 旅程；[PR #173](https://github.com/Naxy/Agent-Engineering-Platform/pull/173)（`f44ca7a`）实现 Agent Console 共享租户预算、同库 Worker/Workflow lease fencing、预算 UI、完整 SQLite 备份恢复与只读降级导出；[PR #174](https://github.com/Naxy/Agent-Engineering-Platform/pull/174)（`7d2a548`）补齐最近审计事件和 Agent v2 浏览器验收；[PR #175](https://github.com/Naxy/Agent-Engineering-Platform/pull/175) 记录 RC 构建环境/构件指纹；[PR #176](https://github.com/Naxy/Agent-Engineering-Platform/pull/176)（`28e1559`）补齐真实 budget-aware release rollback：1→2→3 requests、同一 tenant root、回滚后继续 enforcement。统一 RC 证据见 [M6 验收记录](m6-product-acceptance.md)、[预算运行手册](agent-console-budget.md) 与 [V1.0 发布冒烟](v1-release-smoke.md)。[Issue #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168) 仍待 Windows/Chrome 与目标部署验收。
 - PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过。M6 候选分支已补齐真实浏览器链路证据，实时模型复测已通过。
 
 ## 已知项目约束
