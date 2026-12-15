@@ -51,9 +51,9 @@ def backup_agent_console_data(source_directory: str | Path, backup_directory: st
             if source_file.is_symlink() or not source_file.is_file():
                 raise ValueError("SQLite database paths must be regular files")
             target_file = destination / source_file.name
-            with closing(sqlite3.connect(
-                f"{source_file.as_uri()}?mode=ro", uri=True, timeout=10,
-            )) as source_db, closing(sqlite3.connect(target_file, timeout=10)) as target_db:
+            with closing(sqlite3.connect(source_file, timeout=10)) as source_db, closing(
+                sqlite3.connect(target_file, timeout=10),
+            ) as target_db:
                 _integrity_check(source_db, source_file)
                 source_db.backup(target_db)
                 _integrity_check(target_db, target_file)
@@ -142,9 +142,9 @@ def restore_agent_console_backup(
                 or _sha256(source_file) != entry["sha256"]
             ):
                 raise ValueError(f"backup database failed integrity verification: {entry['name']}")
-            with closing(sqlite3.connect(
-                f"{source_file.as_uri()}?mode=ro", uri=True, timeout=10,
-            )) as source_db, closing(sqlite3.connect(target_file, timeout=10)) as target_db:
+            with closing(sqlite3.connect(source_file, timeout=10)) as source_db, closing(
+                sqlite3.connect(target_file, timeout=10),
+            ) as target_db:
                 _integrity_check(source_db, source_file)
                 source_db.backup(target_db)
                 _integrity_check(target_db, target_file)
