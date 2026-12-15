@@ -53,7 +53,13 @@ Policy is deliberately not editable through the browser. Change the host-owned b
 
 ## Rollback to a pre-budget wheel
 
-A pre-shared-runtime wheel cannot enforce this tenant budget. Before downgrading, stop the candidate Console and run `export_legacy_runtime_state(data_directory)` from the candidate package. This copies Agent checkpoints, Worker leases, tool execution records, and Workflow task/lease state back into the legacy per-version and `workflows.sqlite` locations, validates conflicts, and writes `.agent-console-rollback-export.json`. The shared runtime database and its budget ledger are retained.
+A pre-shared-runtime wheel cannot enforce this tenant budget. Before downgrading, stop the candidate Console and run the exporter from the candidate package:
+
+```bash
+python -c 'import json; from pathlib import Path; from agent_engineering.agent_console import export_legacy_runtime_state; print(json.dumps(export_legacy_runtime_state(Path("./agent-data")), indent=2))'
+```
+
+This copies Agent checkpoints, Worker leases, tool execution records, and Workflow task/lease state back into the legacy per-version and `workflows.sqlite` locations, validates conflicts, and writes `.agent-console-rollback-export.json`. The shared runtime database and its budget ledger are retained.
 
 The old wheel can then be used to inspect the restored definitions and completed run results. **Do not dispatch real-provider runs while running a wheel that predates the shared-budget implementation.** Its code cannot enforce or report the V1.0 tenant budget. Treat this downgrade window as offline/read-only; resume real-provider execution only after returning to a budget-aware release. The automated rollback smoke follows this exact sequence and performs reads only after downgrade.
 
