@@ -1095,7 +1095,12 @@ def main() -> None:
             args.coding_repo, args.coding_repository_id, args.coding_write_path,
             args.coding_validation_executable,
         )
-        if any(value is not None and value != [] for value in coding_options) and not all(
+        coding_requested = any((
+            args.coding_repo, args.coding_repository_id, args.coding_database,
+            args.coding_write_path, args.coding_validation_executable,
+            args.coding_validation_arg,
+        ))
+        if coding_requested and not all(
             value is not None and value != [] for value in coding_options
         ):
             parser.error(
