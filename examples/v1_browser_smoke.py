@@ -12,6 +12,10 @@ from uuid import uuid4
 from playwright.sync_api import Page, sync_playwright
 
 from agent_engineering.agent_console import AgentConsole, ConsoleServer
+from agent_engineering.console_backup import (
+    backup_agent_console_data,
+    restore_agent_console_backup,
+)
 from agent_engineering.models import Message, ToolCall
 from agent_engineering.token_usage import TokenUsage
 
@@ -359,6 +363,33 @@ def main() -> int:
             server_thread.join(timeout=5)
             agent_worker.join(timeout=10)
             workflow_worker.join(timeout=10)
+    if report.get("status") == "passed":
+        try:
+            backup = output / "agent-console-backup"
+            restored_data = output / "agent-console-restored"
+            backup_result = backup_agent_console_data(data, backup)
+            restore_result = restore_agent_console_backup(backup, restored_data)
+            restored_console = AgentConsole(
+                restored_data, BrowserSmokeProvider, profile="m6-e-browser-smoke",
+                model="offline", mcp_config=mcp_config, budget_config=budget_config,
+                tenant_id="m6-e-browser-smoke-tenant",
+            )
+            restored_budget = restored_console.budget_bindings.summary()
+            expected_requests = report["budget"]["usage"]["committed"]["model_requests"]
+            actual_requests = restored_budget["usage"]["committed"]["model_requests"]
+            if actual_requests != expected_requests:
+                raise RuntimeError("restored tenant budget usage differs from the backup")
+            if len(restored_budget["events"]) != len(report["budget"]["events"]):
+                raise RuntimeError("restored budget audit event count differs from the backup")
+            report["checks"]["shared_budget_backup_restore"] = True
+            report["backup_recovery"] = {
+                "backup": backup_result,
+                "restore": restore_result,
+                "committed_model_requests": actual_requests,
+                "audit_events": len(restored_budget["events"]),
+            }
+        except Exception as exc:
+            report.update(status="failed", error=f"{type(exc).__name__}: {exc}")
     payload = json.dumps(report, indent=2, ensure_ascii=True)
     (output / "report.json").write_text(payload + "\n", encoding="utf-8")
     print(payload)
