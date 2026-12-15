@@ -13,6 +13,7 @@ from playwright.sync_api import Page, sync_playwright
 
 from agent_engineering.agent_console import AgentConsole, ConsoleServer
 from agent_engineering.models import Message, ToolCall
+from agent_engineering.token_usage import TokenUsage
 
 
 class BrowserSmokeProvider:
@@ -35,6 +36,7 @@ class BrowserSmokeProvider:
                     "Browser smoke verified tool result: " + tool_results[-1]
                     + " Context: " + prompt_context
                 ),
+                usage=TokenUsage(input_tokens=12, output_tokens=8),
             )
         if "mcp_inventory" in tool_names:
             return Message(
@@ -44,6 +46,7 @@ class BrowserSmokeProvider:
                     "mcp_inventory",
                     {"sku": "SKU-42"},
                 ),),
+                usage=TokenUsage(input_tokens=12, output_tokens=8),
             )
         if "knowledge_search" in tool_names:
             return Message(
@@ -53,6 +56,7 @@ class BrowserSmokeProvider:
                     "knowledge_search",
                     {"query": "release policy"},
                 ),),
+                usage=TokenUsage(input_tokens=12, output_tokens=8),
             )
         if "memory_search" in tool_names:
             return Message(
@@ -62,11 +66,15 @@ class BrowserSmokeProvider:
                     "memory_search",
                     {"query": "release memory marker"},
                 ),),
+                usage=TokenUsage(input_tokens=12, output_tokens=8),
             )
         prompt = next(
             (item.content or "" for item in reversed(messages) if item.role == "user"), "",
         )
-        return Message(role="assistant", content="Browser smoke completed: " + prompt)
+        return Message(
+            role="assistant", content="Browser smoke completed: " + prompt,
+            usage=TokenUsage(input_tokens=12, output_tokens=8),
+        )
 
 
 def _write_mcp_server(output: Path) -> tuple[Path, Path, Path]:
@@ -108,6 +116,25 @@ def _write_mcp_server(output: Path) -> tuple[Path, Path, Path]:
         },
     }), encoding="utf-8")
     return server, marker, config
+
+def _write_budget_config(output: Path) -> Path:
+    config = output / "budget.json"
+    config.write_text(json.dumps({
+        "version": 1,
+        "model": "offline",
+        "input_price_usd_per_million": "1.00",
+        "output_price_usd_per_million": "2.00",
+        "input_token_estimate": 100,
+        "output_token_estimate": 50,
+        "limits": {
+            "model_requests": 100,
+            "input_tokens": 100000,
+            "output_tokens": 50000,
+            "cost_usd": "10.00",
+        },
+        "concurrent_limit": 4,
+    }), encoding="utf-8")
+    return config
 
 
 def _create_agent(page: Page, base_url: str, name: str, instructions: str, tool: str) -> str:
@@ -226,9 +253,11 @@ def main() -> int:
     output.mkdir(parents=True, exist_ok=False)
     data = output / "agent-data"
     _, marker, mcp_config = _write_mcp_server(output)
+    budget_config = _write_budget_config(output)
     console = AgentConsole(
         data, BrowserSmokeProvider, profile="m6-e-browser-smoke", model="offline",
-        mcp_config=mcp_config,
+        mcp_config=mcp_config, budget_config=budget_config,
+        tenant_id="m6-e-browser-smoke-tenant",
     )
     stop = threading.Event()
     report: dict = {"checks": {}}
@@ -306,6 +335,19 @@ def main() -> int:
                 runs_table = _runs_journey(page, base_url)
                 report["checks"]["unified_runs_shows_agent_and_workflow"] = True
                 report["runs_table"] = runs_table
+                page.goto(base_url + "/")
+                page.locator("#budget-status").filter(
+                    has_text="Persistent tenant budget enabled",
+                ).wait_for(timeout=10_000)
+                budget = page.evaluate(
+                    "async () => await (await fetch('/api/budget')).json()"
+                )
+                if budget["usage"]["committed"]["model_requests"] < 5:
+                    raise RuntimeError("Agent and Workflow provider calls were not budgeted")
+                if not budget["events"]:
+                    raise RuntimeError("Budget audit events were not exposed")
+                report["checks"]["shared_tenant_budget_and_audit"] = True
+                report["budget"] = budget
                 report["chromium_version"] = browser.version
                 browser.close()
             report["status"] = "passed"
