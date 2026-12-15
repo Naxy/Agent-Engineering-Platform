@@ -15,6 +15,7 @@ import threading
 from collections.abc import Callable, Mapping
 from contextlib import closing
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -24,10 +25,13 @@ from dotenv import load_dotenv
 
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
+from agent_engineering.budget_host import BudgetHostConfig
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.coding_history import CodingHistory
+from agent_engineering.console_budget import AgentConsoleBudgetBindings
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
+from agent_engineering.execution import SQLiteExecutionLedger
 from agent_engineering.knowledge_store import KnowledgeStore
 from agent_engineering.mcp_tools import load_mcp_tools
 from agent_engineering.memory_store import SQLiteMemoryStore
@@ -39,6 +43,7 @@ from agent_engineering.queue import (
     RunQueueConflict,
     SQLiteRunQueue,
 )
+from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.worker import AsyncAgentWorker, SQLiteWorkerLeaseStore
 
 _ID = re.compile(r"[a-f0-9]{32}")
@@ -77,10 +82,33 @@ class AgentConsole:
     def __init__(
         self, directory: Path, provider: Callable[[], LLMProvider], *, profile: str,
         model: str | None = None, mcp_config: Path | None = None,
+        budget_config: Path | None = None, tenant_id: str | None = None,
+        actor_id: str = "local-operator",
     ) -> None:
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
+        self.runtime_database = self.directory / "agent-runtime.sqlite"
+        self.runtime_checkpoint_store = SQLiteFencedCheckpointStore(self.runtime_database)
+        self.runtime_lease_store = SQLiteWorkerLeaseStore(self.runtime_database)
+        SQLiteExecutionLedger(self.runtime_database)
+        SQLiteTaskExecutionStore(self.runtime_database)
+        self._migrate_runtime_state()
         self.provider = provider
+        self.budget_bindings = None
+        self.persistent_budget = None
+        if budget_config is not None:
+            if not tenant_id:
+                raise ValueError("budget-enabled Agent Console requires a host tenant ID")
+            if not model:
+                raise ValueError("budget-enabled Agent Console requires an explicit model")
+            config = BudgetHostConfig.load(budget_config)
+            self.budget_bindings = AgentConsoleBudgetBindings(
+                self.runtime_database, config, model=model, tenant_id=tenant_id,
+                actor_id=actor_id,
+            )
+            self.persistent_budget = self.budget_bindings.runtime()
+        elif tenant_id is not None:
+            raise ValueError("tenant ID requires a host-owned budget configuration")
         self.mcp_tools = load_mcp_tools(mcp_config)
         self.coding_history = CodingHistory(
             os.getenv("AEP_CODING_RUN_DATABASE"), os.getenv("AEP_CODING_REPOSITORY_ID"),
@@ -119,7 +147,10 @@ class AgentConsole:
             )
         self.workflows = WorkflowConsole(
             self.directory / "workflows.sqlite", self._workflow_definition, self._workflow_step,
+            execution_database=self.runtime_database,
         )
+        self._initialize_run_owners()
+        self._backfill_run_owners()
 
     @staticmethod
     def _memory_prompt(instructions: str, tools: tuple[str, ...]) -> str:
@@ -147,8 +178,13 @@ class AgentConsole:
                 return asdict(definition)
         raise KeyError("Agent version not found")
 
-    def _workflow_step(self, definition: dict, goal: str, dependencies: Mapping[str, str]) -> str:
+    def _workflow_step(
+        self, definition: dict, goal: str, dependencies: Mapping[str, str],
+        run_id: str | None = None,
+    ) -> str:
+        run_id = run_id or uuid4().hex
         provider = self.provider()
+        self._bind_run_owner(run_id, definition["id"], source="workflow")
         agent = AsyncAgent(
             provider=_AsyncProvider(provider), tools=build_console_tool_registry(
                 memory_store=self.memory_store, agent_id=definition["id"],
@@ -158,12 +194,13 @@ class AgentConsole:
             system_prompt=self._memory_prompt(
                 definition["instructions"], tuple(definition["tools"]),
             ),
+            persistent_budget=self.persistent_budget,
         )
         prompt = goal if not dependencies else json.dumps({
             "goal": goal, "dependency_outputs": dict(dependencies),
         }, ensure_ascii=False)
         try:
-            output = asyncio.run(agent.run(prompt))
+            output = asyncio.run(agent.run(prompt, run_id=run_id))
         except Exception as exc:
             raise RuntimeError("Agent execution failed. Check the model and tools.") from exc
         if isinstance(provider, DemoProvider) and output.startswith("Calculation failed:"):
@@ -177,6 +214,133 @@ class AgentConsole:
             except sqlite3.Error:
                 _LOG.exception("Workflow worker could not access SQLite")
             stop.wait(0.25)
+
+
+    def _migrate_runtime_state(self) -> None:
+        """Merge legacy per-version checkpoint/lease/ledger rows into one fenced DB."""
+        allowed = (
+            "agent_checkpoints", "worker_leases", "tool_executions", "task_plans",
+            "task_plan_registrations", "task_leases", "task_lease_fences",
+        )
+        with closing(sqlite3.connect(self.runtime_database, timeout=10)) as target, target:
+            target.execute("""CREATE TABLE IF NOT EXISTS agent_console_runtime_migrations (
+                source_path TEXT PRIMARY KEY, completed_at TEXT NOT NULL
+            )""")
+        for source in sorted(self.directory.glob("*.sqlite")):
+            if source.resolve() == self.runtime_database.resolve():
+                continue
+            source_path = source.name
+            legacy_path = str(source.resolve())
+            with closing(sqlite3.connect(source, timeout=10)) as legacy:
+                tables = {row[0] for row in legacy.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table'"
+                )}
+                present = [name for name in allowed if name in tables]
+                if not present:
+                    continue
+                with closing(sqlite3.connect(self.runtime_database, timeout=10)) as target:
+                    target.execute("BEGIN IMMEDIATE")
+                    marker = target.execute(
+                        "SELECT source_path FROM agent_console_runtime_migrations "
+                        "WHERE source_path IN (?, ?)",
+                        (source_path, legacy_path),
+                    ).fetchone()
+                    if marker:
+                        if marker[0] != source_path:
+                            target.execute(
+                                "UPDATE agent_console_runtime_migrations SET source_path = ? "
+                                "WHERE source_path = ?",
+                                (source_path, marker[0]),
+                            )
+                            target.commit()
+                        else:
+                            target.rollback()
+                        continue
+                    for table in present:
+                        source_info = legacy.execute(f"PRAGMA table_info({table})").fetchall()
+                        target_info = target.execute(f"PRAGMA table_info({table})").fetchall()
+                        source_columns = [row[1] for row in source_info]
+                        target_columns = [row[1] for row in target_info]
+                        if source_columns != target_columns:
+                            raise RuntimeError(
+                                f"cannot migrate incompatible legacy runtime table: {table}"
+                            )
+                        primary = [row[1] for row in source_info if row[5]]
+                        if not primary:
+                            raise RuntimeError(
+                                f"legacy runtime table has no primary key: {table}"
+                            )
+                        where = " AND ".join(f"{key} = ?" for key in primary)
+                        rows = legacy.execute(f"SELECT * FROM {table}").fetchall()
+                        columns = ", ".join(source_columns)
+                        placeholders = ", ".join("?" for _ in source_columns)
+                        for row in rows:
+                            key_values = tuple(row[source_columns.index(key)] for key in primary)
+                            existing = target.execute(
+                                f"SELECT * FROM {table} WHERE {where}", key_values,
+                            ).fetchone()
+                            if existing is not None:
+                                if tuple(existing) != tuple(row):
+                                    raise RuntimeError(
+                                        f"legacy runtime migration conflict in {table}"
+                                    )
+                                continue
+                            target.execute(
+                                f"INSERT INTO {table} ({columns}) VALUES ({placeholders})",
+                                tuple(row),
+                            )
+                    target.execute(
+                        "INSERT INTO agent_console_runtime_migrations VALUES (?, ?)",
+                        (source_path, datetime.now(UTC).isoformat()),
+                    )
+                    target.commit()
+
+
+    def _initialize_run_owners(self) -> None:
+        with closing(sqlite3.connect(self.runtime_database, timeout=10)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS agent_console_run_owners (
+                run_id TEXT PRIMARY KEY,
+                agent_id TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('agent', 'workflow'))
+            )""")
+
+    def _bind_run_owner(self, run_id: str, agent_id: str, *, source: str) -> None:
+        if source not in {"agent", "workflow"}:
+            raise ValueError("invalid run owner source")
+        with closing(sqlite3.connect(self.runtime_database, timeout=10)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "INSERT OR IGNORE INTO agent_console_run_owners VALUES (?, ?, ?)",
+                (run_id, agent_id, source),
+            )
+            row = db.execute(
+                "SELECT agent_id, source FROM agent_console_run_owners WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            if row is None or tuple(row) != (agent_id, source):
+                raise RunQueueConflict(
+                    "run ID is already assigned to another Agent or execution type"
+                )
+        if self.budget_bindings is not None:
+            self.budget_bindings.bind_run(run_id, agent_id, source=source)
+
+    def _backfill_run_owners(self) -> None:
+        """Register legacy queue ownership before workers can resume old runs."""
+        for definition in self._definitions(current=False):
+            database = self._database(definition)
+            if not database.is_file():
+                continue
+            with closing(sqlite3.connect(database, timeout=10)) as queue_db:
+                tables = {row[0] for row in queue_db.execute(
+                    "SELECT name FROM sqlite_schema WHERE type = 'table'"
+                )}
+                if "agent_run_queue" not in tables:
+                    continue
+                rows = queue_db.execute(
+                    "SELECT run_id FROM agent_run_queue ORDER BY created_at, run_id"
+                ).fetchall()
+            for (run_id,) in rows:
+                self._bind_run_owner(run_id, definition.id, source="agent")
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.directory / "registry.sqlite", timeout=5)
@@ -293,6 +457,8 @@ class AgentConsole:
                 if definition is None:
                     raise KeyError(version)
                 queue = SQLiteRunQueue(self._database(definition))
+            if self.budget_bindings is not None:
+                self.budget_bindings.bind_run(run_id, definition.id)
             task = queue.submit(run_id, prompt)
         return {"id": task.run_id, "status": task.status.value}
 
@@ -301,7 +467,7 @@ class AgentConsole:
         if found is None:
             raise KeyError(run_id)
         definition, queue, task = found
-        checkpoint = SQLiteFencedCheckpointStore(self._database(definition)).load(run_id)
+        checkpoint = self.runtime_checkpoint_store.load(run_id)
         return {
             **self._summary(definition, queue, task),
             "prompt": task.user_input,
@@ -370,12 +536,13 @@ class AgentConsole:
                                 definition.instructions, definition.tools,
                             ),
                             allowed_tools=definition.tools,
-                            checkpoint_store=SQLiteFencedCheckpointStore(database),
+                            checkpoint_store=self.runtime_checkpoint_store,
+                            persistent_budget=self.persistent_budget,
                         )
                         dispatchers[definition.queue_id] = AsyncRunDispatcher(
                             queue=SQLiteRunQueue(database), agent=agent,
                             worker=AsyncAgentWorker(
-                                agent, SQLiteWorkerLeaseStore(database), owner_id=owner,
+                                agent, self.runtime_lease_store, owner_id=owner,
                             ),
                             owner_id=owner,
                             enable_interventions=True,
@@ -384,6 +551,208 @@ class AgentConsole:
             except sqlite3.Error:
                 _LOG.exception("Registry worker could not access SQLite")
             await asyncio.sleep(0.25)
+
+
+
+def _merge_rollback_row(
+    target: sqlite3.Connection, table: str, columns: list[str], primary: list[str],
+    row: sqlite3.Row,
+) -> bool:
+    where = " AND ".join(f"{key} = ?" for key in primary)
+    key_values = tuple(row[key] for key in primary)
+    existing = target.execute(
+        f"SELECT * FROM {table} WHERE {where}", key_values,
+    ).fetchone()
+    if existing is None:
+        target.execute(
+            f"INSERT INTO {table} ({', '.join(columns)}) VALUES "
+            f"({', '.join('?' for _ in columns)})",
+            tuple(row[column] for column in columns),
+        )
+        return True
+
+    old = dict(zip(columns, tuple(existing), strict=True))
+    new = {column: row[column] for column in columns}
+    if table in {"agent_checkpoints", "task_plans"}:
+        version = "version"
+        if new[version] > old[version]:
+            pass
+        elif new[version] < old[version]:
+            return False
+        elif new == old:
+            return False
+        else:
+            raise RuntimeError(f"rollback export found conflicting {table} version")
+    elif table in {"worker_leases", "task_leases", "task_lease_fences"}:
+        version = "fencing_token"
+        if new[version] < old[version]:
+            return False
+        if table in {"worker_leases", "task_leases"} and (
+            new["owner_id"] != old["owner_id"]
+            or new["fencing_token"] != old["fencing_token"]
+        ):
+            if new["fencing_token"] == old["fencing_token"]:
+                raise RuntimeError(f"rollback export found conflicting {table} owner")
+    elif table == "tool_executions":
+        identity = ("run_id", "tool_call_id", "tool_name", "idempotency_key")
+        if any(new[key] != old[key] for key in identity):
+            raise RuntimeError("rollback export found conflicting tool execution identity")
+        if new["updated_at"] < old["updated_at"]:
+            return False
+        if new["updated_at"] == old["updated_at"]:
+            if new == old:
+                return False
+            raise RuntimeError("rollback export found conflicting tool execution evidence")
+    elif table == "task_plan_registrations":
+        if new == old:
+            return False
+        raise RuntimeError("rollback export found conflicting Workflow registration")
+    else:
+        if new == old:
+            return False
+        raise RuntimeError(f"rollback export does not define merge semantics for {table}")
+
+    assignments = ", ".join(f"{column} = ?" for column in columns if column not in primary)
+    values = tuple(new[column] for column in columns if column not in primary)
+    target.execute(
+        f"UPDATE {table} SET {assignments} WHERE {where}",
+        (*values, *key_values),
+    )
+    return True
+
+
+def _export_runtime_tables(
+    source: sqlite3.Connection,
+    target_path: Path,
+    tables: tuple[str, ...],
+    *,
+    run_ids: tuple[str, ...] | None = None,
+) -> dict[str, int]:
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    counts = {table: 0 for table in tables}
+    with closing(sqlite3.connect(target_path, timeout=10)) as target:
+        target.row_factory = sqlite3.Row
+        target.execute("BEGIN IMMEDIATE")
+        for table in tables:
+            source_exists = source.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?", (table,),
+            ).fetchone()
+            target_exists = target.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?", (table,),
+            ).fetchone()
+            if source_exists is None or target_exists is None:
+                continue
+            info = target.execute(f"PRAGMA table_info({table})").fetchall()
+            source_info = source.execute(f"PRAGMA table_info({table})").fetchall()
+            columns = [row["name"] for row in info]
+            if [row["name"] for row in source_info] != columns:
+                raise RuntimeError(f"rollback export found incompatible {table} schema")
+            primary = [row["name"] for row in sorted(
+                (row for row in info if row["pk"]), key=lambda row: row["pk"],
+            )]
+            if not primary:
+                raise RuntimeError(f"rollback export found no primary key for {table}")
+            if run_ids is None:
+                rows = source.execute(f"SELECT * FROM {table}").fetchall()
+                for row in rows:
+                    counts[table] += int(
+                        _merge_rollback_row(target, table, columns, primary, row)
+                    )
+                continue
+            for offset in range(0, len(run_ids), 400):
+                batch = run_ids[offset:offset + 400]
+                placeholders = ", ".join("?" for _ in batch)
+                rows = source.execute(
+                    f"SELECT * FROM {table} WHERE run_id IN ({placeholders})", batch,
+                ).fetchall()
+                for row in rows:
+                    counts[table] += int(
+                        _merge_rollback_row(target, table, columns, primary, row)
+                    )
+        target.commit()
+    return counts
+
+
+def export_legacy_runtime_state(directory: str | Path) -> dict:
+    """Export candidate state for an offline/read-only rollback to a pre-shared-runtime wheel.
+
+    The old wheel does not understand the persistent budget ledger. This export is
+    therefore for state inspection only; do not dispatch real-provider runs while
+    running a wheel that predates the shared-budget implementation.
+    """
+    root = Path(directory).resolve()
+    runtime = root / "agent-runtime.sqlite"
+    registry = root / "registry.sqlite"
+    workflows = root / "workflows.sqlite"
+    if not runtime.is_file() or not registry.is_file():
+        raise RuntimeError("shared Agent Console runtime or registry database is missing")
+
+    with closing(sqlite3.connect(registry, timeout=10)) as db:
+        versions = db.execute(
+            "SELECT agent_id, version FROM definition_versions ORDER BY agent_id, version"
+        ).fetchall()
+    exported_agents = []
+    seen_run_ids: set[str] = set()
+    totals = {"agent_checkpoints": 0, "worker_leases": 0, "tool_executions": 0}
+    with closing(sqlite3.connect(runtime, timeout=10)) as source:
+        source.row_factory = sqlite3.Row
+        for agent_id, version in versions:
+            queue_name = agent_id if version == 1 else f"{agent_id}-v{version}"
+            queue_path = root / f"{queue_name}.sqlite"
+            if not queue_path.is_file():
+                continue
+            with closing(sqlite3.connect(queue_path, timeout=10)) as queue:
+                tables = {row[0] for row in queue.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table'"
+                )}
+                if "agent_run_queue" not in tables:
+                    continue
+                run_ids = tuple(row[0] for row in queue.execute(
+                    "SELECT run_id FROM agent_run_queue ORDER BY run_id"
+                ))
+            if not run_ids:
+                continue
+            overlap = seen_run_ids.intersection(run_ids)
+            if overlap:
+                raise RuntimeError("rollback export found run IDs in multiple Agent queues")
+            seen_run_ids.update(run_ids)
+            SQLiteFencedCheckpointStore(queue_path)
+            SQLiteWorkerLeaseStore(queue_path)
+            SQLiteExecutionLedger(queue_path)
+            copied = _export_runtime_tables(
+                source, queue_path,
+                ("agent_checkpoints", "worker_leases", "tool_executions"),
+                run_ids=run_ids,
+            )
+            for key, value in copied.items():
+                totals[key] += value
+            exported_agents.append({
+                "agent_id": agent_id, "version": version, "runs": len(run_ids),
+                "copied": copied,
+            })
+
+        SQLiteTaskExecutionStore(workflows)
+        workflow_counts = _export_runtime_tables(
+            source, workflows,
+            ("task_plans", "task_plan_registrations", "task_leases", "task_lease_fences"),
+        )
+        budget_ledger_retained = bool(source.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'budget_accounts'"
+        ).fetchone())
+
+    report = {
+        "status": "exported",
+        "rollback_read_only": True,
+        "budget_ledger_retained_in_shared_runtime": budget_ledger_retained,
+        "agent_queues": exported_agents,
+        "agent_runtime_rows_copied": totals,
+        "workflow_runtime_rows_copied": workflow_counts,
+    }
+    marker = root / ".agent-console-rollback-export.json"
+    marker.write_text(
+        json.dumps(report, indent=2, ensure_ascii=True) + "\n", encoding="utf-8",
+    )
+    return report
 
 
 def _value(value: str, limit: int) -> str:
@@ -545,6 +914,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             elif knowledge_route and knowledge_route[1] and self.command == "DELETE":
                 console.knowledge.delete(knowledge_route[1])
                 self._json(200, {"deleted": True})
+            elif self.path == "/api/budget" and self.command == "GET":
+                self._json(200, {"enabled": False} if console.budget_bindings is None else (
+                    console.budget_bindings.summary()
+                ))
             elif self.path == "/api/configuration" and self.command == "GET":
                 self._json(200, console.model_configuration)
             elif self.path == "/api/tools" and self.command == "GET":
@@ -661,6 +1034,9 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8085)
     parser.add_argument("--mcp-config", type=Path)
+    parser.add_argument("--budget-config", type=Path)
+    parser.add_argument("--tenant-id")
+    parser.add_argument("--actor-id", default="local-operator")
     provider = parser.add_mutually_exclusive_group(required=True)
     provider.add_argument("--demo", action="store_true")
     provider.add_argument("--env-file", type=Path)
@@ -670,13 +1046,16 @@ def main() -> None:
             args.data, DemoProvider, profile="demo", model="Echo", mcp_config=args.mcp_config,
         )
     else:
+        if args.budget_config is None or not args.tenant_id:
+            parser.error("real-provider mode requires --budget-config and --tenant-id")
         load_dotenv(args.env_file)
         configured = OpenAICompatibleChatClient()
         identity = json.dumps(["chat", configured.base_url, configured.model]).encode()
         profile = hashlib.sha256(identity).hexdigest()
         console = AgentConsole(
             args.data, OpenAICompatibleChatClient, profile=profile, model=configured.model,
-            mcp_config=args.mcp_config,
+            mcp_config=args.mcp_config, budget_config=args.budget_config,
+            tenant_id=args.tenant_id, actor_id=args.actor_id,
         )
     stop = threading.Event()
     with ConsoleServer(args.port, console) as server:

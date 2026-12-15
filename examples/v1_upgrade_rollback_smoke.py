@@ -117,6 +117,22 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _export_for_rollback(python: Path, database_dir: Path) -> dict:
+    code = (
+        "import json, sys; from pathlib import Path; "
+        "from agent_engineering.agent_console import export_legacy_runtime_state; "
+        "print(json.dumps(export_legacy_runtime_state(Path(sys.argv[1]))))"
+    )
+    result = subprocess.run(
+        [str(python), "-I", "-c", code, str(database_dir)],
+        check=True, timeout=60, capture_output=True, text=True,
+    )
+    report = json.loads(result.stdout)
+    if report.get("rollback_read_only") is not True:
+        raise RuntimeError("rollback export did not declare its read-only boundary")
+    if len(report.get("agent_queues", [])) < 2:
+        raise RuntimeError("rollback export did not restore both Agent queues")
+    return report
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
@@ -207,6 +223,7 @@ def main() -> int:
                 raise RuntimeError("candidate package did not persist the requested run ID")
             candidate_result = _await_output(url, endpoint, candidate_run_id, candidate_prompt)
 
+        rollback_export = _export_for_rollback(candidate_python, database_dir)
         with _console(baseline_python, output, database_dir, "baseline-after-rollback") as url:
             agents_after_rollback = _api(url, "/api/agents")
             agents_by_id = {item.get("id"): item for item in agents_after_rollback}
@@ -234,7 +251,9 @@ def main() -> int:
             "candidate_agent_run": candidate_run_id,
             "candidate_reads_baseline_state": True,
             "rollback_reads_candidate_state": True,
+            "rollback_export_read_only": rollback_export["rollback_read_only"],
             "shared_database": str(database_dir.name),
+            "rollback_export": rollback_export,
         }
         report["status"] = "passed"
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

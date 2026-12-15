@@ -227,6 +227,7 @@ class AsyncAgent:
         run_control: RunControl | None = None,
         admission_wait: bool = True,
         admission_timeout: float | None = None,
+        run_id: str | None = None,
     ) -> str:
         """Run a new conversation and return its final assistant text."""
         return (
@@ -235,6 +236,7 @@ class AsyncAgent:
                 run_control=run_control,
                 admission_wait=admission_wait,
                 admission_timeout=admission_timeout,
+                run_id=run_id,
             )
         ).output
 
@@ -245,21 +247,29 @@ class AsyncAgent:
         run_control: RunControl | None = None,
         admission_wait: bool = True,
         admission_timeout: float | None = None,
+        run_id: str | None = None,
     ) -> AgentRunResult:
         """Run a new conversation, acquiring configured runtime capacity first."""
         if not isinstance(user_input, str) or not user_input.strip():
             raise ValueError("user_input must not be empty")
+        if run_id is not None and (
+            not isinstance(run_id, str) or not run_id or len(run_id) > 128
+            or any(ord(char) < 33 for char in run_id)
+        ):
+            raise ValueError("run_id must be a bounded, non-whitespace identifier")
         permit = await self._acquire_admission(admission_wait, admission_timeout)
         try:
-            return await self._run_new_run(user_input, run_control=run_control)
+            return await self._run_new_run(
+                user_input, run_control=run_control, run_id=run_id,
+            )
         finally:
             if permit is not None:
                 await permit.release()
 
     async def _run_new_run(
-        self, user_input: str, *, run_control: RunControl | None
+        self, user_input: str, *, run_control: RunControl | None, run_id: str | None = None,
     ) -> AgentRunResult:
-        run_id = str(uuid4())
+        run_id = run_id or str(uuid4())
         messages = [
             Message(role="system", content=self.system_prompt),
             Message(role="user", content=user_input),

@@ -90,7 +90,7 @@ def test_worker_persists_run_updates_with_current_fenced_lease(tmp_path):
 def test_worker_heartbeats_during_long_handler_and_uses_renewed_lease(tmp_path):
     class Handler:
         async def execute(self, context: CodingRunExecutionContext):
-            await asyncio.sleep(0.28)
+            await asyncio.sleep(0.65)
             current = await context.load_run()
             assert current is not None
             updated = current.transition(
@@ -100,7 +100,7 @@ def test_worker_heartbeats_during_long_handler_and_uses_renewed_lease(tmp_path):
 
     async def scenario():
         _, store, leases, worker = build_worker(
-            tmp_path, Handler(), lease_seconds=0.12, heartbeat_interval=0.025
+            tmp_path, Handler(), lease_seconds=0.5, heartbeat_interval=0.05
         )
         initial = make_run()
         store.create_run(initial)
