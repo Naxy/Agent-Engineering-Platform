@@ -98,18 +98,9 @@ def _build_wheel(python: Path, source: Path, destination: Path) -> Path:
     return wheels[0]
 
 
-def _install_wheel(python: Path, wheel: Path) -> None:
-    subprocess.run(
-        [str(python), "-m", "venv", str(python.parent.parent)],
-        check=True, timeout=60, capture_output=True, text=True,
-    )
-    subprocess.run(
-        [str(python), "-m", "pip", "install", str(wheel)],
-        check=True, timeout=180, capture_output=True, text=True,
-    )
-
-
 def _venv_python(path: Path) -> Path:
+    if sys.platform == "win32":
+        return path / "Scripts" / "python.exe"
     return path / "bin" / "python"
 
 
