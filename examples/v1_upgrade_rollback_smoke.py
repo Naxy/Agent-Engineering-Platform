@@ -153,7 +153,9 @@ if __name__ == "__main__":
 
 
 @contextlib.contextmanager
-def _console(python: pathlib.Path, output: pathlib.Path, database_dir: pathlib.Path, label: str):
+def _console(
+    python: pathlib.Path, output: pathlib.Path, database_dir: pathlib.Path, label: str,
+):
     log = output / f"console-{label}.log"
     with log.open("wb") as stream:
         child = subprocess.Popen(
@@ -242,9 +244,9 @@ def _sha256(path: pathlib.Path) -> str:
 
 def _export_for_rollback(python: pathlib.Path, database_dir: pathlib.Path) -> dict:
     code = (
-        "import json, sys; from pathlib import pathlib.Path; "
+        "import json, sys; from pathlib import Path; "
         "from agent_engineering.agent_console import export_legacy_runtime_state; "
-        "print(json.dumps(export_legacy_runtime_state(pathlib.Path(sys.argv[1]))))"
+        "print(json.dumps(export_legacy_runtime_state(Path(sys.argv[1]))))"
     )
     result = subprocess.run(
         [str(python), "-I", "-c", code, str(database_dir)],
