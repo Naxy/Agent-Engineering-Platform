@@ -12,8 +12,8 @@ import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 from threading import Event
+from typing import Any
 from uuid import uuid4
 
 from agent_engineering.coding_agent import CodingAgentOrchestrator
