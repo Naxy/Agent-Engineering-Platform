@@ -344,7 +344,10 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     changed = (repository / "src" / "app.py").read_text(encoding="utf-8")
     if changed.strip() != "value = 2":
         raise RuntimeError(
-            f"Coding Agent patch mismatch: file={changed!r}; "
+            f"Coding Agent patch mismatch: status={run_detail.get('status')!r}; "
+            f"phase={run_detail.get('phase')!r}; file={changed!r}; "
+            f"tasks={(run_detail.get('proposal') or {}).get('plan', {}).get('tasks')!r}; "
+            f"scopes={(run_detail.get('proposal') or {}).get('write_scopes')!r}; "
             f"report={run_detail.get('report')!r}"
         )
     page.get_by_role("button", name="Refresh history").click()
