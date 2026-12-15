@@ -116,7 +116,7 @@ mvn -version
 
 python -m pip wheel --no-deps --wheel-dir (Join-Path $work "wheels") .
 python -m venv (Join-Path $work "venv")
-$python = Join-Path $work "venv\\Scripts\\python.exe"
+$python = Join-Path $work "venv\Scripts\python.exe"
 $wheel = (Get-ChildItem (Join-Path $work "wheels") -Filter "*.whl").FullName
 & $python -m pip install $wheel
 & $python -m pip install "playwright>=1.50,<2" "mcp>=1.30,<2"
