@@ -51,6 +51,22 @@ The Agent Console's **Tenant budget** section and `GET /api/budget` endpoint sho
 
 Policy is deliberately not editable through the browser. Change the host-owned budget policy through the existing authorized budget administration workflow with an expected account version; changing the JSON file alone after initialization causes a policy-fingerprint mismatch and dispatch fails closed. Keep the model and pricing aligned with the actual provider configuration.
 
+## Full data backup and restore
+
+The shared budget ledger lives in `agent-runtime.sqlite` alongside checkpoints, Worker leases, tool execution records, and Workflow task leases. Back up the complete Console data directory, not only a per-Agent queue database. Stop the Console first so the set of SQLite snapshots represents one application state. The helper uses SQLite's online backup API, runs `PRAGMA integrity_check` on each database, and writes a SHA-256 manifest:
+
+```python
+from agent_engineering.console_backup import (
+    backup_agent_console_data,
+    restore_agent_console_backup,
+)
+
+backup_agent_console_data("./agent-data", "./agent-data-backup")
+restore_agent_console_backup("./agent-data-backup", "./agent-data-restored")
+```
+
+Restore only into a new, empty data directory. The manifest verifies each database before restore. The backup includes all `*.sqlite` files (Agent queues, registry, shared runtime/budget, Workflow metadata/traces, Memory, and Knowledge); it deliberately excludes `.env`, the host budget policy JSON, MCP credentials/configuration, and other non-SQLite secrets. Back those up separately under the host's secret-management policy. After restore, start the Console with the same tenant, actor, model, and policy, then verify the Tenant budget summary and audit events before resuming provider execution.
+
 ## Rollback to a pre-budget wheel
 
 A pre-shared-runtime wheel cannot enforce this tenant budget. Before downgrading, stop the candidate Console and run the exporter from the candidate package:
