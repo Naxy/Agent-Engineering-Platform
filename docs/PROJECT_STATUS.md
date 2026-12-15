@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-15
-- 本次核对的功能验收基线：`4989e4a`（M6-C / M6-D 实现已合并）；随后已同步 M6-D 验收记录与本状态快照（`de140ee`、`9fa3d0e`）。M6-E 综合验收进行中。
+- 本次核对的远端 main：`4b9dcae`（PR #169 已合入，Spring 租户预算端到端发布冒烟通过）；随后补录 M6-E 验收记录 `05445d2`。M6-E 综合验收仍在进行。
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -19,7 +19,7 @@
 | M5.2 Workflow | 已合并，步骤输入缺陷已修复并补充回归测试 | 浏览器运行、依赖阻断、版本历史和真实模型对照，见 [Workflow 指南](m5-2-workflow.md) |
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
-| M6 / V1.0 产品交付 | 进行中 | M6-A/B 统一 Runs、Coding Agent 历史和跨控制台旅程已合并；M6-C 本地 stdio MCP 注册与授权已由 #159 合并（`b67b97f`）；M6-D 租户预算绑定、Spring 只读审计 API、Workflow 进程崩溃恢复矩阵及版本化预算策略变更已由 #162–#167 合并，最新 main 为 `4989e4a`。当前进入 M6-E：V1.0 Release Candidate 综合浏览器旅程、干净构建安装、Spring 冒烟和升级/回滚验收，跟踪 #168。 |
+| M6 / V1.0 产品交付 | 进行中 | M6-A/B 统一 Runs、Coding Agent 历史和跨控制台旅程已合并；M6-C #159 已合并；M6-D #162–#167 已合并；M6-E PR #169 已合并（`4b9dcae`），干净 wheel + Spring JAR 的租户预算端到端 smoke 及两项 CI 均通过。当前继续完成八项能力的统一 Release Candidate 浏览器旅程、全产品安装/升级/回滚验收，跟踪 #168。 |
 
 ## Phase 11 当前状态
 
@@ -33,7 +33,7 @@
 
 ## 当前活动 PR 与下一步
 
-- 当前无开放 PR。M6-D 已完成并关闭 Issue #160。下一项为 [Issue #168：M6-E V1.0 Release Candidate 综合验收与交付](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)。八项能力不得因代码合并而直接标记 PASS；需在同一候选 SHA 上补齐用户旅程、环境和发布证据。
+- 当前无开放 PR。M6-D 已完成并关闭 Issue #160。M6-E 的 PR #169 已合并；Spring Host Quality 的 Maven verify、隔离 wheel 安装和 Spring 租户预算端到端 smoke 均通过，Python Quality 通过。下一步继续 [Issue #168：V1.0 Release Candidate 综合验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)。八项能力不得因代码合并而直接标记 PASS；需在同一候选 SHA 上补齐用户旅程、环境和发布证据。
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
 - [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 已合入 main，合并提交为 `1711b3f`。
@@ -55,7 +55,7 @@
 - [PR #155](https://github.com/Naxy/Agent-Engineering-Platform/pull/155) 已合入 main（`718628e`），将默认 Actions 令牌权限设为 `contents: read`，并增加手动触发。
 - [PR #159](https://github.com/Naxy/Agent-Engineering-Platform/pull/159) 已合并（`b67b97f`）：本地 stdio MCP 工具注册、Agent 显式绑定、Workflow 复用 Agent 版本和受限错误处理；安全文档明确子进程继承控制台 OS 权限，不构成沙箱。
 - [PR #162–#167](https://github.com/Naxy/Agent-Engineering-Platform/issues/160) 已完成 M6-D：Workflow 五类进程崩溃边界恢复；Durable Worker 同库租户预算、fenced admission/settlement；Spring 租户只读审计 API；版本化预算策略变更 CLI。PR #167 合并提交 `4989e4a`，Python Quality 与 Spring Host Quality 均通过。
-- [Issue #160](https://github.com/Naxy/Agent-Engineering-Platform/issues/160) 已关闭；[Issue #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168) 跟踪 M6-E 综合 Release Candidate 验收。
+- [Issue #160](https://github.com/Naxy/Agent-Engineering-Platform/issues/160) 已关闭；[PR #169](https://github.com/Naxy/Agent-Engineering-Platform/pull/169) 已合并（`4b9dcae`），加入离线 Spring 租户预算端到端冒烟并纳入 Spring Host Quality CI；Python Quality 与 Spring Host Quality 均通过。实际验收数据见 [M6 验收记录](m6-product-acceptance.md)。[Issue #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168) 继续跟踪 M6-E 完整 RC 验收。
 - PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过。M6 候选分支已补齐真实浏览器链路证据，实时模型复测已通过。
 
 ## 已知项目约束
