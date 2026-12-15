@@ -146,6 +146,8 @@ class AgentConsole:
         self.workflows = WorkflowConsole(
             self.directory / "workflows.sqlite", self._workflow_definition, self._workflow_step,
         )
+        self._initialize_run_owners()
+        self._backfill_run_owners()
 
     @staticmethod
     def _memory_prompt(instructions: str, tools: tuple[str, ...]) -> str:
@@ -179,8 +181,7 @@ class AgentConsole:
     ) -> str:
         run_id = run_id or uuid4().hex
         provider = self.provider()
-        if self.budget_bindings is not None:
-            self.budget_bindings.bind_run(run_id, definition["id"], source="workflow")
+        self._bind_run_owner(run_id, definition["id"], source="workflow")
         agent = AsyncAgent(
             provider=_AsyncProvider(provider), tools=build_console_tool_registry(
                 memory_store=self.memory_store, agent_id=definition["id"],
@@ -276,6 +277,48 @@ class AgentConsole:
                         (source_path, datetime.now(UTC).isoformat()),
                     )
                     target.commit()
+
+
+    def _initialize_run_owners(self) -> None:
+        with closing(sqlite3.connect(self.runtime_database, timeout=10)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS agent_console_run_owners (
+                run_id TEXT PRIMARY KEY,
+                agent_id TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('agent', 'workflow'))
+            )""")
+
+    def _bind_run_owner(self, run_id: str, agent_id: str, *, source: str) -> None:
+        if source not in {"agent", "workflow"}:
+            raise ValueError("invalid run owner source")
+        with closing(sqlite3.connect(self.runtime_database, timeout=10)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "INSERT OR IGNORE INTO agent_console_run_owners VALUES (?, ?, ?)",
+                (run_id, agent_id, source),
+            )
+            row = db.execute(
+                "SELECT agent_id, source FROM agent_console_run_owners WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            if row is None or tuple(row) != (agent_id, source):
+                raise RunQueueConflict(
+                    "run ID is already assigned to another Agent or execution type"
+                )
+        if self.budget_bindings is not None:
+            self.budget_bindings.bind_run(run_id, agent_id, source=source)
+
+    def _backfill_run_owners(self) -> None:
+        """Register legacy queue ownership before workers can resume old runs."""
+        for definition in self._definitions(current=False):
+            database = self._database(definition)
+            if not database.is_file():
+                continue
+            with closing(sqlite3.connect(database, timeout=10)) as queue_db:
+                rows = queue_db.execute(
+                    "SELECT run_id FROM agent_run_queue ORDER BY created_at, run_id"
+                ).fetchall()
+            for (run_id,) in rows:
+                self._bind_run_owner(run_id, definition.id, source="agent")
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.directory / "registry.sqlite", timeout=5)
