@@ -230,7 +230,7 @@ class AgentConsole:
         for source in sorted(self.directory.glob("*.sqlite")):
             if source.resolve() == self.runtime_database.resolve():
                 continue
-            source_path = str(source.resolve())
+            source_path = source.name
             with closing(sqlite3.connect(source, timeout=10)) as legacy:
                 tables = {row[0] for row in legacy.execute(
                     "SELECT name FROM sqlite_schema WHERE type='table'"
