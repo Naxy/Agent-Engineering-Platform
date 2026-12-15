@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -27,9 +25,16 @@ class BrowserSmokeProvider:
         }
         tool_results = [item.content for item in messages if item.role == "tool"]
         if tool_results:
+            prompt_context = next(
+                (item.content or "" for item in reversed(messages) if item.role == "user"),
+                "",
+            )
             return Message(
                 role="assistant",
-                content="Browser smoke verified tool result: " + tool_results[-1],
+                content=(
+                    "Browser smoke verified tool result: " + tool_results[-1]
+                    + " Context: " + prompt_context
+                ),
             )
         if "mcp_inventory" in tool_names:
             return Message(
