@@ -120,7 +120,7 @@ jobs:
           "$RUNNER_TEMP/aep-wheel-env/bin/python" -I examples/v1_upgrade_rollback_smoke.py --output "$RUNNER_TEMP/v1-upgrade-rollback-smoke"
       - name: Install Playwright, MCP SDK, and Chromium for browser acceptance
         run: |
-          "$RUNNER_TEMP/aep-wheel-env/bin/python" -m pip install "playwright>=1.50,<2" "mcp>=1.0,<2"
+          "$RUNNER_TEMP/aep-wheel-env/bin/python" -m pip install "playwright>=1.50,<2" "mcp>=1.30,<2"
           "$RUNNER_TEMP/aep-wheel-env/bin/python" -m playwright install --with-deps chromium
       - name: Run Chromium product journey across Agent, MCP, Memory, Knowledge, Workflow, and Runs
         run: |
