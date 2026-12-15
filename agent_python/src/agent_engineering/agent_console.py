@@ -1113,7 +1113,7 @@ def main() -> None:
                 "--coding-write-path, --coding-validation-executable and "
                 "--coding-trusted-local together"
             )
-        coding_tasks = None
+        coding_config = None
         if all(value is not None and value != [] for value in coding_options):
             coding_config = CodingConsoleConfig(
                 repository=args.coding_repo,
@@ -1125,12 +1125,16 @@ def main() -> None:
                 validation_profile=args.coding_validation_profile,
                 trusted_local=args.coding_trusted_local,
             )
-            coding_tasks = CodingTaskConsole(coding_config, configured)
         console = AgentConsole(
             args.data, OpenAICompatibleChatClient, profile=profile, model=configured.model,
             mcp_config=args.mcp_config, budget_config=args.budget_config,
-            tenant_id=args.tenant_id, actor_id=args.actor_id, coding_tasks=coding_tasks,
+            tenant_id=args.tenant_id, actor_id=args.actor_id,
         )
+        if coding_config is not None:
+            console.coding_tasks = CodingTaskConsole(
+                coding_config, configured, budget_runtime=console.persistent_budget,
+                budget_bindings=console.budget_bindings,
+            )
     if args.demo and any((
         args.coding_repo, args.coding_repository_id, args.coding_database,
         args.coding_write_path, args.coding_validation_executable, args.coding_validation_arg,
