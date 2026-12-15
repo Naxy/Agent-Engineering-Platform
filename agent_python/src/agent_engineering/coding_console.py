@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -121,10 +122,17 @@ class CodingTaskConsole:
         base_sha = self._git("rev-parse", "HEAD").strip()
         if len(base_sha) != 40 or any(char not in "0123456789abcdef" for char in base_sha):
             raise ValueError("could not establish an immutable Git base revision")
+        try:
+            origin = self._git("remote", "get-url", "origin").strip()
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("Coding Agent requires a configured trusted origin remote") from exc
+        if not origin:
+            raise ValueError("Coding Agent requires a configured trusted origin remote")
         return {
             "base_sha": base_sha,
             "branch": self._git("branch", "--show-current").strip(),
             "repository_id": self.config.repository_id,
+            "origin_fingerprint": hashlib.sha256(origin.encode("utf-8")).hexdigest(),
         }
 
     @staticmethod
