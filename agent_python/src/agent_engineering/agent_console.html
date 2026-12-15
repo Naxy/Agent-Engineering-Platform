@@ -63,6 +63,14 @@
       <output id="registry-error" role="alert"></output>
     </form>
   </section>
+  <section aria-labelledby="budget">
+    <h2 id="budget">Tenant budget</h2>
+    <p>Shared across Agent versions and Workflow steps. Policy changes are host-administered.</p>
+    <output id="budget-status" aria-live="polite">Loading budget…</output>
+    <pre id="budget-summary" aria-live="polite"></pre>
+    <h3>Recent budget audit</h3>
+    <ul id="budget-events"></ul>
+  </section>
   <section aria-labelledby="memory">
     <h2 id="memory">Agent memory</h2>
     <p>Explicitly saved knowledge for the selected Agent. Memories are private to this Agent.</p>
@@ -414,7 +422,45 @@
     byId("model-configuration").textContent =
       [config.provider, config.model, config.source].filter(Boolean).join(" · ");
   }
-  Promise.all([refreshTools(), refreshAgents(), showConfiguration()]).catch(error => {
+
+  async function showBudget() {
+    const budget = await api("/api/budget");
+    const status = byId("budget-status");
+    const summary = byId("budget-summary");
+    const events = byId("budget-events");
+    if (!budget.enabled) {
+      status.textContent = "Budget is not configured for this local/demo profile.";
+      summary.textContent = "";
+      events.replaceChildren();
+      return;
+    }
+    const usage = budget.usage;
+    const cost = units => units === null ? "Unlimited" : "$" + (units / 1000000).toFixed(6);
+    const rows = [
+      "Model: " + budget.model,
+      "Tenant: " + budget.tenant_account_id,
+      "Policy version: " + budget.account_version,
+      "Limits: " + JSON.stringify(budget.policy.limits),
+      "Concurrent limit: " + (budget.policy.concurrent_limit ?? "Unlimited"),
+      "Committed cost: " + cost(usage.committed.cost_units),
+      "Reserved cost: " + cost(usage.reserved.cost_units),
+      "Remaining cost: " + cost(usage.remaining.cost_units),
+      "Committed requests: " + usage.committed.model_requests,
+      "Reserved requests: " + usage.reserved.model_requests,
+      "Remaining requests: " + (usage.remaining.model_requests ?? "Unlimited"),
+      "Committed input/output tokens: " + usage.committed.input_tokens + " / " +
+        usage.committed.output_tokens
+    ];
+    status.textContent = "Persistent tenant budget enabled.";
+    summary.textContent = rows.join("\n");
+    events.replaceChildren(...budget.events.map(event => {
+      const item = document.createElement("li");
+      item.textContent = event.recorded_at + " · " + event.event_type + " · " +
+        event.account_id + (event.reason ? " · " + event.reason : "");
+      return item;
+    }));
+  }
+  Promise.all([refreshTools(), refreshAgents(), showConfiguration(), showBudget()]).catch(error => {
     byId("registry-error").textContent = error.message;
   });
 </script>
