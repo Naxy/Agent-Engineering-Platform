@@ -116,7 +116,7 @@ def _create_agent(page: Page, base_url: str, name: str, instructions: str, tool:
     page.get_by_label("Instructions").fill(instructions)
     page.locator(f'input[name="tools"][value="{tool}"]').check()
     page.get_by_role("button", name="Register agent").click()
-    page.locator("#agents option").filter(has_text=name).wait_for(timeout=10_000)
+    page.locator("#agents option").filter(has_text=name).wait_for(state="attached", timeout=10_000)
     agent_id = page.locator("#agents").input_value()
     if len(agent_id) != 32:
         raise RuntimeError(f"Agent Console did not select the newly created Agent: {name}")
@@ -171,7 +171,7 @@ def _workflow_journey(
     page: Page, base_url: str, inventory_agent: str, knowledge_agent: str,
 ) -> str:
     page.goto(base_url + "/workflows")
-    page.locator(".agent option").filter(has_text="Inventory Agent").wait_for(timeout=10_000)
+    page.locator(".agent option").filter(has_text="Inventory Agent").wait_for(state="attached", timeout=10_000)
     page.locator("#name").fill("M6-E Cross-Agent Release Workflow")
     page.locator(".agent").nth(0).select_option(f"{inventory_agent}:1")
     page.locator(".title").nth(0).fill("Inspect inventory")
@@ -183,7 +183,7 @@ def _workflow_journey(
     page.locator("#save").click()
     page.locator("#saved option").filter(
         has_text="M6-E Cross-Agent Release Workflow",
-    ).wait_for(timeout=10_000)
+    ).wait_for(state="attached", timeout=10_000)
     page.locator("#goal").fill("Verify the release candidate using the two specialist Agents.")
     page.locator("#start").click()
     page.wait_for_function(
@@ -193,7 +193,7 @@ def _workflow_journey(
     final = page.locator("#final-result").inner_text()
     if "available" not in final.lower() or "release" not in final.lower():
         raise RuntimeError("Cross-Agent Workflow did not combine inventory and policy results")
-    page.locator("#trace-spans").wait_for(timeout=10_000)
+    page.locator("#trace-spans section").first.wait_for(timeout=10_000)
     trace = page.locator("#trace-spans").inner_text()
     if not trace.strip() or "No trace spans" in trace:
         raise RuntimeError("Workflow trace was not rendered in the browser")
