@@ -172,6 +172,9 @@ def _run_agent(
 ) -> str:
     page.goto(base_url + "/")
     page.locator("#agents").select_option(agent_id)
+    page.locator(f'#version option[value="{version}"]').wait_for(
+        state="attached", timeout=10_000,
+    )
     page.locator("#version").select_option(version)
     page.locator("#prompt").fill(prompt)
     page.locator("#run-button").click()
