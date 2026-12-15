@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-15
-- 本次核对的远端 main：`4989e4a`（M6-C / M6-D 实现已合并；M6-E 综合验收进行中）
+- 本次核对的功能验收基线：`4989e4a`（M6-C / M6-D 实现已合并）；随后已同步 M6-D 验收记录与本状态快照（`de140ee`、`9fa3d0e`）。M6-E 综合验收进行中。
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
