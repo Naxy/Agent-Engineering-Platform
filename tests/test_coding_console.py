@@ -54,6 +54,7 @@ def make_console(tmp_path):
         write_paths=("src/app.py",),
         validation_executable="python",
         validation_args=("-m", "pytest", "-q"),
+        trusted_local=True,
     )
     return repository, CodingTaskConsole(config, PlanningProvider())
 
