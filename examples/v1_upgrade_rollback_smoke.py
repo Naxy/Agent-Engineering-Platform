@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
+import pathlib
 import re
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
-from pathlib import Path
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+import urllib.error
+import urllib.request
 
 
 PRE_BUDGET_REF = "dbf7c05eea8b8d8790adff61fdbf0f1532ca9598"
@@ -22,7 +22,7 @@ BUDGET_ACTOR = "m6-e-rollback-operator"
 BUDGET_MODEL = "qwen-plus"
 
 
-def _git(repo: Path, *args: str) -> str:
+def _git(repo: pathlib.Path, *args: str) -> str:
     return subprocess.check_output(
         ["git", "-C", str(repo), *args], text=True, timeout=30,
     ).strip()
@@ -30,13 +30,13 @@ def _git(repo: Path, *args: str) -> str:
 
 def _api(url: str, path: str, body: dict | None = None, *, token: str = "") -> dict:
     data = json.dumps(body).encode() if body is not None else None
-    request = Request(url + path, data, {
+    request = urllib.request.Request(url + path, data, {
         "Content-Type": "application/json", "X-Console-Token": token,
     })
     try:
-        with urlopen(request, timeout=10) as reply:
+        with urllib.request.urlopen(request, timeout=10) as reply:
             return json.load(reply)
-    except HTTPError as error:
+    except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")[:400]
         raise RuntimeError(
             f"{path} returned HTTP {error.code}: {detail}"
@@ -44,7 +44,7 @@ def _api(url: str, path: str, body: dict | None = None, *, token: str = "") -> d
 
 
 def _token(url: str) -> str:
-    with urlopen(url, timeout=10) as reply:
+    with urllib.request.urlopen(url, timeout=10) as reply:
         page = reply.read().decode("utf-8")
     match = re.search(r'<script nonce="([a-f0-9]{64})">', page)
     if match is None:
@@ -66,7 +66,7 @@ def _await_output(
     raise RuntimeError(f"run {run_id} did not complete before the smoke deadline")
 
 
-def _write_budget_config(path: Path) -> None:
+def _write_budget_config(path: pathlib.Path) -> None:
     path.write_text(json.dumps({
         "version": 1,
         "model": BUDGET_MODEL,
@@ -84,8 +84,13 @@ def _write_budget_config(path: Path) -> None:
     }), encoding="utf-8")
 
 
-def _write_budget_server(path: Path) -> None:
-    path.write_text(StringRawBudgetServer, encoding="utf-8")
+def _write_budget_server(path: pathlib.Path) -> None:
+    path.write_text(
+        StringRawBudgetServer.replace("__BUDGET_MODEL__", BUDGET_MODEL)
+        .replace("__BUDGET_TENANT__", BUDGET_TENANT)
+        .replace("__BUDGET_ACTOR__", BUDGET_ACTOR),
+        encoding="utf-8",
+    )
 
 
 StringRawBudgetServer = r'''from __future__ import annotations
@@ -93,6 +98,7 @@ StringRawBudgetServer = r'''from __future__ import annotations
 import argparse
 import signal
 import threading
+from pathlib import Path
 
 from agent_engineering.agent_console import AgentConsole, ConsoleServer
 from agent_engineering.models import Message
@@ -114,14 +120,14 @@ class OfflineBudgetProvider:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data", required=True)
-    parser.add_argument("--budget-config", required=True)
+    parser.add_argument("--data", required=True, type=Path)
+    parser.add_argument("--budget-config", required=True, type=Path)
     args = parser.parse_args()
     console = AgentConsole(
         args.data, OfflineBudgetProvider, profile="m6-budget-rollback",
-        model="qwen-plus", budget_config=args.budget_config,
-        tenant_id="m6-e-budget-rollback-tenant",
-        actor_id="m6-e-rollback-operator",
+        model="__BUDGET_MODEL__", budget_config=args.budget_config,
+        tenant_id="__BUDGET_TENANT__",
+        actor_id="__BUDGET_ACTOR__",
     )
     stop = threading.Event()
     with ConsoleServer(0, console) as server:
@@ -146,8 +152,8 @@ if __name__ == "__main__":
 '''
 
 
-@contextmanager
-def _console(python: Path, output: Path, database_dir: Path, label: str):
+@contextlib.contextmanager
+def _console(python: pathlib.Path, output: pathlib.Path, database_dir: pathlib.Path, label: str):
     log = output / f"console-{label}.log"
     with log.open("wb") as stream:
         child = subprocess.Popen(
@@ -174,10 +180,10 @@ def _console(python: Path, output: Path, database_dir: Path, label: str):
                 child.wait(timeout=10)
 
 
-@contextmanager
+@contextlib.contextmanager
 def _budget_console(
-    python: Path, helper: Path, output: Path, database_dir: Path,
-    budget_config: Path, label: str,
+    python: pathlib.Path, helper: pathlib.Path, output: pathlib.Path, database_dir: pathlib.Path,
+    budget_config: pathlib.Path, label: str,
 ):
     log = output / f"budget-console-{label}.log"
     with log.open("wb") as stream:
@@ -194,7 +200,10 @@ def _budget_console(
                     yield match[1].decode("ascii")
                     return
                 time.sleep(0.1)
-            raise RuntimeError(f"{label} budget console did not start; inspect {log.name}")
+            detail = log.read_text(encoding="utf-8", errors="replace")[-4000:]
+            raise RuntimeError(
+                f"{label} budget console did not start; {log.name} tail: {detail}"
+            )
         finally:
             if child.poll() is None:
                 child.terminate()
@@ -205,7 +214,7 @@ def _budget_console(
                 child.wait(timeout=10)
 
 
-def _build_wheel(python: Path, source: Path, destination: Path) -> Path:
+def _build_wheel(python: pathlib.Path, source: pathlib.Path, destination: pathlib.Path) -> pathlib.Path:
     destination.mkdir(parents=True, exist_ok=False)
     subprocess.run(
         [str(python), "-m", "pip", "wheel", "--no-deps", "--wheel-dir",
@@ -218,22 +227,22 @@ def _build_wheel(python: Path, source: Path, destination: Path) -> Path:
     return wheels[0]
 
 
-def _venv_python(path: Path) -> Path:
+def _venv_python(path: pathlib.Path) -> pathlib.Path:
     if sys.platform == "win32":
         return path / "Scripts" / "python.exe"
     return path / "bin" / "python"
 
 
-def _sha256(path: Path) -> str:
+def _sha256(path: pathlib.Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _export_for_rollback(python: Path, database_dir: Path) -> dict:
+def _export_for_rollback(python: pathlib.Path, database_dir: pathlib.Path) -> dict:
     code = (
-        "import json, sys; from pathlib import Path; "
+        "import json, sys; from pathlib import pathlib.Path; "
         "from agent_engineering.agent_console import export_legacy_runtime_state; "
-        "print(json.dumps(export_legacy_runtime_state(Path(sys.argv[1]))))"
+        "print(json.dumps(export_legacy_runtime_state(pathlib.Path(sys.argv[1]))))"
     )
     result = subprocess.run(
         [str(python), "-I", "-c", code, str(database_dir)],
@@ -248,7 +257,7 @@ def _export_for_rollback(python: Path, database_dir: Path) -> dict:
 
 
 def _run_demo_rollback(
-    baseline_python: Path, candidate_python: Path, output: Path,
+    baseline_python: pathlib.Path, candidate_python: pathlib.Path, output: pathlib.Path,
 ) -> dict:
     database_dir = output / "pre-budget-shared-agent-data"
     database_dir.mkdir()
@@ -337,8 +346,8 @@ def _budget_summary(url: str) -> dict:
 
 
 def _run_budget_aware_rollback(
-    baseline_python: Path, candidate_python: Path, output: Path,
-    helper: Path, budget_config: Path,
+    baseline_python: pathlib.Path, candidate_python: pathlib.Path, output: pathlib.Path,
+    helper: pathlib.Path, budget_config: pathlib.Path,
 ) -> dict:
     database_dir = output / "budget-aware-shared-agent-data"
     database_dir.mkdir()
@@ -455,11 +464,11 @@ def _run_budget_aware_rollback(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=pathlib.Path)
     parser.add_argument("--baseline-ref", default=PRE_BUDGET_REF)
     parser.add_argument("--budget-baseline-ref", default=BUDGET_BASELINE_REF)
     args = parser.parse_args()
-    repo = Path(__file__).resolve().parents[1]
+    repo = pathlib.Path(__file__).resolve().parents[1]
     output = args.output.resolve()
     if output.is_relative_to(repo) or output.exists():
         parser.error("output must be a new directory outside the checkout")
@@ -486,7 +495,7 @@ def main() -> int:
         "budget_aware_baseline_sha": budget_baseline_sha,
         "checks": {},
     }
-    worktrees: list[Path] = []
+    worktrees: list[pathlib.Path] = []
     try:
         for source, sha in (
             (baseline_source, baseline_sha),
@@ -499,13 +508,13 @@ def main() -> int:
             worktrees.append(source)
 
         baseline_wheel = _build_wheel(
-            Path(sys.executable), baseline_source, baseline_wheel_dir,
+            pathlib.Path(sys.executable), baseline_source, baseline_wheel_dir,
         )
         budget_baseline_wheel = _build_wheel(
-            Path(sys.executable), budget_baseline_source, budget_baseline_wheel_dir,
+            pathlib.Path(sys.executable), budget_baseline_source, budget_baseline_wheel_dir,
         )
         candidate_wheel = _build_wheel(
-            Path(sys.executable), repo, candidate_wheel_dir,
+            pathlib.Path(sys.executable), repo, candidate_wheel_dir,
         )
 
         for venv in (baseline_venv, budget_baseline_venv, candidate_venv):
