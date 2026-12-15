@@ -6,11 +6,13 @@ perform automatic rollback, or expose tools to the patch generator.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Protocol
 
+from agent_engineering.coding_budget import bind_coding_run, reset_coding_run
 from agent_engineering.coding_plan import (
     CodingPlanProposal,
     CodingTaskRequest,
@@ -94,9 +96,27 @@ class CodingAgentOrchestrator:
         self.patch_applier = patch_applier
         self.validation_runner = validation_runner
 
+    @staticmethod
+    def _run_id(request: CodingTaskRequest) -> str | None:
+        try:
+            context = json.loads(request.repository_context)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(context, dict):
+            return None
+        run_id = context.get("coding_run_id")
+        return run_id if isinstance(run_id, str) and run_id else None
+
     def prepare(self, request: CodingTaskRequest) -> CodingPlanProposal:
         """Create a proposal only; this method never writes or runs commands."""
-        return self.planner.create_proposal(request)
+        run_id = self._run_id(request)
+        if run_id is None:
+            return self.planner.create_proposal(request)
+        token = bind_coding_run(run_id)
+        try:
+            return self.planner.create_proposal(request)
+        finally:
+            reset_coding_run(token)
 
     def execute(
         self,
@@ -104,6 +124,21 @@ class CodingAgentOrchestrator:
         approval: PlanApproval,
     ) -> CodingRunReport:
         """Execute approved tasks sequentially and validate with approved profiles."""
+        run_id = self._run_id(proposal.request)
+        if run_id is None:
+            return self._execute(proposal, approval)
+        token = bind_coding_run(run_id)
+        try:
+            return self._execute(proposal, approval)
+        finally:
+            reset_coding_run(token)
+
+    def _execute(
+        self,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval,
+    ) -> CodingRunReport:
+        """Execute while the proposal's durable run context is bound."""
         self._validate_approval(proposal, approval)
         task_outcomes: list[CodingTaskOutcome] = []
         previews: list[PatchPreview] = []
