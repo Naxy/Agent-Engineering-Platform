@@ -1,6 +1,6 @@
 # M6 · V1.0 产品验收记录
 
-2026-12-15 更新：远端 main `7d2a548060f661b66301425ec58f4a1e504d512b`。本记录同时保留 2026-12-13 的 Windows 本地验收，以及 PR #173/#174 的 GitHub Actions hosted Ubuntu + Chromium CI 证据；两类环境分别记录，不互相外推。
+2026-12-15 更新：M6-E 受测产品代码提交 `7d2a548060f661b66301425ec58f4a1e504d512b`；验收文档持续更新至 main `b46de37d34a984acac31286e67f7b5e5735fe425`。本记录同时保留 2026-12-13 的 Windows 本地验收，以及 PR #173/#174 的 GitHub Actions hosted Ubuntu + Chromium CI 证据；两类环境分别记录，不互相外推。
 
 2026-12-13。本轮验收代码为 `f715114954c700eb7dcd69f3dcf1ab6a138e3620`，基于远端 main `d3424bf`。环境为 Windows 10 19045、Python 3.14.10、SQLite 3.50.4、Chrome 159.0.8154.58、Playwright 1.66.0 和 Docker CLI 29.9.3。
 
