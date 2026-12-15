@@ -1133,7 +1133,7 @@ def main() -> None:
         if coding_config is not None:
             console.coding_tasks = CodingTaskConsole(
                 coding_config, configured, budget_runtime=console.persistent_budget,
-                budget_bindings=console.budget_bindings,
+                budget_bindings=console.budget_bindings, trace_store=console.workflows.trace_store,
             )
     if args.demo and any((
         args.coding_repo, args.coding_repository_id, args.coding_database,
