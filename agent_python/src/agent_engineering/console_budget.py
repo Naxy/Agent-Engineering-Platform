@@ -168,7 +168,7 @@ class AgentConsoleBudgetBindings:
             return
         try:
             self.store.create_account(self.scope, expected, operation_id=operation)
-        except BudgetConflictError:
+        except BudgetConflictError as error:
             existing = self.store.get_account(self.scope, expected.account_id)
             if existing is None:
                 raise
@@ -179,7 +179,7 @@ class AgentConsoleBudgetBindings:
                 if latest != operation:
                     raise BudgetConfigurationError(
                         "durable Agent Console tenant budget policy differs"
-                    )
+                    ) from error
             self._check_account(existing, expected)
 
     @staticmethod
