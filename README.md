@@ -24,7 +24,7 @@
 
 ## 当前状态
 
-项目目标、V1.0 范围和阶段退出条件见 [项目章程](docs/PROJECT_CHARTER.md) 与 [路线图 V2.0](docs/ROADMAP_V2.md)；开发门禁和防偏离规则见 [项目治理规范](docs/PROJECT_GOVERNANCE.md)。实时阶段、活动 PR、技术债和下一步只维护在 [项目状态](docs/PROJECT_STATUS.md)。
+项目目标、V1.0 范围和阶段退出条件见 [项目章程](docs/PROJECT_CHARTER.md) 与 [路线图 V2.0](docs/ROADMAP_V2.md)；开发门禁和防偏离规则见 [项目治理规范](docs/PROJECT_GOVERNANCE.md)。实时阶段、活动 PR、技术债和下一步只维护在 [项目状态](docs/PROJECT_STATUS.md)。 M6 验收进度见 [V1.0 产品验收记录](docs/m6-product-acceptance.md)，Agent Console 预算配置、备份恢复与回滚边界见 [预算运行手册](docs/agent-console-budget.md)。
 
 [Phase 11 路线](docs/phase-11/README.md) · [本地验收基线](docs/phase-11/acceptance-baseline.md)
 ## 已实现能力
@@ -57,6 +57,7 @@
 - Metrics Foundation V1：提供 provider-neutral MetricPoint / MetricsRecorder、线程安全 InMemoryMetricsRecorder；Agent 事件、上下文 token 估算、Task 执行和 Worker resume 输出计数与耗时观测，默认限制低基数标签。
 - Observability Security V1：限制 Trace 元数据长度、扩展敏感键脱敏，并为 InMemory / SQLite TraceStore 提供按 trace 和 cutoff 显式删除能力；保留期调度与外部日志/指标后端清理由宿主应用负责。
 - Phase 8.6.1 Resource Budget Foundation：提供线程安全、进程内共享的模型请求数、输入/输出 Token 与 USD 成本预算；支持并发预留、实际用量结算、释放及超限快照。实际用量优先于估算值，超估部分会被如实记录。
+- M6-E Persistent Tenant Budget：Agent Console 的真实模型模式使用宿主配置的持久化 tenant budget；所有 Agent 版本和 Workflow 步骤共享租户额度，Worker/Workflow task lease 与预算账本同库 fencing，提供用量/最近审计 UI、完整 SQLite 备份恢复。Standalone Console 每个数据目录固定一个租户；多租户服务由 Spring Host 提供。
 
 > 当前 Runtime / Queue / Plan Store 仍以单机 SQLite 为主，不是生产级多主机分布式调度平台。
 
