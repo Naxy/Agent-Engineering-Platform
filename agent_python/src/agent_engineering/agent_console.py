@@ -632,7 +632,10 @@ def _export_runtime_tables(
             if source_exists is None or target_exists is None:
                 continue
             info = target.execute(f"PRAGMA table_info({table})").fetchall()
+            source_info = source.execute(f"PRAGMA table_info({table})").fetchall()
             columns = [row["name"] for row in info]
+            if [row["name"] for row in source_info] != columns:
+                raise RuntimeError(f"rollback export found incompatible {table} schema")
             primary = [row["name"] for row in sorted(
                 (row for row in info if row["pk"]), key=lambda row: row["pk"],
             )]
@@ -678,6 +681,7 @@ def export_legacy_runtime_state(directory: str | Path) -> dict:
             "SELECT agent_id, version FROM definition_versions ORDER BY agent_id, version"
         ).fetchall()
     exported_agents = []
+    seen_run_ids: set[str] = set()
     totals = {"agent_checkpoints": 0, "worker_leases": 0, "tool_executions": 0}
     with closing(sqlite3.connect(runtime, timeout=10)) as source:
         source.row_factory = sqlite3.Row
@@ -697,9 +701,12 @@ def export_legacy_runtime_state(directory: str | Path) -> dict:
                 ))
             if not run_ids:
                 continue
+            overlap = seen_run_ids.intersection(run_ids)
+            if overlap:
+                raise RuntimeError("rollback export found run IDs in multiple Agent queues")
+            seen_run_ids.update(run_ids)
             SQLiteFencedCheckpointStore(queue_path)
             SQLiteWorkerLeaseStore(queue_path)
-            from agent_engineering.execution import SQLiteExecutionLedger
             SQLiteExecutionLedger(queue_path)
             copied = _export_runtime_tables(
                 source, queue_path,
@@ -722,7 +729,9 @@ def export_legacy_runtime_state(directory: str | Path) -> dict:
     report = {
         "status": "exported",
         "rollback_read_only": True,
-        "budget_ledger_retained_in_shared_runtime": True,
+        "budget_ledger_retained_in_shared_runtime": bool(source.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'budget_accounts'"
+        ).fetchone()),
         "agent_queues": exported_agents,
         "agent_runtime_rows_copied": totals,
         "workflow_runtime_rows_copied": workflow_counts,
