@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
-
 import pytest
 
 from agent_engineering.agent_console import AgentConsole
 from agent_engineering.budget_host import BudgetConfigurationError, BudgetHostConfig
-from agent_engineering.budget_models import BudgetAmounts, BudgetUsage
+from agent_engineering.budget_models import BudgetAmounts
 from agent_engineering.checkpoint import (
     AgentRunState,
     RunStatus,
@@ -21,13 +19,12 @@ from agent_engineering.execution import (
     tool_ledger_worker_lease,
 )
 from agent_engineering.models import Message
-from agent_engineering.budget_store import BudgetReservationRejected, SQLiteBudgetStore
-from agent_engineering.model_pricing import ModelPrice
+from agent_engineering.budget_store import BudgetReservationRejected, task_budget_lease
 from agent_engineering.token_usage import TokenUsage
-from agent_engineering.budget_store import task_budget_lease
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.worker import SQLiteWorkerLeaseStore
+from agent_engineering.console_workflows import WorkflowConsole
 
 
 class Provider:
@@ -175,9 +172,9 @@ def test_legacy_per_version_runtime_state_is_migrated_once_and_preserved(tmp_pat
     run_id = "e" * 32
     legacy = tmp_path / f"{'f' * 32}.sqlite"
     workflows = tmp_path / "workflows.sqlite"
-    legacy_workflows = __import__(
-        "agent_engineering.console_workflows", fromlist=["WorkflowConsole"],
-    ).WorkflowConsole(workflows, lambda agent, version: {}, lambda *args: "ok")
+    legacy_workflows = WorkflowConsole(
+        workflows, lambda agent, version: {}, lambda *args: "ok",
+    )
     legacy_workflows.store.save(TaskPlan(
         "legacy-workflow-plan", "goal", (Task("step1", "Review", "Review policy"),),
     ))
