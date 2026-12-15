@@ -62,4 +62,5 @@ jobs:
       - name: Run Spring host tests and build the candidate JAR
         run: mvn -B -f integrations/spring-host/pom.xml verify
       - name: Run Spring tenant budget end-to-end smoke against installed wheel and JAR
-        run: "$RUNNER_TEMP/aep-wheel-env/bin/python" -I examples/spring_tenant_budget_smoke.py --java "$(command -v java)" --jar integrations/spring-host/target/spring-host-0.1.0.jar --output "$RUNNER_TEMP/spring-tenant-budget-smoke"
+        run: |
+          "$RUNNER_TEMP/aep-wheel-env/bin/python" -I examples/spring_tenant_budget_smoke.py --java "$(command -v java)" --jar integrations/spring-host/target/spring-host-0.1.0.jar --output "$RUNNER_TEMP/spring-tenant-budget-smoke"
