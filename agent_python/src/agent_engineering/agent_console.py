@@ -1076,6 +1076,10 @@ def main() -> None:
     parser.add_argument("--coding-validation-executable")
     parser.add_argument("--coding-validation-arg", action="append", default=[])
     parser.add_argument("--coding-validation-profile", default="project-check")
+    parser.add_argument(
+        "--coding-trusted-local", action="store_true",
+        help="Explicitly allow the host-configured validation command to run as this OS user",
+    )
     provider = parser.add_mutually_exclusive_group(required=True)
     provider.add_argument("--demo", action="store_true")
     provider.add_argument("--env-file", type=Path)
@@ -1098,10 +1102,11 @@ def main() -> None:
         coding_requested = any((
             args.coding_repo, args.coding_repository_id, args.coding_database,
             args.coding_write_path, args.coding_validation_executable,
-            args.coding_validation_arg,
+            args.coding_validation_arg, args.coding_trusted_local,
         ))
-        if coding_requested and not all(
-            value is not None and value != [] for value in coding_options
+        if coding_requested and (
+            not all(value is not None and value != [] for value in coding_options)
+            or not args.coding_trusted_local
         ):
             parser.error(
                 "Coding Agent requires --coding-repo, --coding-repository-id, "
@@ -1117,6 +1122,7 @@ def main() -> None:
                 validation_executable=args.coding_validation_executable,
                 validation_args=tuple(args.coding_validation_arg),
                 validation_profile=args.coding_validation_profile,
+                trusted_local=args.coding_trusted_local,
             )
             coding_tasks = CodingTaskConsole(coding_config, configured)
         console = AgentConsole(
@@ -1127,6 +1133,7 @@ def main() -> None:
     if args.demo and any((
         args.coding_repo, args.coding_repository_id, args.coding_database,
         args.coding_write_path, args.coding_validation_executable, args.coding_validation_arg,
+        args.coding_trusted_local,
     )):
         parser.error("Coding Agent task intake requires real-provider mode")
     stop = threading.Event()
