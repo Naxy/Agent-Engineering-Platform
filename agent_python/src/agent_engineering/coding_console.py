@@ -186,6 +186,8 @@ class CodingTaskConsole:
             scopes.append(TaskWriteScope(item["task_id"], tuple(item["paths"])))
         if any(not isinstance(name, str) for name in validation_profiles):
             raise ValueError("validation profiles must be strings")
+        if not scopes or not validation_profiles:
+            raise ValueError("approve at least one write scope and one validation profile")
         status = asyncio.run(self.host.approve(
             run_id,
             expected_fingerprint=expected_fingerprint,
