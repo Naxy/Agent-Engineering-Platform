@@ -167,8 +167,9 @@ worker and remain visible after console restart.
 The host owns the repository path, writable-path allowlist, validation
 executable/arguments, provider credentials, tenant budget binding, and database
 location. Planner and patch-generation model calls are charged to the same
-host-configured tenant budget as Agent and Workflow runs. The browser cannot
-supply or expand these settings. `--coding-trusted-local` is a required
+host-configured tenant budget as Agent and Workflow runs. Plan, approval, and
+terminal execution spans are correlated to the Coding Agent run ID in the
+existing trace store. The browser cannot supply or expand these settings. `--coding-trusted-local` is a required
 operator opt-in: the configured validation command executes with the console
 process's operating-system permissions; it is not a sandbox. Use only a trusted
 checkout and a validation command you have reviewed. Keep the Coding Agent
