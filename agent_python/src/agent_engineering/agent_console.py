@@ -44,6 +44,7 @@ from agent_engineering.queue import (
     SQLiteRunQueue,
 )
 from agent_engineering.worker import AsyncAgentWorker, SQLiteWorkerLeaseStore
+from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 
 _ID = re.compile(r"[a-f0-9]{32}")
 _AGENT_ROUTE = re.compile(r"/api/agents/([a-f0-9]{32})/runs(?:/([a-f0-9]{32}))?")
@@ -90,6 +91,7 @@ class AgentConsole:
         self.runtime_checkpoint_store = SQLiteFencedCheckpointStore(self.runtime_database)
         self.runtime_lease_store = SQLiteWorkerLeaseStore(self.runtime_database)
         SQLiteExecutionLedger(self.runtime_database)
+        SQLiteTaskExecutionStore(self.runtime_database)
         self._migrate_runtime_state()
         self.provider = provider
         self.budget_bindings = None
@@ -215,7 +217,10 @@ class AgentConsole:
 
     def _migrate_runtime_state(self) -> None:
         """Merge legacy per-version checkpoint/lease/ledger rows into one fenced DB."""
-        allowed = ("agent_checkpoints", "worker_leases", "tool_executions")
+        allowed = (
+            "agent_checkpoints", "worker_leases", "tool_executions", "task_plans",
+            "task_plan_registrations", "task_leases", "task_lease_fences",
+        )
         with closing(sqlite3.connect(self.runtime_database, timeout=10)) as target, target:
             target.execute("""CREATE TABLE IF NOT EXISTS agent_console_runtime_migrations (
                 source_path TEXT PRIMARY KEY, completed_at TEXT NOT NULL
@@ -249,18 +254,18 @@ class AgentConsole:
                                 f"cannot migrate incompatible legacy runtime table: {table}"
                             )
                         primary = [row[1] for row in source_info if row[5]]
-                        if len(primary) != 1:
+                        if not primary:
                             raise RuntimeError(
-                                f"legacy runtime table has no supported primary key: {table}"
+                                f"legacy runtime table has no primary key: {table}"
                             )
-                        key = primary[0]
+                        where = " AND ".join(f"{key} = ?" for key in primary)
                         rows = legacy.execute(f"SELECT * FROM {table}").fetchall()
                         columns = ", ".join(source_columns)
                         placeholders = ", ".join("?" for _ in source_columns)
                         for row in rows:
+                            key_values = tuple(row[source_columns.index(key)] for key in primary)
                             existing = target.execute(
-                                f"SELECT * FROM {table} WHERE {key} = ?",
-                                (row[source_columns.index(key)],),
+                                f"SELECT * FROM {table} WHERE {where}", key_values,
                             ).fetchone()
                             if existing is not None:
                                 if tuple(existing) != tuple(row):
