@@ -231,6 +231,7 @@ class AgentConsole:
             if source.resolve() == self.runtime_database.resolve():
                 continue
             source_path = source.name
+            legacy_path = str(source.resolve())
             with closing(sqlite3.connect(source, timeout=10)) as legacy:
                 tables = {row[0] for row in legacy.execute(
                     "SELECT name FROM sqlite_schema WHERE type='table'"
@@ -240,11 +241,21 @@ class AgentConsole:
                     continue
                 with closing(sqlite3.connect(self.runtime_database, timeout=10)) as target:
                     target.execute("BEGIN IMMEDIATE")
-                    if target.execute(
-                        "SELECT 1 FROM agent_console_runtime_migrations WHERE source_path = ?",
-                        (source_path,),
-                    ).fetchone():
-                        target.rollback()
+                    marker = target.execute(
+                        "SELECT source_path FROM agent_console_runtime_migrations "
+                        "WHERE source_path IN (?, ?)",
+                        (source_path, legacy_path),
+                    ).fetchone()
+                    if marker:
+                        if marker[0] != source_path:
+                            target.execute(
+                                "UPDATE agent_console_runtime_migrations SET source_path = ? "
+                                "WHERE source_path = ?",
+                                (source_path, marker[0]),
+                            )
+                            target.commit()
+                        else:
+                            target.rollback()
                         continue
                     for table in present:
                         source_info = legacy.execute(f"PRAGMA table_info({table})").fetchall()
