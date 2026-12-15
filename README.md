@@ -135,8 +135,10 @@ generated plan, collect explicit write-scope/validation approval, and track the
 run in the unified history. This is a host-configured local-repository feature;
 it is disabled unless all Coding Agent settings are supplied at startup.
 
-Configure a clean trusted Git checkout, a stable repository ID, exact writable
-repository-relative paths, and one host-owned validation command. For example:
+Configure a clean trusted Git checkout with an `origin` remote, a stable
+repository ID, exact writable repository-relative paths, and one host-owned
+validation command. The task snapshot stores only a SHA-256 fingerprint of the
+origin URL, not the URL itself. For example:
 
 ```powershell
 python -m agent_engineering.agent_console `
