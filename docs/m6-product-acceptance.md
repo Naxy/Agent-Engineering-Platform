@@ -1,5 +1,7 @@
 # M6 · V1.0 产品验收记录
 
+2026-12-15 更新：远端 main `7d2a548060f661b66301425ec58f4a1e504d512b`。本记录同时保留 2026-12-13 的 Windows 本地验收，以及 PR #173/#174 的 GitHub Actions hosted Ubuntu + Chromium CI 证据；两类环境分别记录，不互相外推。
+
 2026-12-13。本轮验收代码为 `f715114954c700eb7dcd69f3dcf1ab6a138e3620`，基于远端 main `d3424bf`。环境为 Windows 10 19045、Python 3.14.10、SQLite 3.50.4、Chrome 159.0.8154.58、Playwright 1.66.0 和 Docker CLI 29.9.3。
 
 ## 浏览器联调
@@ -23,9 +25,9 @@
 | Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 目标配置下复核同一旅程 |
 | Tool / MCP | M5.3 GitHub 只读工具；M6-C stdio MCP 注册、Agent 显式绑定、Workflow 继承版本授权、超时/错误/大小边界及 OS 权限信任边界；M6-E Chromium 通过本地 FastMCP stdio 子进程真实执行 `mcp_inventory` 并核对 SKU/库存结果 | 在目标 RC 环境复测服务异常、超时、工具授权与 OS 权限边界 |
 | Context / Memory / RAG | 既有 Windows/Chrome 联调验证 Knowledge 文档新增、编辑、检索、删除及 Memory/RAG 来源 ID；M6-E Chromium 实际通过 UI 保存并搜索 Knowledge 文档、Agent 私有 Memory，并分别由绑定工具的 Agent 检索返回 | 扩展上下文边界、长任务及跨 Agent 权限隔离场景验收 |
-| Runtime | Durable Worker 同库预算账本、宿主定价/估算/租户策略、fenced admission/settlement；Spring 只读租户审计 API；版本化策略变更；PR #169 已在干净 wheel + Spring JAR 上跑通 Spring 认证租户提交、Worker 预算准入/结算和审计 | PARTIAL：当前端到端证据覆盖 Spring + Durable Worker；Agent Console 本身尚未接入持久化预算，且仍需在统一 RC 浏览器旅程中验证恢复、租户隔离和权限边界 |
-| 统一 API / UI | M6-E Chromium 在安装后的候选 wheel 上验证 Agent Console、Knowledge Base、Workflows、Trace 和 Unified Runs 页面；Runs 同时显示 Agent 与 Workflow 运行 | 在最终 RC SHA 上复测导航、历史重开、刷新和失败状态展示 |
-| 发布和演示 | PR #169/#170/#171/#172 的 CI 覆盖干净 wheel/JAR、Spring 预算 E2E、Agent Console/Coding Agent/备份恢复、Agent Console SQLite wheel 升级/回滚，以及真实 Chromium 下 Agent/MCP/Memory/Knowledge/Workflow/Trace/Unified Runs 旅程 | 在最终 RC SHA 上复测全部能力并完成所有持久化子系统升级/回滚、目标部署与操作手册验收 |
+| Runtime | Spring Host + Durable Worker 保持多租户预算、版本化策略、只读审计；PR #173 将 standalone Agent Console 定义为单租户数据目录，Agent 所有版本与 Workflow 步骤共享 tenant root，host-owned run→Agent 绑定；Agent provider 调用由同库 Worker lease fencing，Workflow provider 调用由同库 Multi-Agent task lease fencing；预算 admission/actual usage settlement、并发/额度控制、预算 UI 与最近 20 条只读审计；完整 SQLite 备份/恢复覆盖 `agent-runtime.sqlite`；PR #174 的 Chromium 旅程断言 10 次模型请求均结算、reserved requests=0 | PARTIAL：Console 单数据目录不提供多租户 API（多租户服务走 Spring Host）；需在最终统一 RC SHA 汇总跨租户拒绝、策略 expected-version 变更、损坏账本 fail-closed 证据，并完成目标环境验收；降级到 pre-budget wheel 仅允许离线只读检查 |
+| 统一 API / UI | M6-E Chromium 在安装后的候选 wheel 上验证 Agent Console、Knowledge Base、Workflows、Trace、Unified Runs、Tenant budget 和审计；注册 3 个 Agent、创建并运行 Inventory Agent v2、通过 MCP/Memory/Knowledge 绑定工具检索，执行依赖 Workflow，Runs 同时显示 Agent 与 Workflow；PR #174 验证最近审计事件顺序及无未结算预留 | 在最终 RC SHA 上复测导航、历史重开、刷新、失败状态、预算策略变更和权限边界展示 |
+| 发布和演示 | PR #169–#174 的 CI 覆盖干净 wheel/JAR、Spring 预算 E2E、Agent Console/Coding Agent、共享 tenant budget、Agent/Workflow lease fencing、SQLite 升级与离线降级导出、全数据备份/恢复，以及 Chromium 下 Agent v2/MCP/Memory/Knowledge/Workflow/Trace/Unified Runs/Budget 旅程 | 在最终统一 RC SHA 上复测全部八项能力，完成预算感知版本间完整升级/回滚、目标部署、策略/租户/损坏账本验收和操作手册 |
 
 
 ## 本地测试
@@ -163,3 +165,22 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - MCP 使用本地 FastMCP stdio server，provider 使用确定性离线实现。库存工具返回 SKU-42 / available=7；Workflow 下游步骤接收到上游库存结果，并检索到 M6-E Release Policy；Trace API 返回成功。
 - Spring 预算 E2E 仍由独立 Spring Host smoke 验证。Agent Console 本身尚未接入持久化预算，因此 Runtime 能力仍为 PARTIAL；不能把 Spring Host 预算证据外推为所有 Console 运行面均有预算控制。
 - CI：[Spring Host Quality #49433647657](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49433647657)；[Python Quality #49433647690](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49433647690)。
+## M6-E 增量：Agent Console 共享租户预算与完整数据恢复（PR #173，2026-12-15）
+
+- PR #173 已合并至 main，合并提交 `f44ca7ae65585e1fe20aa567ed1587d6eca7061a`；受测 head `21f0889976e34fd269c2bca6f66a4fb74e5287b9`。Python Quality 与 Spring Host Quality 均通过。
+- Agent Console 的 `agent-runtime.sqlite` 统一保存 checkpoints、Worker leases、tool execution ledger、Workflow task plans/leases/fences、budget ledger 和 host-owned run identity。每 Agent 版本的队列仍保留独立文件；Workflow definitions/run metadata/Trace 保留在 `workflows.sqlite`。
+- 每个 standalone Console data directory 固定一个 host-owned tenant/actor；该 tenant root 由所有 Agent ID、版本和 Workflow step 共享，层级为 tenant→actor→Agent→run。不同 Agent 的 run ID 通过全局 owner registry 防冲突；tenant identity 不能由 prompt、模型输出或 HTTP run payload 指定。
+- Agent provider 调用在同一 SQLite 数据库验证 Worker lease；Workflow provider 调用在同一数据库验证 Multi-Agent task lease。预算 reserve/dispatch/settle 每次都重新校验租约；实际 usage 结算，缺失 usage 不伪造扣费并保持 outcome-unknown/fail-closed。
+- Real-provider CLI 必须提供 host-owned `--budget-config` 和 `--tenant-id`；Demo mode 明确 unmetered。Tenant budget UI/API 提供策略限额、committed/reserved/remaining、模型请求/Token/成本和只读审计。策略修改通过现有授权管理流程及 expected account version，不允许浏览器直接改策略。
+- Legacy Agent checkpoint/Worker lease/tool ledger 与 Workflow task plan/lease 以事务、schema validation、复合主键支持和 portable migration marker 迁入 shared runtime；源文件不删除。回滚导出可把操作状态导回旧 DB，但 pre-budget wheel 只允许离线只读检查，不能执行真实模型调用。
+- `console_backup.py` 对 data directory 内全部 `*.sqlite` 使用 SQLite online backup，逐库 `PRAGMA integrity_check`，生成 SHA-256 manifest；恢复只写入新目录。预算策略 JSON、`.env`、MCP credentials 不进入数据备份，需由宿主 secret management 单独保护。
+- Browser Chromium journey 使用 deterministic offline provider + local FastMCP stdio server，验证 Agent v1→v2、MCP 工具、Knowledge、Agent Memory、双 Agent 依赖 Workflow、Trace、Unified Runs、预算 UI 和审计；10 次模型请求结算，committed requests=10、reserved requests=0；备份/恢复 8 个 SQLite 数据库后，预算 usage 和 audit event count 保持一致。
+- GitHub Actions：[Spring Host Quality #49551602480](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49551602480)、[Python Quality #49551602595](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49551602595)。
+
+## M6-E 增量：预算审计最新事件与 Agent v2 浏览器验收（PR #174，2026-12-15）
+
+- PR #174 已合并至 main，合并提交 `7d2a548060f661b66301425ec58f4a1e504d512b`；受测 head `8aad1b9d17ba3519ba9bb5a9b5d7e1c8e07b35b1`。
+- Tenant budget UI 改为显示 append-only event log 中最新 20 条事件；单测校验 event sequence 与最新事件页一致。Chromium 验收显式断言所有模型请求完成后 `reserved.model_requests == 0`。
+- 浏览器通过 Agent Console UI 创建 Inventory Agent v2，并使用 v2 执行 MCP 工具调用；跨 Agent Workflow 的第一步也绑定 v2，第二步绑定另一个 Agent v1。预算 root 仍共享。
+- Spring Host Quality #49553894732 与 Python Quality #49553894801 均通过；Python 全量测试 `954 passed, 15 skipped`，Ruff 通过。Chromium `160.0.8195.19`：committed model requests=10、input/output tokens=120/80、reserved requests=0；全数据备份/恢复 8 个 SQLite 文件，恢复后 committed requests 和审计事件数一致。
+- 此处为 GitHub Actions hosted Ubuntu/Chromium 证据，不代表 Windows 本地复测或生产部署验收。
