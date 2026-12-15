@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from agent_engineering.multi_agent import MultiAgentCoordinator, TaskAssignment
+from agent_engineering.budget_store import task_budget_lease
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.tracing import SQLiteTraceStore
@@ -39,8 +40,9 @@ class _StepAgent:
     goal: str
     execute_step: Callable[[dict, str, Mapping[str, str], str], str]
     workflow_run_id: str
+    budget_database: Path
 
-    def execute(self, task: Task, dependencies: Mapping[str, str]) -> str:
+    def _execute(self, task: Task, dependencies: Mapping[str, str]) -> str:
         step_goal = (
             f"Workflow goal:\n{self.goal}\n\n"
             f"Step: {task.title}\n"
@@ -57,16 +59,25 @@ class _StepAgent:
             return self.execute_step(self.definition, step_goal, dependencies)
         return self.execute_step(self.definition, step_goal, dependencies, run_id)
 
+    def execute(self, task: Task, dependencies: Mapping[str, str]) -> str:
+        return self._execute(task, dependencies)
+
+    def execute_with_context(self, task: Task, dependencies: Mapping[str, str], context) -> str:
+        with task_budget_lease(self.budget_database, context.ensure_current):
+            return self._execute(task, dependencies)
+
 
 class WorkflowConsole:
     def __init__(
         self, database: Path, lookup: Callable[[str, int], dict],
         execute_step: Callable[[dict, str, Mapping[str, str], str], str],
+        *, execution_database: Path | None = None,
     ) -> None:
         self.database = database
         self.lookup = lookup
         self.execute_step = execute_step
-        self.store = SQLiteTaskExecutionStore(database)
+        self.execution_database = Path(execution_database or database)
+        self.store = SQLiteTaskExecutionStore(self.execution_database)
         self.trace_store = SQLiteTraceStore(database)
         self.owner = uuid4().hex
         self.reader = MultiAgentCoordinator(self.store, {}, owner_id="workflow-reader")
@@ -259,6 +270,7 @@ class WorkflowConsole:
         agents = {
             step["id"]: _StepAgent(
                 step["agent"], row["goal"], self.execute_step, row["id"],
+                self.execution_database,
             ) for step in steps
         }
         coordinator = MultiAgentCoordinator(
