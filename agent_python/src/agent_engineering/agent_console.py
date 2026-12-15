@@ -1110,7 +1110,8 @@ def main() -> None:
         ):
             parser.error(
                 "Coding Agent requires --coding-repo, --coding-repository-id, "
-                "--coding-write-path and --coding-validation-executable together"
+                "--coding-write-path, --coding-validation-executable and "
+                "--coding-trusted-local together"
             )
         coding_tasks = None
         if all(value is not None and value != [] for value in coding_options):
