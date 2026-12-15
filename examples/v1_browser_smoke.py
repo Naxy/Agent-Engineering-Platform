@@ -334,9 +334,19 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         arg=run_id,
         timeout=45_000,
     )
+    run_detail = page.evaluate(
+        """async (runId) => {
+            const response = await fetch('/api/coding-runs/' + runId);
+            return await response.json();
+        }""",
+        run_id,
+    )
     changed = (repository / "src" / "app.py").read_text(encoding="utf-8")
     if changed.strip() != "value = 2":
-        raise RuntimeError("Coding Agent did not apply the approved patch")
+        raise RuntimeError(
+            f"Coding Agent patch mismatch: file={changed!r}; "
+            f"report={run_detail.get('report')!r}"
+        )
     page.get_by_role("button", name="Refresh history").click()
     row = page.locator("#runs tr[data-run]").filter(has_text="Coding Agent").first
     row.wait_for(timeout=10_000)
