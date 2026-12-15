@@ -5,15 +5,21 @@ from dataclasses import replace
 
 import pytest
 
+from agent_engineering.budget_admin import main as budget_admin_main
 from agent_engineering.budget_host import (
     BudgetConfigurationError,
     BudgetHostConfig,
     TenantBudgetBindings,
+    budget_policy_operation_id,
     budget_scope_for_tenant,
 )
 from agent_engineering.budget_models import BudgetAmounts, BudgetUsage
 from agent_engineering.budget_operations import BudgetOperations
-from agent_engineering.budget_store import BudgetReservationRejected, SQLiteBudgetStore
+from agent_engineering.budget_store import (
+    BudgetConflictError,
+    BudgetReservationRejected,
+    SQLiteBudgetStore,
+)
 from agent_engineering.execution import tool_ledger_worker_lease
 from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.models import Message
@@ -216,3 +222,160 @@ def test_async_budget_binding_resolves_tenant_before_provider_dispatch(tmp_path)
 
     asyncio.run(run())
     assert provider.calls == 2
+
+
+def test_operator_policy_change_preserves_usage_and_requires_expected_version(
+    tmp_path, monkeypatch, capsys,
+):
+    database = tmp_path / "runtime.sqlite"
+    config_path = tmp_path / "budget.json"
+    write_config(config_path)
+    config = BudgetHostConfig.load(config_path)
+    queue = SQLiteRunQueue(database)
+    queue.submit(
+        "run-one", "first run", tenant_id="team-a", submitted_by="alice",
+        require_owner=True,
+    )
+    bindings = TenantBudgetBindings(database, config, model="qwen-plus")
+    bindings.account_for_run("run-one")
+    runtime = bindings.runtime()
+    leases = SQLiteWorkerLeaseStore(database)
+    lease = leases.acquire("run-one", "worker", 30)
+    assert lease is not None
+    try:
+        with tool_ledger_worker_lease(str(database), lease):
+            runtime.complete(
+                Provider(), (), (), run_id="run-one", route="agent", turn=1,
+                require_worker=True,
+            )
+    finally:
+        leases.release(lease)
+
+    scope = bindings.scope_for_run("run-one")
+    before = bindings.store.get_account(scope, scope.tenant_account_id)
+    assert before is not None
+    assert before.committed == BudgetAmounts(1, 1, 2, 5)
+
+    raw = json.loads(config_path.read_text(encoding="utf-8"))
+    raw["input_price_usd_per_million"] = "1.01"
+    raw["limits"]["model_requests"] = 2
+    raw["limits"]["cost_usd"] = "2.00"
+    config_path.write_text(json.dumps(raw), encoding="utf-8")
+    expected_version = before.version
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "budget_admin", "reconfigure",
+            "--database", str(database),
+            "--tenant-id", "team-a",
+            "--budget-config", str(config_path),
+            "--expected-version", str(expected_version),
+            "--confirm", "reconfigure",
+        ],
+    )
+    assert budget_admin_main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "reconfigured"
+    assert result["version"] == expected_version + 1
+
+    updated_config = BudgetHostConfig.load(config_path)
+    updated = TenantBudgetBindings(database, updated_config, model="qwen-plus")
+    root = updated.store.get_account(scope, scope.tenant_account_id)
+    assert root is not None
+    assert root.committed == before.committed
+    assert root.version == expected_version + 1
+    assert updated.store.get_latest_account_configuration_id(
+        scope, scope.tenant_account_id,
+    ) == budget_policy_operation_id(scope, updated.policy_fingerprint)
+
+    queue.submit(
+        "run-two", "second run", tenant_id="team-a", submitted_by="alice",
+        require_owner=True,
+    )
+    updated.account_for_run("run-two")
+    lease = leases.acquire("run-two", "worker", 30)
+    assert lease is not None
+    try:
+        with tool_ledger_worker_lease(str(database), lease):
+            updated.runtime().complete(
+                Provider(), (), (), run_id="run-two", route="agent", turn=1,
+                require_worker=True,
+            )
+    finally:
+        leases.release(lease)
+
+    root = updated.store.get_account(scope, scope.tenant_account_id)
+    assert root is not None
+    assert root.committed == BudgetAmounts(2, 2, 4, 11)
+    operations = BudgetOperations(database, scope)
+    assert operations.verify(subject="account")["findings"] == []
+    assert operations.verify(subject="reservation")["findings"] == []
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "budget_admin", "reconfigure",
+            "--database", str(database),
+            "--tenant-id", "team-a",
+            "--budget-config", str(config_path),
+            "--expected-version", str(expected_version),
+            "--confirm", "reconfigure",
+        ],
+    )
+    assert budget_admin_main() == 0
+    retry = json.loads(capsys.readouterr().out)
+    assert retry["version"] == root.version
+
+    low_operation = budget_policy_operation_id(scope, "a" * 64)
+    with pytest.raises(BudgetConflictError, match="below already committed"):
+        updated.store.reconfigure_account(
+            scope, scope.tenant_account_id, expected_version=root.version,
+            limits=BudgetUsage(model_requests=0), concurrent_limit=1,
+            operation_id=low_operation,
+        )
+
+    raw["limits"]["model_requests"] = 3
+    config_path.write_text(json.dumps(raw), encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "budget_admin", "reconfigure",
+            "--database", str(database),
+            "--tenant-id", "team-a",
+            "--budget-config", str(config_path),
+            "--expected-version", str(expected_version),
+            "--confirm", "reconfigure",
+        ],
+    )
+    assert budget_admin_main() == 2
+    assert json.loads(capsys.readouterr().out) == {
+        "error": "budget_policy_change_rejected"
+    }
+
+
+def test_operator_policy_change_refuses_pending_reservations_and_limit_below_usage(tmp_path):
+    database = tmp_path / "runtime.sqlite"
+    config_path = tmp_path / "budget.json"
+    write_config(config_path)
+    config = BudgetHostConfig.load(config_path)
+    queue = SQLiteRunQueue(database)
+    queue.submit(
+        "run-one", "task", tenant_id="team-a", submitted_by="alice", require_owner=True,
+    )
+    bindings = TenantBudgetBindings(database, config, model="qwen-plus")
+    bindings.account_for_run("run-one")
+    scope = bindings.scope_for_run("run-one")
+    account = bindings.store.get_account(scope, scope.tenant_account_id)
+    assert account is not None
+
+    bindings.store.reserve(
+        scope, "pending-policy-change", scope.tenant_account_id, BudgetAmounts(1, 10, 5, 20),
+    )
+    with pytest.raises(BudgetConflictError, match="pending"):
+        bindings.store.reconfigure_account(
+            scope, scope.tenant_account_id, expected_version=account.version + 1,
+            limits=BudgetUsage(model_requests=2), concurrent_limit=2,
+            operation_id=budget_policy_operation_id(
+                scope, "a" * 64,
+            ),
+        )
