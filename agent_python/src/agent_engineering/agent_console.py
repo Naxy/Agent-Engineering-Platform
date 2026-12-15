@@ -28,6 +28,7 @@ from agent_engineering.async_dispatcher import AsyncRunDispatcher
 from agent_engineering.budget_host import BudgetHostConfig
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.coding_history import CodingHistory
+from agent_engineering.coding_console import CodingConsoleConfig, CodingTaskConsole
 from agent_engineering.console_budget import AgentConsoleBudgetBindings
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
@@ -83,7 +84,7 @@ class AgentConsole:
         self, directory: Path, provider: Callable[[], LLMProvider], *, profile: str,
         model: str | None = None, mcp_config: Path | None = None,
         budget_config: Path | None = None, tenant_id: str | None = None,
-        actor_id: str = "local-operator",
+        actor_id: str = "local-operator", coding_tasks: CodingTaskConsole | None = None,
     ) -> None:
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -113,6 +114,7 @@ class AgentConsole:
         self.coding_history = CodingHistory(
             os.getenv("AEP_CODING_RUN_DATABASE"), os.getenv("AEP_CODING_REPOSITORY_ID"),
         )
+        self.coding_tasks = coding_tasks
         self.memory_store = SQLiteMemoryStore(self.directory / "memory.sqlite")
         self.knowledge = KnowledgeStore(self.directory / "knowledge.sqlite")
         self.model_configuration = {
@@ -214,6 +216,10 @@ class AgentConsole:
             except sqlite3.Error:
                 _LOG.exception("Workflow worker could not access SQLite")
             stop.wait(0.25)
+
+    def run_coding(self, stop: threading.Event) -> None:
+        if self.coding_tasks is not None:
+            self.coding_tasks.run_worker(stop)
 
 
     def _migrate_runtime_state(self) -> None:
@@ -880,12 +886,38 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         knowledge_route = _KNOWLEDGE_ROUTE.fullmatch(self.path)
         trace_route = _TRACE_ROUTE.fullmatch(self.path)
         try:
+            coding_approval = re.fullmatch(
+                r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/approve", self.path,
+            )
+            coding_detail = re.fullmatch(r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})", self.path)
             if self.path == "/api/coding-runs" and self.command == "GET":
-                self._json(200, console.coding_history.list())
-            elif re.fullmatch(r"/api/coding-runs/[a-zA-Z0-9:_-]{1,128}", self.path) and (
-                self.command == "GET"
-            ):
-                self._json(200, console.coding_history.detail(self.path.rsplit("/", 1)[1]))
+                self._json(200, console.coding_tasks.list() if console.coding_tasks
+                           else console.coding_history.list())
+            elif self.path == "/api/coding-runs" and self.command == "POST":
+                if console.coding_tasks is None:
+                    self._json(503, {"error": "Coding Agent task intake is not configured."})
+                else:
+                    body = self._body({"goal"})
+                    self._json(201, console.coding_tasks.submit(body["goal"]))
+            elif coding_approval and self.command == "POST":
+                if console.coding_tasks is None:
+                    self._json(503, {"error": "Coding Agent task intake is not configured."})
+                else:
+                    body = self._json_body()
+                    required = {"expected_fingerprint", "write_scopes", "validation_profiles"}
+                    if set(body) != required:
+                        raise ValueError("invalid approval fields")
+                    self._json(202, console.coding_tasks.approve(
+                        coding_approval[1],
+                        expected_fingerprint=body["expected_fingerprint"],
+                        write_scopes=body["write_scopes"],
+                        validation_profiles=body["validation_profiles"],
+                    ))
+            elif coding_detail and self.command == "GET":
+                if console.coding_tasks is not None:
+                    self._json(200, console.coding_tasks.detail(coding_detail[1]))
+                else:
+                    self._json(200, console.coding_history.detail(coding_detail[1]))
             elif trace_route and self.command == "GET":
                 spans = console.workflows.trace_store.get_trace(trace_route[1])
                 self._json(200, [
@@ -1037,6 +1069,13 @@ def main() -> None:
     parser.add_argument("--budget-config", type=Path)
     parser.add_argument("--tenant-id")
     parser.add_argument("--actor-id", default="local-operator")
+    parser.add_argument("--coding-repo", type=Path)
+    parser.add_argument("--coding-repository-id")
+    parser.add_argument("--coding-database", type=Path)
+    parser.add_argument("--coding-write-path", action="append", default=[])
+    parser.add_argument("--coding-validation-executable")
+    parser.add_argument("--coding-validation-arg", action="append", default=[])
+    parser.add_argument("--coding-validation-profile", default="project-check")
     provider = parser.add_mutually_exclusive_group(required=True)
     provider.add_argument("--demo", action="store_true")
     provider.add_argument("--env-file", type=Path)
@@ -1052,17 +1091,47 @@ def main() -> None:
         configured = OpenAICompatibleChatClient()
         identity = json.dumps(["chat", configured.base_url, configured.model]).encode()
         profile = hashlib.sha256(identity).hexdigest()
+        coding_options = (
+            args.coding_repo, args.coding_repository_id, args.coding_write_path,
+            args.coding_validation_executable,
+        )
+        if any(value is not None and value != [] for value in coding_options) and not all(
+            value is not None and value != [] for value in coding_options
+        ):
+            parser.error(
+                "Coding Agent requires --coding-repo, --coding-repository-id, "
+                "--coding-write-path and --coding-validation-executable together"
+            )
+        coding_tasks = None
+        if all(value is not None and value != [] for value in coding_options):
+            coding_config = CodingConsoleConfig(
+                repository=args.coding_repo,
+                repository_id=args.coding_repository_id,
+                database=args.coding_database or (args.data / "coding-runs.sqlite"),
+                write_paths=tuple(args.coding_write_path),
+                validation_executable=args.coding_validation_executable,
+                validation_args=tuple(args.coding_validation_arg),
+                validation_profile=args.coding_validation_profile,
+            )
+            coding_tasks = CodingTaskConsole(coding_config, configured)
         console = AgentConsole(
             args.data, OpenAICompatibleChatClient, profile=profile, model=configured.model,
             mcp_config=args.mcp_config, budget_config=args.budget_config,
-            tenant_id=args.tenant_id, actor_id=args.actor_id,
+            tenant_id=args.tenant_id, actor_id=args.actor_id, coding_tasks=coding_tasks,
         )
+    if args.demo and any((
+        args.coding_repo, args.coding_repository_id, args.coding_database,
+        args.coding_write_path, args.coding_validation_executable, args.coding_validation_arg,
+    )):
+        parser.error("Coding Agent task intake requires real-provider mode")
     stop = threading.Event()
     with ConsoleServer(args.port, console) as server:
         worker = threading.Thread(target=console.run_worker, args=(stop,))
         workflow_worker = threading.Thread(target=console.run_workflows, args=(stop,))
+        coding_worker = threading.Thread(target=console.run_coding, args=(stop,))
         worker.start()
         workflow_worker.start()
+        coding_worker.start()
         print(f"Open http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
@@ -1072,6 +1141,7 @@ def main() -> None:
             stop.set()
             worker.join()
             workflow_worker.join()
+            coding_worker.join()
 
 
 if __name__ == "__main__":
