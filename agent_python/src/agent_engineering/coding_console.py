@@ -9,7 +9,7 @@ import logging
 import re
 import shutil
 import subprocess
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
@@ -142,7 +142,10 @@ class CodingTaskConsole:
         return {
             "fingerprint": proposal.fingerprint,
             "plan": proposal.plan.to_dict(),
-            "write_scopes": [asdict(scope) for scope in proposal.write_scopes],
+            "write_scopes": [
+                {"task_id": scope.task_id, "paths": list(scope.paths)}
+                for scope in proposal.write_scopes
+            ],
             "validation_profiles": list(proposal.permitted_validation_profiles),
         }
 
