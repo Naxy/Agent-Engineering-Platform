@@ -49,7 +49,7 @@ class _StepAgent:
             f"Instructions: {task.description}"
         )
         run_id = hashlib.sha256(
-            f"{self.workflow_run_id}:{task.task_id}".encode("utf-8")
+            f"{self.workflow_run_id}:{task.task_id}".encode()
         ).hexdigest()[:32]
         try:
             inspect.signature(self.execute_step).bind(
