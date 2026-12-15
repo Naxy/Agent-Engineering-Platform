@@ -2,43 +2,42 @@
 
 from __future__ import annotations
 
-from contextvars import ContextVar, Token
-from threading import Lock
-from typing import Any
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Iterator
 
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
 
-_current_coding_run: ContextVar[str | None] = ContextVar("current_coding_run", default=None)
+_CODING_BUDGET_CONTEXT: ContextVar[tuple[str, str, str] | None] = ContextVar(
+    "coding_budget_context", default=None,
+)
 
 
-def bind_coding_run(run_id: str) -> Token:
-    if not isinstance(run_id, str) or not run_id:
-        raise ValueError("Coding Agent budget context requires a durable run ID")
-    return _current_coding_run.set(run_id)
-
-
-def reset_coding_run(token: Token) -> None:
-    _current_coding_run.reset(token)
+@contextmanager
+def coding_budget_context(run_id: str, route: str, turn: str) -> Iterator[None]:
+    if not all(isinstance(value, str) and value for value in (run_id, route, turn)):
+        raise ValueError("Coding Agent budget context requires run, route and turn identifiers")
+    token = _CODING_BUDGET_CONTEXT.set((run_id, route, turn))
+    try:
+        yield
+    finally:
+        _CODING_BUDGET_CONTEXT.reset(token)
 
 
 class BudgetedCodingProvider:
-    """Charge planner and patch-generation model calls to the durable coding run."""
+    """Charge planner and patch-generation calls to a durable run/operation identity."""
 
     def __init__(self, provider: LLMProvider, budget_runtime: Any) -> None:
         self.provider = provider
         self.budget_runtime = budget_runtime
-        self._lock = Lock()
-        self._turns: dict[str, int] = {}
 
     def complete(self, messages, tools=()) -> Message:
-        run_id = _current_coding_run.get()
-        if run_id is None:
-            raise RuntimeError("Coding Agent provider call is missing its durable run context")
-        with self._lock:
-            turn = self._turns.get(run_id, 0) + 1
-            self._turns[run_id] = turn
+        context = _CODING_BUDGET_CONTEXT.get()
+        if context is None:
+            raise RuntimeError("Coding Agent provider call is missing its durable budget context")
+        run_id, route, turn = context
         return self.budget_runtime.complete(
-            self.provider, messages, tools, run_id=run_id, route="coding_agent",
+            self.provider, messages, tools, run_id=run_id, route=route,
             turn=turn, require_worker=False,
         )
