@@ -64,6 +64,12 @@ class CodingTaskConsole:
         self.config = config
         self.root = config.repository.expanduser().resolve(strict=True)
         self.workspace = LocalRepositoryWorkspace(self.root)
+        tracked = set(self._git("ls-files", "-z").split("\\0"))
+        missing = set(config.write_paths) - tracked
+        if missing:
+            raise ValueError("Coding Agent write paths must be existing tracked files")
+        for path in config.write_paths:
+            self.workspace.read_file(path)
         self.profile = ValidationProfile(
             config.validation_profile, config.validation_executable, config.validation_args,
         )
