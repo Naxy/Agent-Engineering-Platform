@@ -25,6 +25,9 @@ from dotenv import load_dotenv
 from agent_engineering.async_agent import AsyncAgent
 from agent_engineering.async_dispatcher import AsyncRunDispatcher
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
+from agent_engineering.console_budget import AgentConsoleBudgetBindings
+from agent_engineering.budget_host import BudgetHostConfig
+from agent_engineering.execution import SQLiteExecutionLedger
 from agent_engineering.coding_history import CodingHistory
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
@@ -77,10 +80,32 @@ class AgentConsole:
     def __init__(
         self, directory: Path, provider: Callable[[], LLMProvider], *, profile: str,
         model: str | None = None, mcp_config: Path | None = None,
+        budget_config: Path | None = None, tenant_id: str | None = None,
+        actor_id: str = "local-operator",
     ) -> None:
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
+        self.runtime_database = self.directory / "agent-runtime.sqlite"
+        self.runtime_checkpoint_store = SQLiteFencedCheckpointStore(self.runtime_database)
+        self.runtime_lease_store = SQLiteWorkerLeaseStore(self.runtime_database)
+        SQLiteExecutionLedger(self.runtime_database)
+        self._migrate_runtime_state()
         self.provider = provider
+        self.budget_bindings = None
+        self.persistent_budget = None
+        if budget_config is not None:
+            if not tenant_id:
+                raise ValueError("budget-enabled Agent Console requires a host tenant ID")
+            if not model:
+                raise ValueError("budget-enabled Agent Console requires an explicit model")
+            config = BudgetHostConfig.load(budget_config)
+            self.budget_bindings = AgentConsoleBudgetBindings(
+                self.runtime_database, config, model=model, tenant_id=tenant_id,
+                actor_id=actor_id,
+            )
+            self.persistent_budget = self.budget_bindings.runtime()
+        elif tenant_id is not None:
+            raise ValueError("tenant ID requires a host-owned budget configuration")
         self.mcp_tools = load_mcp_tools(mcp_config)
         self.coding_history = CodingHistory(
             os.getenv("AEP_CODING_RUN_DATABASE"), os.getenv("AEP_CODING_REPOSITORY_ID"),
@@ -177,6 +202,71 @@ class AgentConsole:
             except sqlite3.Error:
                 _LOG.exception("Workflow worker could not access SQLite")
             stop.wait(0.25)
+
+
+    def _migrate_runtime_state(self) -> None:
+        """Merge legacy per-version checkpoint/lease/ledger rows into one fenced DB."""
+        allowed = ("agent_checkpoints", "worker_leases", "tool_executions")
+        with closing(sqlite3.connect(self.runtime_database, timeout=10)) as target, target:
+            target.execute("""CREATE TABLE IF NOT EXISTS agent_console_runtime_migrations (
+                source_path TEXT PRIMARY KEY, completed_at TEXT NOT NULL
+            )""")
+        for source in sorted(self.directory.glob("*.sqlite")):
+            if source.resolve() == self.runtime_database.resolve():
+                continue
+            source_path = str(source.resolve())
+            with closing(sqlite3.connect(source, timeout=10)) as legacy:
+                tables = {row[0] for row in legacy.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table'"
+                )}
+                present = [name for name in allowed if name in tables]
+                if not present:
+                    continue
+                with closing(sqlite3.connect(self.runtime_database, timeout=10)) as target:
+                    target.execute("BEGIN IMMEDIATE")
+                    if target.execute(
+                        "SELECT 1 FROM agent_console_runtime_migrations WHERE source_path = ?",
+                        (source_path,),
+                    ).fetchone():
+                        target.rollback()
+                        continue
+                    for table in present:
+                        source_info = legacy.execute(f"PRAGMA table_info({table})").fetchall()
+                        target_info = target.execute(f"PRAGMA table_info({table})").fetchall()
+                        source_columns = [row[1] for row in source_info]
+                        target_columns = [row[1] for row in target_info]
+                        if source_columns != target_columns:
+                            raise RuntimeError(
+                                f"cannot migrate incompatible legacy runtime table: {table}"
+                            )
+                        primary = [row[1] for row in source_info if row[5]]
+                        if len(primary) != 1:
+                            raise RuntimeError(
+                                f"legacy runtime table has no supported primary key: {table}"
+                            )
+                        key = primary[0]
+                        rows = legacy.execute(f"SELECT * FROM {table}").fetchall()
+                        columns = ", ".join(source_columns)
+                        placeholders = ", ".join("?" for _ in source_columns)
+                        for row in rows:
+                            existing = target.execute(
+                                f"SELECT * FROM {table} WHERE {key} = ?", (row[source_columns.index(key)],)
+                            ).fetchone()
+                            if existing is not None:
+                                if tuple(existing) != tuple(row):
+                                    raise RuntimeError(
+                                        f"legacy runtime migration conflict in {table}"
+                                    )
+                                continue
+                            target.execute(
+                                f"INSERT INTO {table} ({columns}) VALUES ({placeholders})",
+                                tuple(row),
+                            )
+                    target.execute(
+                        "INSERT INTO agent_console_runtime_migrations VALUES (?, ?)",
+                        (source_path, __import__("datetime").datetime.now().astimezone().isoformat()),
+                    )
+                    target.commit()
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.directory / "registry.sqlite", timeout=5)
@@ -293,6 +383,8 @@ class AgentConsole:
                 if definition is None:
                     raise KeyError(version)
                 queue = SQLiteRunQueue(self._database(definition))
+            if self.budget_bindings is not None:
+                self.budget_bindings.bind_run(run_id, definition.id)
             task = queue.submit(run_id, prompt)
         return {"id": task.run_id, "status": task.status.value}
 
@@ -301,7 +393,7 @@ class AgentConsole:
         if found is None:
             raise KeyError(run_id)
         definition, queue, task = found
-        checkpoint = SQLiteFencedCheckpointStore(self._database(definition)).load(run_id)
+        checkpoint = self.runtime_checkpoint_store.load(run_id)
         return {
             **self._summary(definition, queue, task),
             "prompt": task.user_input,
@@ -370,12 +462,13 @@ class AgentConsole:
                                 definition.instructions, definition.tools,
                             ),
                             allowed_tools=definition.tools,
-                            checkpoint_store=SQLiteFencedCheckpointStore(database),
+                            checkpoint_store=self.runtime_checkpoint_store,
+                            persistent_budget=self.persistent_budget,
                         )
                         dispatchers[definition.queue_id] = AsyncRunDispatcher(
                             queue=SQLiteRunQueue(database), agent=agent,
                             worker=AsyncAgentWorker(
-                                agent, SQLiteWorkerLeaseStore(database), owner_id=owner,
+                                agent, self.runtime_lease_store, owner_id=owner,
                             ),
                             owner_id=owner,
                             enable_interventions=True,
@@ -545,6 +638,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             elif knowledge_route and knowledge_route[1] and self.command == "DELETE":
                 console.knowledge.delete(knowledge_route[1])
                 self._json(200, {"deleted": True})
+            elif self.path == "/api/budget" and self.command == "GET":
+                self._json(200, {"enabled": False} if console.budget_bindings is None else (
+                    console.budget_bindings.summary()
+                ))
             elif self.path == "/api/configuration" and self.command == "GET":
                 self._json(200, console.model_configuration)
             elif self.path == "/api/tools" and self.command == "GET":
@@ -661,6 +758,9 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8085)
     parser.add_argument("--mcp-config", type=Path)
+    parser.add_argument("--budget-config", type=Path)
+    parser.add_argument("--tenant-id")
+    parser.add_argument("--actor-id", default="local-operator")
     provider = parser.add_mutually_exclusive_group(required=True)
     provider.add_argument("--demo", action="store_true")
     provider.add_argument("--env-file", type=Path)
@@ -670,13 +770,16 @@ def main() -> None:
             args.data, DemoProvider, profile="demo", model="Echo", mcp_config=args.mcp_config,
         )
     else:
+        if args.budget_config is None or not args.tenant_id:
+            parser.error("real-provider mode requires --budget-config and --tenant-id")
         load_dotenv(args.env_file)
         configured = OpenAICompatibleChatClient()
         identity = json.dumps(["chat", configured.base_url, configured.model]).encode()
         profile = hashlib.sha256(identity).hexdigest()
         console = AgentConsole(
             args.data, OpenAICompatibleChatClient, profile=profile, model=configured.model,
-            mcp_config=args.mcp_config,
+            mcp_config=args.mcp_config, budget_config=args.budget_config,
+            tenant_id=args.tenant_id, actor_id=args.actor_id,
         )
     stop = threading.Event()
     with ConsoleServer(args.port, console) as server:
