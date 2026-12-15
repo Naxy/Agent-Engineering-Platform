@@ -111,3 +111,11 @@ Spring Host Quality 在构建候选 wheel 并安装到隔离虚拟环境后，�
 - Spring Host Quality 全链路（Maven verify、预算 E2E、完整 V1 smoke、升级/回滚 smoke）通过；Python Quality 全量测试和 Ruff 通过。此次还启用了 Maven 依赖缓存，并对 Maven Central HTTP 429 加入有限重试。
 - 该演练验证 Agent Console 当前 SQLite 持久化数据在两个 wheel 版本间的可读性，不覆盖所有子系统的数据库迁移、未来 schema 变更或生产部署回滚；这些仍需单独验收。
 - CI：[Spring Host Quality #49431671331](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49431671331)；[Python Quality #49431671315](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49431671315)。
+### M6-E 真实 Chromium 产品旅程（PR #172，2026-12-15）
+
+- PR #172 已合入 main（`dbf7c05eea8b8d8790adff61fdbf0f1532ca9598`）；Python Quality 与 Spring Host Quality 均通过。受测 PR head：`a3bacf3d5e3015c7618f2485591a5879eea8c22f`；Chromium `160.0.8195.19`。
+- 在安装后的候选 wheel 上启动 Agent Console，Playwright 驱动真实 headless Chromium 完成 9 项检查：Console 页面加载；注册 3 个专用 Agent；Knowledge Base 文档保存和搜索；Agent 私有 Memory 保存和搜索；通过真实本地 MCP stdio server 执行 `mcp_inventory`；Knowledge 绑定 Agent 检索文档；Memory 绑定 Agent 检索私有记忆；两个专用 Agent 组成有依赖关系的 Workflow 并成功执行；Workflow Trace 渲染；Unified Runs 页面同时显示 Agent 和 Workflow 运行记录。
+- Workflow 运行结果包含上游库存步骤输出（SKU-42、available=7）及下游政策检索结果；Trace API 返回成功；Runs UI 显示 Workflow succeeded 和三个 Agent completed。
+- Provider 为确定性离线实现，MCP server 为本地 FastMCP stdio 子进程；不需要外部模型 API Key，不调用外部模型。
+- 该浏览器旅程覆盖 Agent、MCP、Memory、Knowledge、Multi-Agent Workflow、Trace 和 Unified Runs 的主要用户可见路径。Spring 租户预算仍由独立 Spring E2E smoke 验证；Agent Console 本身尚未接入持久化预算。
+- CI：[Spring Host Quality #49433647657](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49433647657)；[Python Quality #49433647690](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49433647690)。
