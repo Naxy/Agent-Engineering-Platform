@@ -42,6 +42,10 @@ def make_repository(root):
     )
     subprocess.run(["git", "-C", str(root), "add", "."], check=True)
     subprocess.run(["git", "-C", str(root), "commit", "-qm", "initial"], check=True)
+    subprocess.run([
+        "git", "-C", str(root), "remote", "add", "origin",
+        "https://github.com/example/project.git",
+    ], check=True)
 
 
 def make_console(tmp_path):
