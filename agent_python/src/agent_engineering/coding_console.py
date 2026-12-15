@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from threading import Event
@@ -29,6 +30,7 @@ from agent_engineering.llm_patch_generator import LLMCodingPatchGenerator
 from agent_engineering.patch_application import ScopedPatchApplier
 from agent_engineering.provider import LLMProvider
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
+from agent_engineering.tracing import SpanKind, SpanStatus, TraceConflict, TraceSpan
 from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
 
 _LOG = logging.getLogger(__name__)
@@ -69,12 +71,13 @@ class CodingTaskConsole:
 
     def __init__(
         self, config: CodingConsoleConfig, provider: LLMProvider, *,
-        budget_runtime: Any = None, budget_bindings: Any = None,
+        budget_runtime: Any = None, budget_bindings: Any = None, trace_store: Any = None,
     ) -> None:
         if (budget_runtime is None) != (budget_bindings is None):
             raise ValueError("Coding Agent budget runtime and bindings must be configured together")
         self.config = config
         self.budget_bindings = budget_bindings
+        self.trace_store = trace_store
         self.budget_agent_id = hashlib.sha256(
             config.repository_id.encode("utf-8")
         ).hexdigest()[:32]
@@ -181,6 +184,7 @@ class CodingTaskConsole:
         context = json.dumps(
             {
                 "coding_run_id": run_id,
+                "trace_started_at": trace_started_at,
                 "repository": state,
                 "file_index": list(files[:150]),
                 "file_index_truncated": len(files) > 150,
@@ -200,6 +204,22 @@ class CodingTaskConsole:
             run_id, CodingTaskRequest(self.config.repository_id, goal.strip(), context),
         ))
         status = asyncio.run(self.host.load_status(run_id))
+        self._append_trace_once(TraceSpan(
+            trace_id=run_id,
+            span_id=self._span_id(run_id, "plan"),
+            name="coding_agent.plan",
+            kind=SpanKind.TASK,
+            status=SpanStatus.OK,
+            started_at=trace_started_at,
+            ended_at=datetime.now(UTC).isoformat(),
+            attributes=(
+                ("base_sha", state["base_sha"]),
+                ("branch", state["branch"]),
+                ("task_count", len(proposal.plan.tasks)),
+                ("write_scope_count", len(proposal.write_scopes)),
+                ("validation_profile_count", len(proposal.permitted_validation_profiles)),
+            ),
+        ))
         return {
             "id": run_id,
             "status": status.status.value,
@@ -246,6 +266,21 @@ class CodingTaskConsole:
             write_scopes=tuple(scopes),
             validation_profiles=tuple(validation_profiles),
         ))
+        self._append_trace_once(TraceSpan(
+            trace_id=run_id,
+            span_id=self._span_id(run_id, "approval"),
+            name="coding_agent.approval",
+            kind=SpanKind.INTERNAL,
+            parent_span_id=self._span_id(run_id, "root"),
+            status=SpanStatus.OK,
+            started_at=datetime.now(UTC).isoformat(),
+            ended_at=datetime.now(UTC).isoformat(),
+            attributes=(
+                ("approved_write_scope_count", len(scopes)),
+                ("approved_path_count", sum(len(scope.paths) for scope in scopes)),
+                ("validation_profile_count", len(validation_profiles)),
+            ),
+        ))
         return {
             "id": status.run_id,
             "status": status.status.value,
@@ -260,6 +295,10 @@ class CodingTaskConsole:
         report = asyncio.run(self.host.load_report(run_id))
         request_context = json.loads(proposal.request.repository_context) if proposal else {}
         repository = request_context.get("repository", {})
+        self._append_terminal_trace(
+            run_id, status.status.value, status.phase, repository, report,
+            request_context.get("trace_started_at"),
+        )
         return {
             "id": status.run_id,
             "type": "Coding Agent",
@@ -270,8 +309,77 @@ class CodingTaskConsole:
             "proposal": self._proposal(proposal),
             "base_sha": repository.get("base_sha"),
             "branch": repository.get("branch"),
+            "trace_id": run_id if self.trace_store is not None else None,
             "report": report,
         }
+
+    @staticmethod
+    def _span_id(run_id: str, name: str) -> str:
+        return hashlib.sha256(f"{run_id}:coding:{name}".encode("utf-8")).hexdigest()[:32]
+
+    def _append_trace_once(self, span: TraceSpan) -> None:
+        if self.trace_store is None:
+            return
+        if any(existing.span_id == span.span_id for existing in self.trace_store.get_trace(
+            span.trace_id,
+        )):
+            return
+        try:
+            self.trace_store.append(span)
+        except TraceConflict:
+            return
+
+    def _append_terminal_trace(
+        self, run_id: str, run_status: str, phase: str, repository: dict,
+        report: dict | None, trace_started_at: str | None,
+    ) -> None:
+        if self.trace_store is None or run_status not in {
+            "succeeded", "failed", "rejected", "interrupted", "needs_review",
+        }:
+            return
+        now = datetime.now(UTC).isoformat()
+        approval = next(
+            (span for span in self.trace_store.get_trace(run_id)
+             if span.span_id == self._span_id(run_id, "approval")),
+            None,
+        )
+        started = approval.ended_at if approval and approval.ended_at else (
+            trace_started_at or now
+        )
+        successful = run_status == "succeeded"
+        self._append_trace_once(TraceSpan(
+            trace_id=run_id,
+            span_id=self._span_id(run_id, "execution"),
+            name="coding_agent.execution",
+            kind=SpanKind.TASK,
+            parent_span_id=self._span_id(run_id, "root"),
+            status=SpanStatus.OK if successful else SpanStatus.ERROR,
+            started_at=started,
+            ended_at=now,
+            attributes=(
+                ("run_status", run_status),
+                ("phase", phase),
+                ("changed_path_count", len((report or {}).get("changed_paths", ()))),
+                ("validation_result_count", len((report or {}).get("validation_results", ()))),
+                ("failure_stage", (report or {}).get("failure_stage")),
+                ("failure_category", (report or {}).get("failure_category")),
+            ),
+        ))
+        self._append_trace_once(TraceSpan(
+            trace_id=run_id,
+            span_id=self._span_id(run_id, "root"),
+            name="coding_agent.run",
+            kind=SpanKind.AGENT,
+            status=SpanStatus.OK if successful else SpanStatus.ERROR,
+            started_at=trace_started_at or started,
+            ended_at=now,
+            attributes=(
+                ("run_status", run_status),
+                ("phase", phase),
+                ("base_sha", repository.get("base_sha")),
+                ("branch", repository.get("branch")),
+            ),
+        ))
 
     def list(self) -> dict:
         return self.history.list()
