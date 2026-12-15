@@ -725,13 +725,14 @@ def export_legacy_runtime_state(directory: str | Path) -> dict:
             source, workflows,
             ("task_plans", "task_plan_registrations", "task_leases", "task_lease_fences"),
         )
+        budget_ledger_retained = bool(source.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'budget_accounts'"
+        ).fetchone())
 
     report = {
         "status": "exported",
         "rollback_read_only": True,
-        "budget_ledger_retained_in_shared_runtime": bool(source.execute(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'budget_accounts'"
-        ).fetchone()),
+        "budget_ledger_retained_in_shared_runtime": budget_ledger_retained,
         "agent_queues": exported_agents,
         "agent_runtime_rows_copied": totals,
         "workflow_runtime_rows_copied": workflow_counts,
