@@ -11,6 +11,7 @@ import pytest
 from agent_engineering.agent_console import AgentConsole, ConsoleServer
 from agent_engineering.coding_console import CodingConsoleConfig, CodingTaskConsole
 from agent_engineering.models import Message
+from agent_engineering.tracing import SQLiteTraceStore
 
 
 class PlanningProvider:
@@ -157,3 +158,25 @@ def test_runs_console_exposes_authenticated_coding_intake_and_approval(tmp_path)
         finally:
             server.shutdown()
             thread.join(timeout=5)
+
+def test_coding_task_plan_and_approval_are_linked_to_shared_trace_store(tmp_path):
+    repository, original = make_console(tmp_path)
+    trace_store = SQLiteTraceStore(tmp_path / "agent-runtime.sqlite")
+    console = CodingTaskConsole(
+        original.config, PlanningProvider(), trace_store=trace_store,
+    )
+    created = console.submit("Change the application value to 2.")
+    console.approve(
+        created["id"],
+        expected_fingerprint=created["proposal"]["fingerprint"],
+        write_scopes=created["proposal"]["write_scopes"],
+        validation_profiles=created["proposal"]["validation_profiles"],
+    )
+
+    detail = console.detail(created["id"])
+    assert detail["trace_id"] == created["id"]
+    spans = trace_store.get_trace(created["id"])
+    assert {span.name for span in spans} == {
+        "coding_agent.plan", "coding_agent.approval",
+    }
+    assert all(span.trace_id == created["id"] for span in spans)
