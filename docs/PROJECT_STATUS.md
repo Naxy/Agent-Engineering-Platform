@@ -3,8 +3,8 @@
 > 唯一动态状态入口。目标与边界见 [项目章程](PROJECT_CHARTER.md)，阶段规划见 [路线图 V2.0](ROADMAP_V2.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
-- 最后核对：2026-12-14
-- 本次核对的远端 main：`718628e`（#157、#158 和 #155 已合并）
+- 最后核对：2026-12-15
+- 本次核对的远端 main：`4989e4a`（M6-C / M6-D 实现已合并；M6-E 综合验收进行中）
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
@@ -19,7 +19,7 @@
 | M5.2 Workflow | 已合并，步骤输入缺陷已修复并补充回归测试 | 浏览器运行、依赖阻断、版本历史和真实模型对照，见 [Workflow 指南](m5-2-workflow.md) |
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
-| M6 / V1.0 产品交付 | 进行中 | PR #153 已合入 main（`7e0c929`）：三个控制台导航统一、Knowledge Base 保存后刷新修复、Chrome 实时模型 Memory/RAG 联调和本机 wheel 升级回滚证据已记录。PR #154 已合入 Agent 与 Workflow 统一运行历史和 Workflow Trace。PR #157 的 Coding Agent 只读运行历史与 PR #158 的集成验收记录已合并。当前阶段为本地 MCP 工具注册与授权。 |
+| M6 / V1.0 产品交付 | 进行中 | M6-A/B 统一 Runs、Coding Agent 历史和跨控制台旅程已合并；M6-C 本地 stdio MCP 注册与授权已由 #159 合并（`b67b97f`）；M6-D 租户预算绑定、Spring 只读审计 API、Workflow 进程崩溃恢复矩阵及版本化预算策略变更已由 #162–#167 合并，最新 main 为 `4989e4a`。当前进入 M6-E：V1.0 Release Candidate 综合浏览器旅程、干净构建安装、Spring 冒烟和升级/回滚验收，跟踪 #168。 |
 
 ## Phase 11 当前状态
 
@@ -32,6 +32,8 @@
 - 11.3-D/E、11.4、11.5：按 V2.1 产品优先决策暂停。仅 P0 问题可打断产品开发。
 
 ## 当前活动 PR 与下一步
+
+- 当前无开放 PR。M6-D 已完成并关闭 Issue #160。下一项为 [Issue #168：M6-E V1.0 Release Candidate 综合验收与交付](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)。八项能力不得因代码合并而直接标记 PASS；需在同一候选 SHA 上补齐用户旅程、环境和发布证据。
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
 - [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 已合入 main，合并提交为 `1711b3f`。
@@ -51,6 +53,9 @@
 - [PR #149：M5.4 Agent Knowledge Base / RAG](https://github.com/Naxy/Agent-Engineering-Platform/pull/149) 已合并，合并提交 `10870e7`。包含 SQLite FTS5 知识库、来源检索工具、浏览器管理页面、API 和共享 Workspace 存储。
 - [Issue #152：M6 V1.0 产品验收](https://github.com/Naxy/Agent-Engineering-Platform/issues/152) 持续跟踪八项能力验收。 [PR #153](https://github.com/Naxy/Agent-Engineering-Platform/pull/153) 已合并（`7e0c929`）：三个控制台导航统一，Knowledge Base 保存刷新问题修复；候选代码通过 Chrome 实时模型 Memory/RAG 联调和本机 wheel 升级回滚演练，见 [M6 验收记录](m6-product-acceptance.md)。[PR #154](https://github.com/Naxy/Agent-Engineering-Platform/pull/154) 已合入 main（`b1d88d9`），实现 Agent 与 Workflow 统一运行历史，并新增 Workflow Trace 持久化、只读查询 API 和运行详情轨迹面板；Windows 本地专项、Ruff、全量 pytest 和 Chrome 统一运行历史验收已通过，见 [M6 验收记录](m6-product-acceptance.md)。
 - [PR #155](https://github.com/Naxy/Agent-Engineering-Platform/pull/155) 已合入 main（`718628e`），将默认 Actions 令牌权限设为 `contents: read`，并增加手动触发。
+- [PR #159](https://github.com/Naxy/Agent-Engineering-Platform/pull/159) 已合并（`b67b97f`）：本地 stdio MCP 工具注册、Agent 显式绑定、Workflow 复用 Agent 版本和受限错误处理；安全文档明确子进程继承控制台 OS 权限，不构成沙箱。
+- [PR #162–#167](https://github.com/Naxy/Agent-Engineering-Platform/issues/160) 已完成 M6-D：Workflow 五类进程崩溃边界恢复；Durable Worker 同库租户预算、fenced admission/settlement；Spring 租户只读审计 API；版本化预算策略变更 CLI。PR #167 合并提交 `4989e4a`，Python Quality 与 Spring Host Quality 均通过。
+- [Issue #160](https://github.com/Naxy/Agent-Engineering-Platform/issues/160) 已关闭；[Issue #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168) 跟踪 M6-E 综合 Release Candidate 验收。
 - PR #149 本地验收覆盖最终提交 `e3939bf`。Windows 10、Python 3.14.10、SQLite 3.50.4、Docker CLI 29.9.3。知识库、控制台、工具绑定、GitHub 只读工具及 Memory Store 专项测试 56 项通过，`python -m ruff check .` 通过，`python -m pytest -q` 全量 913 项通过、14 项跳过。跳过原因包括 Java 17+ JDK 不可用（1 项）、未配置预加载的 Alpine 镜像（10 项）及当前环境不允许创建符号链接（3 项）。HTTP/API 与页面集成测试已通过。M6 候选分支已补齐真实浏览器链路证据，实时模型复测已通过。
 
 ## 已知项目约束
