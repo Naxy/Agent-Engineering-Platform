@@ -51,6 +51,12 @@ The Agent Console's **Tenant budget** section and `GET /api/budget` endpoint sho
 
 Policy is deliberately not editable through the browser. Change the host-owned budget policy through the existing authorized budget administration workflow with an expected account version; changing the JSON file alone after initialization causes a policy-fingerprint mismatch and dispatch fails closed. Keep the model and pricing aligned with the actual provider configuration.
 
+## Rollback to a pre-budget wheel
+
+A pre-shared-runtime wheel cannot enforce this tenant budget. Before downgrading, stop the candidate Console and run `export_legacy_runtime_state(data_directory)` from the candidate package. This copies Agent checkpoints, Worker leases, tool execution records, and Workflow task/lease state back into the legacy per-version and `workflows.sqlite` locations, validates conflicts, and writes `.agent-console-rollback-export.json`. The shared runtime database and its budget ledger are retained.
+
+The old wheel can then be used to inspect the restored definitions and completed run results. **Do not dispatch real-provider runs while running a wheel that predates the shared-budget implementation.** Its code cannot enforce or report the V1.0 tenant budget. Treat this downgrade window as offline/read-only; resume real-provider execution only after returning to a budget-aware release. The automated rollback smoke follows this exact sequence and performs reads only after downgrade.
+
 ## V1.0 acceptance evidence
 
 The Spring Host Quality Chromium journey runs a deterministic local provider with valid usage metadata and a local MCP stdio server. It verifies that Agent and Workflow provider calls are charged to one tenant root and that the browser can read the resulting budget summary and audit events. Separate tests cover cross-version shared limits, host-owned run identity, task-lease fencing, policy identity, restart persistence, and non-destructive migration of Agent and Workflow state.
