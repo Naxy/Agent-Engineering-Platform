@@ -274,7 +274,9 @@ def main() -> int:
                     page, base_url, inventory_agent, "MCP: inspect SKU-42", "SKU-42",
                 )
                 if not marker.exists() or marker.read_text("utf-8") != "SKU-42":
-                    raise RuntimeError("MCP stdio server did not receive the browser-triggered call")
+                    raise RuntimeError(
+                        "MCP stdio server did not receive the browser-triggered call"
+                    )
                 report["checks"]["mcp_stdio_tool_executed"] = True
                 report["mcp_agent_result"] = mcp_result
 
