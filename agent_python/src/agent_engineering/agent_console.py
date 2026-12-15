@@ -147,6 +147,7 @@ class AgentConsole:
             )
         self.workflows = WorkflowConsole(
             self.directory / "workflows.sqlite", self._workflow_definition, self._workflow_step,
+            execution_database=self.runtime_database,
         )
         self._initialize_run_owners()
         self._backfill_run_owners()
