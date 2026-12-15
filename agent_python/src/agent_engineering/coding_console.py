@@ -42,6 +42,7 @@ class CodingConsoleConfig:
     validation_executable: str
     validation_args: tuple[str, ...] = ()
     validation_profile: str = "project-check"
+    trusted_local: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.repository_id, str) or not re.fullmatch(
@@ -54,6 +55,8 @@ class CodingConsoleConfig:
             raise ValueError("coding write paths must be unique")
         if not self.validation_executable or not self.validation_profile:
             raise ValueError("a host-owned validation executable and profile are required")
+        if self.trusted_local is not True:
+            raise ValueError("local validation requires explicit trusted-local opt-in")
         if any(not isinstance(item, str) or "\x00" in item for item in self.validation_args):
             raise ValueError("validation arguments must be valid strings")
 
