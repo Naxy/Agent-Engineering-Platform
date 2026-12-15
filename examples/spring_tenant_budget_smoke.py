@@ -178,13 +178,16 @@ async def _run_journey(url: str, auth: str, database: Path, config_path: Path) -
         if budget.get(verification, {}).get("findings"):
             raise RuntimeError(f"budget ledger verification reported findings: {verification}")
 
-    settled = [
-        event for event in budget.get("events", [])
-        if event.get("event_type") == "settle" and event.get("reservation_id")
-    ]
-    if len(settled) != 1:
-        raise RuntimeError("audit did not expose exactly one settled reservation event")
-    reservation_id = settled[0]["reservation_id"]
+    reservation_ids = {
+        event["reservation_id"]
+        for event in budget.get("events", [])
+        if isinstance(event.get("reservation_id"), str)
+    }
+    if len(reservation_ids) != 1:
+        raise RuntimeError(
+            "audit did not expose exactly one reservation across the tenant lifecycle events"
+        )
+    reservation_id = next(iter(reservation_ids))
     detail = await asyncio.to_thread(
         _request, url, f"/v1/budgets/reservations/{reservation_id}?limit=50", 200, auth=auth,
     )
