@@ -72,7 +72,7 @@ class BrowserSmokeProvider:
                 return Message(
                     role="assistant",
                     content=json.dumps({"patches": [{
-                        "path": path, "replacement_content": "value = 2\\n",
+                        "path": path, "replacement_content": "value = 2\n",
                     }]}),
                     usage=TokenUsage(input_tokens=12, output_tokens=8),
                 )
@@ -178,7 +178,7 @@ def _write_budget_config(output: Path) -> Path:
 def _create_coding_repository(output: Path) -> Path:
     repository = output / "coding-repository"
     (repository / "src").mkdir(parents=True)
-    (repository / "src" / "app.py").write_text("value = 1\\n", encoding="utf-8")
+    (repository / "src" / "app.py").write_text("value = 1\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(repository)], check=True)
     subprocess.run(
         ["git", "-C", str(repository), "config", "user.name", "Browser Smoke"], check=True,
@@ -387,7 +387,10 @@ def main() -> int:
         validation_executable=sys.executable,
         validation_args=(
             "-c",
-            "from pathlib import Path; assert Path('src/app.py').read_text().strip() == 'value = 2'",
+            (
+                "from pathlib import Path; "
+                "assert Path('src/app.py').read_text().strip() == 'value = 2'"
+            ),
         ),
         trusted_local=True,
     )
@@ -480,7 +483,7 @@ def main() -> int:
                 report["coding_agent_result"] = coding_result
 
                 runs_table = _runs_journey(page, base_url)
-                report["checks"]["unified_runs_shows_agent_and_workflow"] = True
+                report["checks"]["unified_runs_shows_agent_workflow_and_coding_agent"] = True
                 report["runs_table"] = runs_table
                 page.goto(base_url + "/")
                 page.locator("#budget-status").filter(
@@ -490,7 +493,9 @@ def main() -> int:
                     "async () => await (await fetch('/api/budget')).json()"
                 )
                 if budget["usage"]["committed"]["model_requests"] < 7:
-                    raise RuntimeError("Agent, Workflow and Coding Agent provider calls were not budgeted")
+                    raise RuntimeError(
+                        "Agent, Workflow and Coding Agent provider calls were not budgeted"
+                    )
                 if budget["usage"]["reserved"]["model_requests"] != 0:
                     raise RuntimeError("budget reservations remain unresolved after the journey")
                 if not budget["events"]:
