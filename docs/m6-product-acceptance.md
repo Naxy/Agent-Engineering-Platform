@@ -23,9 +23,9 @@
 | Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 目标配置下复核同一旅程 |
 | Tool / MCP | M5.3 GitHub 只读工具；M6-C stdio MCP 注册、Agent 显式绑定、Workflow 继承版本授权、超时/错误/大小边界及 OS 权限信任边界 | 在 Release Candidate 环境复测配置、绑定和失败路径 |
 | Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
-| Runtime | Durable Worker 同库预算账本、宿主定价/估算/租户策略、fenced admission/settlement；Spring 只读租户审计 API；版本化策略变更；Workflow 崩溃恢复矩阵 | 在 Release Candidate 旅程中端到端验证成本、审计、租户隔离及恢复 |
+| Runtime | Durable Worker 同库预算账本、宿主定价/估算/租户策略、fenced admission/settlement；Spring 只读租户审计 API；版本化策略变更；PR #169 已在干净 wheel + Spring JAR 上跑通 Spring 认证租户提交、Worker 预算准入/结算和审计 | PARTIAL：当前端到端证据覆盖 Spring + Durable Worker；Agent Console 本身尚未接入持久化预算，且仍需在统一 RC 浏览器旅程中验证恢复、租户隔离和权限边界 |
 | 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | 合入 main 后在发布候选包复测 |
-| 发布和演示 | [现有 wheel 与 Spring 冒烟](v1-release-smoke.md)提供历史安装、重启、备份恢复及单机负载基线 | 当前 main 的干净构建/安装、集成浏览器演示、Spring smoke、升级和回滚 |
+| 发布和演示 | PR #169 的 CI 已从干净源码构建 wheel、安装到隔离 venv、Maven verify 构建 Spring JAR，并通过 Spring 租户预算端到端 smoke；既有 wheel 冒烟提供重启、备份恢复及单机负载基线 | 当前 main 的统一浏览器演示、全产品候选包冒烟、升级和回滚；形成同一 RC SHA 的完整证据 |
 
 
 ## 本地测试
@@ -130,3 +130,12 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 ### 仍待 V1.0 Release Candidate 验收
 
 上述是合并 PR 的增量验收，不替代当前 main 的综合验收。统一八项能力仍需在同一个 Release Candidate 上完成集成浏览器旅程、租户预算端到端验证、干净 wheel / Spring JAR 构建安装、升级与回滚，并记录实际受测 SHA、环境及跳过原因。跟踪任务：[M6-E #168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)。
+
+## M6-E 增量：Spring 租户预算端到端发布冒烟（PR #169，2026-12-15）
+
+- PR #169 已合入 main，合并提交 `4b9dcae5500b2fb1e8867baa9ec2bfc9d629a1c9`。候选 PR head `b82168ff802e4c61acc9a79b6846fab3f5ddb1fc` 的 Python Quality 与 Spring Host Quality 均通过。
+- Spring Host Quality 在 Ubuntu / Python 3.11 / Java 17 上从源码构建 wheel，将 wheel 安装到隔离 venv，执行 Maven `verify` 构建 Spring JAR，再运行离线端到端 smoke。受测 PR merge SHA：`e76278123adfe3b2702d75796df213607884bd5c`；JAR SHA-256：`b402b90b7b0519f2bf5e0e096c3544b270708286365c6419029bae74f3fc6e3e`。
+- 实际报告：Spring 租户提交 HTTP 202，运行 completed；租户根预算账户版本 3；committed usage 为 1 model request、8 input tokens、5 output tokens、13 cost units；1 个 reservation settled；account 与 reservation verification 均 0 findings；审计使用独立 `BUDGET_READ` 角色。
+- Provider 使用离线固定响应及明确 TokenUsage，不调用外部模型 API。该证据覆盖 Spring 认证租户 → 可信队列 → fenced Durable Worker → PersistentBudgetRuntime → Spring 只读审计 API。
+- 本项仍为 PARTIAL：不代表 Agent Console 已启用持久化预算；也不替代八项能力在同一个 Release Candidate 上的完整浏览器旅程、全产品安装/升级/回滚及 Windows/Chrome 验收。
+- CI：[Python Quality #49428988392](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49428988392)；[Spring Host Quality #49428988338](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49428988338)。
