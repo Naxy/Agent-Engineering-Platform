@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+import shutil
 import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -70,8 +71,11 @@ class CodingTaskConsole:
             raise ValueError("Coding Agent write paths must be existing tracked files")
         for path in config.write_paths:
             self.workspace.read_file(path)
+        executable = shutil.which(config.validation_executable)
+        if executable is None:
+            raise ValueError("Coding Agent validation executable is not available on PATH")
         self.profile = ValidationProfile(
-            config.validation_profile, config.validation_executable, config.validation_args,
+            config.validation_profile, executable, config.validation_args,
         )
         policy = CodingPlanPolicy(
             allowed_write_paths=config.write_paths,
