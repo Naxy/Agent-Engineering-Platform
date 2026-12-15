@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import re
 import sqlite3
@@ -48,6 +49,12 @@ class _StepAgent:
         run_id = hashlib.sha256(
             f"{self.workflow_run_id}:{task.task_id}".encode("utf-8")
         ).hexdigest()[:32]
+        try:
+            inspect.signature(self.execute_step).bind(
+                self.definition, step_goal, dependencies, run_id,
+            )
+        except (TypeError, ValueError):
+            return self.execute_step(self.definition, step_goal, dependencies)
         return self.execute_step(self.definition, step_goal, dependencies, run_id)
 
 
