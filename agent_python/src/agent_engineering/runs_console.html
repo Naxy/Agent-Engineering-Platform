@@ -94,7 +94,10 @@ async function inspect(item){
   trace.textContent="Trace is available for completed Workflow and Coding Agent runs only.";
   return;
  }
- const spans=await api("/api/traces/"+traceId);if(current!==generation)return;
+ const spans=item.type==="Workflow"
+  ? await api("/api/traces/"+detail.execution_id)
+  : await api("/api/traces/"+detail.trace_id);
+ if(current!==generation)return;
  if(!spans.length){trace.textContent="No trace spans recorded for this run.";return;}
  trace.replaceChildren(...spans.map(span=>{
   const entry=document.createElement("section");
