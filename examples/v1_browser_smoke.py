@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -324,23 +325,26 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         raise RuntimeError("Coding Agent proposal did not retain the host write allowlist")
     run_id = proposal["id"]
     page.get_by_role("button", name="Approve scope and start execution").click()
-    page.wait_for_function(
-        """async (runId) => {
-            const response = await fetch('/api/coding-runs/' + runId);
-            if (!response.ok) return false;
-            const detail = await response.json();
-            return detail.status === 'succeeded';
-        }""",
-        arg=run_id,
-        timeout=45_000,
-    )
-    run_detail = page.evaluate(
-        """async (runId) => {
-            const response = await fetch('/api/coding-runs/' + runId);
-            return await response.json();
-        }""",
-        run_id,
-    )
+    deadline = time.monotonic() + 45
+    run_detail = None
+    while time.monotonic() < deadline:
+        run_detail = page.evaluate(
+            """async (runId) => {
+                const response = await fetch('/api/coding-runs/' + runId);
+                return await response.json();
+            }""",
+            run_id,
+        )
+        if run_detail.get("status") in {"succeeded", "failed", "rejected", "interrupted"}:
+            break
+        page.wait_for_timeout(250)
+    if run_detail is None or run_detail.get("status") != "succeeded":
+        raise RuntimeError(
+            f"Coding Agent did not complete successfully: "
+            f"status={(run_detail or {}).get('status')!r}; "
+            f"phase={(run_detail or {}).get('phase')!r}; "
+            f"report={(run_detail or {}).get('report')!r}"
+        )
     changed = (repository / "src" / "app.py").read_text(encoding="utf-8")
     if changed.strip() != "value = 2":
         raise RuntimeError(
