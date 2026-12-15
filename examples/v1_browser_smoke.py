@@ -1,0 +1,317 @@
+"""Run a real Chromium journey across Agent, MCP, Memory, Knowledge, Workflow, and Runs UI."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from uuid import uuid4
+
+from playwright.sync_api import Page, sync_playwright
+
+from agent_engineering.agent_console import AgentConsole, ConsoleServer
+from agent_engineering.models import Message, ToolCall
+
+
+class BrowserSmokeProvider:
+    """Deterministic provider that exercises the host-bound tools through the real UI."""
+
+    def complete(self, messages, tools=()) -> Message:
+        tool_names = {
+            item["function"]["name"] for item in tools
+            if item.get("type") == "function" and isinstance(item.get("function"), dict)
+        }
+        tool_results = [item.content for item in messages if item.role == "tool"]
+        if tool_results:
+            return Message(
+                role="assistant",
+                content="Browser smoke verified tool result: " + tool_results[-1],
+            )
+        if "mcp_inventory" in tool_names:
+            return Message(
+                role="assistant",
+                tool_calls=(ToolCall(
+                    "browser-mcp-" + uuid4().hex,
+                    "mcp_inventory",
+                    {"sku": "SKU-42"},
+                ),),
+            )
+        if "knowledge_search" in tool_names:
+            return Message(
+                role="assistant",
+                tool_calls=(ToolCall(
+                    "browser-knowledge-" + uuid4().hex,
+                    "knowledge_search",
+                    {"query": "release policy"},
+                ),),
+            )
+        if "memory_search" in tool_names:
+            return Message(
+                role="assistant",
+                tool_calls=(ToolCall(
+                    "browser-memory-" + uuid4().hex,
+                    "memory_search",
+                    {"query": "release memory marker"},
+                ),),
+            )
+        prompt = next(
+            (item.content or "" for item in reversed(messages) if item.role == "user"), "",
+        )
+        return Message(role="assistant", content="Browser smoke completed: " + prompt)
+
+
+def _write_mcp_server(output: Path) -> tuple[Path, Path, Path]:
+    server = output / "mcp_server.py"
+    marker = output / "mcp_calls.txt"
+    config = output / "mcp.json"
+    server.write_text(
+        "\n".join([
+            "from pathlib import Path",
+            "from mcp.server.fastmcp import FastMCP",
+            "",
+            "app = FastMCP('M6-E Browser Smoke')",
+            "",
+            "@app.tool()",
+            "def inventory(sku: str) -> dict:",
+            f"    Path({str(marker)!r}).write_text(sku, encoding='utf-8')",
+            "    return {'sku': sku, 'available': 7}",
+            "",
+            "app.run()",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    config.write_text(json.dumps({
+        "command": sys.executable,
+        "args": [str(server)],
+        "timeout": 10,
+        "tools": {
+            "mcp_inventory": {
+                "name": "inventory",
+                "description": "Look up inventory availability for a SKU.",
+                "schema": {
+                    "type": "object",
+                    "properties": {"sku": {"type": "string", "maxLength": 24}},
+                    "required": ["sku"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+    }), encoding="utf-8")
+    return server, marker, config
+
+
+def _create_agent(page: Page, base_url: str, name: str, instructions: str, tool: str) -> str:
+    page.goto(base_url + "/")
+    page.get_by_label("Agent name").fill(name)
+    page.get_by_label("Instructions").fill(instructions)
+    page.locator(f'input[name="tools"][value="{tool}"]').check()
+    page.get_by_role("button", name="Register agent").click()
+    page.locator("#agents option").filter(has_text=name).wait_for(timeout=10_000)
+    agent_id = page.locator("#agents").input_value()
+    if len(agent_id) != 32:
+        raise RuntimeError(f"Agent Console did not select the newly created Agent: {name}")
+    return agent_id
+
+
+def _run_agent(page: Page, base_url: str, agent_id: str, prompt: str, marker: str) -> str:
+    page.goto(base_url + "/")
+    page.locator("#agents").select_option(agent_id)
+    page.locator("#prompt").fill(prompt)
+    page.locator("#run-button").click()
+    page.wait_for_function(
+        "() => document.querySelector('#progress').textContent.includes('completed')",
+        timeout=30_000,
+    )
+    result = page.locator("#result").inner_text()
+    if marker not in result:
+        raise RuntimeError(f"Agent UI result did not contain expected evidence: {marker}")
+    return result
+
+
+def _knowledge_journey(page: Page, base_url: str) -> None:
+    page.goto(base_url + "/knowledge")
+    page.locator("#title").fill("M6-E Release Policy")
+    page.locator("#content").fill(
+        "The M6-E release policy requires a verified inventory record and an auditable approval."
+    )
+    page.get_by_role("button", name="Save document").click()
+    page.locator("#count").filter(has_text="1 / 200 documents").wait_for(timeout=10_000)
+    page.locator("#query").fill("release policy")
+    page.locator("#search").click()
+    page.locator("#results").get_by_text("M6-E Release Policy").wait_for(timeout=10_000)
+
+
+def _memory_journey(page: Page, base_url: str, agent_id: str) -> None:
+    page.goto(base_url + "/")
+    page.locator("#agents").select_option(agent_id)
+    page.locator("#memory-content").fill(
+        "M6-E release memory marker: the browser journey is using the candidate Agent."
+    )
+    page.locator("#memory-source").fill("M6-E browser smoke")
+    page.locator("#memory-save").click()
+    page.get_by_text("Memory saved.").wait_for(timeout=10_000)
+    page.locator("#memory-query").fill("release memory marker")
+    page.locator("#memory-search-form button").click()
+    page.locator("#memory-list").get_by_text("M6-E release memory marker").wait_for(
+        timeout=10_000,
+    )
+
+
+def _workflow_journey(
+    page: Page, base_url: str, inventory_agent: str, knowledge_agent: str,
+) -> str:
+    page.goto(base_url + "/workflows")
+    page.locator("#name").fill("M6-E Cross-Agent Release Workflow")
+    page.locator(".agent").nth(0).select_option(f"{inventory_agent}:1")
+    page.locator(".title").nth(0).fill("Inspect inventory")
+    page.locator(".dependencies").nth(0).fill("")
+    page.locator("#add-step").click()
+    page.locator(".agent").nth(1).select_option(f"{knowledge_agent}:1")
+    page.locator(".title").nth(1).fill("Verify release policy")
+    page.locator(".dependencies").nth(1).fill("step1")
+    page.locator("#save").click()
+    page.locator("#saved option").filter(
+        has_text="M6-E Cross-Agent Release Workflow",
+    ).wait_for(timeout=10_000)
+    page.locator("#goal").fill("Verify the release candidate using the two specialist Agents.")
+    page.locator("#start").click()
+    page.wait_for_function(
+        "() => document.querySelector('#run-status').textContent.includes('succeeded')",
+        timeout=45_000,
+    )
+    final = page.locator("#final-result").inner_text()
+    if "available" not in final.lower() or "release" not in final.lower():
+        raise RuntimeError("Cross-Agent Workflow did not combine inventory and policy results")
+    page.locator("#trace-spans").wait_for(timeout=10_000)
+    trace = page.locator("#trace-spans").inner_text()
+    if not trace.strip() or "No trace spans" in trace:
+        raise RuntimeError("Workflow trace was not rendered in the browser")
+    return final
+
+
+def _runs_journey(page: Page, base_url: str) -> str:
+    page.goto(base_url + "/runs")
+    page.locator("#runs tr[data-run]").first.wait_for(timeout=15_000)
+    table = page.locator("#runs").inner_text()
+    if "Agent" not in table or "Workflow" not in table:
+        raise RuntimeError("Unified Runs page did not show both Agent and Workflow executions")
+    page.locator("#runs tr[data-run]").filter(has_text="Workflow").first.click()
+    page.locator("#detail-status").filter(has_text="Workflow").wait_for(timeout=10_000)
+    return table
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    repo = Path(__file__).resolve().parents[1]
+    output = args.output.resolve()
+    if output.is_relative_to(repo) or output.exists():
+        parser.error("output must be a new directory outside the checkout")
+    if Path(sys.prefix).resolve() == Path(sys.base_prefix).resolve():
+        parser.error("run from an isolated virtual environment with Playwright and MCP installed")
+    output.mkdir(parents=True, exist_ok=False)
+    data = output / "agent-data"
+    _, marker, mcp_config = _write_mcp_server(output)
+    console = AgentConsole(
+        data, BrowserSmokeProvider, profile="m6-e-browser-smoke", model="offline",
+        mcp_config=mcp_config,
+    )
+    stop = threading.Event()
+    report: dict = {"checks": {}}
+    with ConsoleServer(0, console) as server:
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        agent_worker = threading.Thread(target=console.run_worker, args=(stop,), daemon=True)
+        workflow_worker = threading.Thread(
+            target=console.run_workflows, args=(stop,), daemon=True,
+        )
+        server_thread.start()
+        agent_worker.start()
+        workflow_worker.start()
+        base_url = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                page = browser.new_page()
+                page.set_default_timeout(10_000)
+                page.goto(base_url + "/")
+                page.get_by_role("heading", name="Agent Console").wait_for()
+                report["checks"]["agent_console_loaded"] = True
+
+                inventory_agent = _create_agent(
+                    page, base_url, "Inventory Agent",
+                    "Use the registered MCP inventory tool for stock questions.",
+                    "mcp_inventory",
+                )
+                knowledge_agent = _create_agent(
+                    page, base_url, "Policy Agent",
+                    "Use the shared Knowledge Base to answer policy questions.",
+                    "knowledge_search",
+                )
+                memory_agent = _create_agent(
+                    page, base_url, "Memory Agent",
+                    "Use private Agent memory when asked about saved project facts.",
+                    "memory_search",
+                )
+                report["checks"]["three_agents_registered"] = True
+
+                _knowledge_journey(page, base_url)
+                report["checks"]["knowledge_document_saved_and_searchable"] = True
+                _memory_journey(page, base_url, memory_agent)
+                report["checks"]["agent_memory_saved_and_searchable"] = True
+
+                mcp_result = _run_agent(
+                    page, base_url, inventory_agent, "MCP: inspect SKU-42", "SKU-42",
+                )
+                if not marker.exists() or marker.read_text("utf-8") != "SKU-42":
+                    raise RuntimeError("MCP stdio server did not receive the browser-triggered call")
+                report["checks"]["mcp_stdio_tool_executed"] = True
+                report["mcp_agent_result"] = mcp_result
+
+                knowledge_result = _run_agent(
+                    page, base_url, knowledge_agent,
+                    "Knowledge: verify the release policy", "M6-E Release Policy",
+                )
+                report["checks"]["knowledge_bound_agent_retrieved_source"] = True
+                report["knowledge_agent_result"] = knowledge_result
+
+                memory_result = _run_agent(
+                    page, base_url, memory_agent,
+                    "Memory: retrieve the saved release marker", "M6-E release memory marker",
+                )
+                report["checks"]["memory_bound_agent_retrieved_private_memory"] = True
+                report["memory_agent_result"] = memory_result
+
+                workflow_result = _workflow_journey(
+                    page, base_url, inventory_agent, knowledge_agent,
+                )
+                report["checks"]["multi_agent_workflow_and_trace"] = True
+                report["workflow_result"] = workflow_result
+
+                runs_table = _runs_journey(page, base_url)
+                report["checks"]["unified_runs_shows_agent_and_workflow"] = True
+                report["runs_table"] = runs_table
+                report["chromium_version"] = browser.version
+                browser.close()
+            report["status"] = "passed"
+        except Exception as exc:
+            report.update(status="failed", error=f"{type(exc).__name__}: {exc}")
+        finally:
+            stop.set()
+            server.shutdown()
+            server_thread.join(timeout=5)
+            agent_worker.join(timeout=10)
+            workflow_worker.join(timeout=10)
+    payload = json.dumps(report, indent=2, ensure_ascii=True)
+    (output / "report.json").write_text(payload + "\n", encoding="utf-8")
+    print(payload)
+    return int(report["status"] != "passed")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
