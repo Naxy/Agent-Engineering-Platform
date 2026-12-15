@@ -361,7 +361,7 @@ class CodingTaskConsole:
                 ("run_status", run_status),
                 ("phase", phase),
                 ("changed_path_count", len((report or {}).get("changed_paths", ()))),
-                ("validation_result_count", len((report or {}).get("validation_results", ()))),
+                ("validation_count", len((report or {}).get("validation_results", ()))),
                 ("failure_stage", (report or {}).get("failure_stage")),
                 ("failure_category", (report or {}).get("failure_category")),
             ),
