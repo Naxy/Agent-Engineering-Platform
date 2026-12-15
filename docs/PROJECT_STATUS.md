@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-15
-- 本次核对的远端 main：`7d2a548`（PR #169–#174 已合入；Agent Console 共享租户预算、Workflow 任务租约扣减、预算 UI/审计、全量 SQLite 备份恢复和真实 Chromium 产品旅程均有 CI 证据）；M6-E 验收记录已同步至 `f44ca7a`、`7d2a548`。M6-E 综合验收仍在进行。
+- 本次核对的远端 main：`437afc1`（产品代码基线 `7d2a548`；PR #169–#174 已合入；Agent Console 共享租户预算、Workflow 任务租约扣减、预算 UI/审计、全量 SQLite 备份恢复和真实 Chromium 产品旅程均有 CI 证据）；M6-E 验收与预算运行手册已同步。M6-E 综合验收仍在进行。
 - 当前目标：M6 / Agent Engineering Platform V1.0 产品交付；以真实产品能力和端到端验收为完成标准。
 
 ## 当前项目状态（权威快照）
