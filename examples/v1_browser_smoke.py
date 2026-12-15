@@ -539,7 +539,7 @@ def main() -> int:
             backup_result = backup_agent_console_data(data, backup)
             restore_result = restore_agent_console_backup(backup, restored_data)
             restored_console = AgentConsole(
-                restored_data, BrowserSmokeProvider, profile="m6-e-browser-smoke",
+                restored_data, BrowserSmokeProvider, profile="m7-coding-browser-smoke",
                 model="offline", mcp_config=mcp_config, budget_config=budget_config,
                 tenant_id="m6-e-browser-smoke-tenant",
             )
