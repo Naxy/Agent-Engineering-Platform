@@ -321,14 +321,17 @@ class CodingTaskConsole:
     def _append_trace_once(self, span: TraceSpan) -> None:
         if self.trace_store is None:
             return
-        if any(existing.span_id == span.span_id for existing in self.trace_store.get_trace(
-            span.trace_id,
-        )):
-            return
         try:
+            if any(
+                existing.span_id == span.span_id
+                for existing in self.trace_store.get_trace(span.trace_id)
+            ):
+                return
             self.trace_store.append(span)
         except TraceConflict:
             return
+        except Exception:
+            _LOG.exception("Could not persist Coding Agent trace span")
 
     def _append_terminal_trace(
         self, run_id: str, run_status: str, phase: str, repository: dict,
@@ -339,9 +342,13 @@ class CodingTaskConsole:
         }:
             return
         now = datetime.now(UTC).isoformat()
+        try:
+            spans = self.trace_store.get_trace(run_id)
+        except Exception:
+            _LOG.exception("Could not read Coding Agent trace for terminal run")
+            return
         approval = next(
-            (span for span in self.trace_store.get_trace(run_id)
-             if span.span_id == self._span_id(run_id, "approval")),
+            (span for span in spans if span.span_id == self._span_id(run_id, "approval")),
             None,
         )
         started = approval.ended_at if approval and approval.ended_at else (
