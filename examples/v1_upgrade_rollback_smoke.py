@@ -32,8 +32,14 @@ def _api(url: str, path: str, body: dict | None = None, *, token: str = "") -> d
     request = Request(url + path, data, {
         "Content-Type": "application/json", "X-Console-Token": token,
     })
-    with urlopen(request, timeout=10) as reply:
-        return json.load(reply)
+    try:
+        with urlopen(request, timeout=10) as reply:
+            return json.load(reply)
+    except HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")[:400]
+        raise RuntimeError(
+            f"{path} returned HTTP {error.code}: {detail}"
+        ) from error
 
 
 def _token(url: str) -> str:
@@ -167,7 +173,7 @@ def main() -> int:
             )
         database_dir.mkdir()
         baseline_prompt = "baseline state before upgrade"
-        baseline_run_id = "upgrade-rollback-baseline"
+        baseline_run_id = hashlib.sha256(b"upgrade-rollback-baseline").hexdigest()[:32]
         with _console(baseline_python, output, database_dir, "baseline-before-upgrade") as url:
             token = _token(url)
             baseline_agent = _api(url, "/api/agents", {
@@ -182,7 +188,7 @@ def main() -> int:
             baseline_result = _await_output(url, endpoint, baseline_run_id, baseline_prompt)
 
         candidate_prompt = "candidate state after upgrade"
-        candidate_run_id = "upgrade-rollback-candidate"
+        candidate_run_id = hashlib.sha256(b"upgrade-rollback-candidate").hexdigest()[:32]
         with _console(candidate_python, output, database_dir, "candidate-upgrade") as url:
             agents_after_upgrade = _api(url, "/api/agents")
             reopened_baseline = _api(
