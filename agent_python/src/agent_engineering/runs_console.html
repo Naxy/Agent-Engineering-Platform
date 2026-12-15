@@ -88,11 +88,13 @@ async function inspect(item){
  byId("detail").textContent=JSON.stringify(detail,null,2);
  renderCodingApproval(item,detail);
  const trace=byId("trace");
- if(item.type!=="Workflow"||!detail.execution_id){
-  trace.textContent="Trace is available for completed Workflow runs only.";
+ const traceId=item.type==="Workflow"?detail.execution_id:
+  item.type==="Coding Agent"?detail.trace_id:null;
+ if(!traceId){
+  trace.textContent="Trace is available for completed Workflow and Coding Agent runs only.";
   return;
  }
- const spans=await api("/api/traces/"+detail.execution_id);if(current!==generation)return;
+ const spans=await api("/api/traces/"+traceId);if(current!==generation)return;
  if(!spans.length){trace.textContent="No trace spans recorded for this run.";return;}
  trace.replaceChildren(...spans.map(span=>{
   const entry=document.createElement("section");
