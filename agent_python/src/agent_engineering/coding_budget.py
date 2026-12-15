@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 
 from agent_engineering.models import Message
 from agent_engineering.provider import LLMProvider
