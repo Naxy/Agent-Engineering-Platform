@@ -114,7 +114,7 @@ def test_agent_console_versions_share_one_tenant_and_agent_budget(tmp_path):
     assert [event["sequence"] for event in summary["events"]] == [
         event.sequence for event in all_events[-2:]
     ]
-    assert any(event["event_type"] == "reject" for event in all_events)
+    assert any(event.event_type == "reject" for event in all_events)
 
 
 def test_workflow_steps_use_same_tenant_budget_without_forging_worker_lease(tmp_path):
