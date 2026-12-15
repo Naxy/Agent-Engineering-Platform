@@ -209,6 +209,7 @@ class CodingTaskConsole:
             span_id=self._span_id(run_id, "plan"),
             name="coding_agent.plan",
             kind=SpanKind.TASK,
+            parent_span_id=self._span_id(run_id, "root"),
             status=SpanStatus.OK,
             started_at=trace_started_at,
             ended_at=datetime.now(UTC).isoformat(),
