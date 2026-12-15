@@ -25,7 +25,7 @@
 | Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
 | Runtime | Durable Worker 同库预算账本、宿主定价/估算/租户策略、fenced admission/settlement；Spring 只读租户审计 API；版本化策略变更；PR #169 已在干净 wheel + Spring JAR 上跑通 Spring 认证租户提交、Worker 预算准入/结算和审计 | PARTIAL：当前端到端证据覆盖 Spring + Durable Worker；Agent Console 本身尚未接入持久化预算，且仍需在统一 RC 浏览器旅程中验证恢复、租户隔离和权限边界 |
 | 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | 合入 main 后在发布候选包复测 |
-| 发布和演示 | PR #169/#170 的 CI 从干净源码构建 wheel、安装到隔离 venv、Maven verify 构建 Spring JAR；Spring 租户预算 smoke、Agent Console 幂等/重启、Coding Agent 回放、SQLite 备份恢复均通过 | 当前 main 的统一 Chrome 浏览器旅程、全产品候选包升级/回滚；形成同一 RC SHA 的完整证据 |
+| 发布和演示 | PR #169/#170/#171 的 CI 已覆盖干净 wheel/JAR 构建、预算 E2E、Agent Console、Coding Agent、备份恢复，以及 baseline/candidate wheel 间 Agent Console SQLite 数据升级/回滚可读性 | 当前 main 的统一 Chrome 浏览器旅程、Workflow/Multi-Agent/MCP/Memory-RAG 的用户可见旅程，以及所有持久化子系统的全产品升级/回滚；形成同一 RC SHA 的完整证据 |
 
 
 ## 本地测试
@@ -147,3 +147,11 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - 预算端到端数据见前一节 PR #169：1 request、8 input tokens、5 output tokens、13 cost units；1 个 settled reservation；两类 ledger verification 均 0 findings。
 - 该 CI 是可复现的安装包/HTTP/运行与恢复冒烟，不是 Chrome UI 验收，也不覆盖 Workflow/Multi-Agent/MCP/Memory-RAG 的完整浏览器操作。V1.0 仍需在同一个候选 SHA 上完成八项能力的统一浏览器旅程、升级和回滚。
 - CI：[Spring Host Quality #49429837536](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49429837536)；[Python Quality #49429837569](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49429837569)。
+## M6-E 增量：Agent Console wheel 升级与回滚（PR #171，2026-12-15）
+
+- PR #171 已合入 main，合并提交 `4d5177f855fb751b167ca4ae049ad67eb4a1885d`。受测 PR merge SHA `9ca7f53db61f32bd488edf2dc782a382f3c4d153`，基线 SHA `2129e5d4e5fbc5f0552ee22c1662101afe7df467`。
+- 两个版本 wheel 分别安装在隔离 venv，共用同一份 SQLite 数据目录。baseline 写入 Agent + 完成运行；candidate 可读并继续写入；回滚到 baseline 后仍可读 baseline 与 candidate 两套 Agent/运行状态。两项断言均为 true。
+- Wheel SHA-256：baseline `ca011588db4fad65c76f92ee4c116bae0e29d810ea606d85861227bc9e53f64c`；candidate `f30e621630ab70f71bc06059e93460694d8bc5f39875b9b0d38e046a384b3601`。
+- Spring Host Quality 与 Python Quality 均通过。完整链路包括 Maven verify、Spring 预算 E2E、Agent Console/Coding Agent/备份恢复冒烟，以及升级/回滚冒烟。
+- 该证据只覆盖 Agent Console 当前 SQLite 持久化数据兼容，不等于 Workflow、Multi-Agent、Memory/RAG、MCP 或未来迁移的全产品回滚验收。八项能力统一 Chrome 浏览器旅程仍待完成。
+- CI：[Spring Host Quality #49431671331](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49431671331)；[Python Quality #49431671315](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49431671315)。
