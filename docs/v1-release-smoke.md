@@ -89,3 +89,17 @@ Spring Host Quality 在构建候选 wheel 并安装到隔离虚拟环境后，�
 - SQLite 备份恢复：原运行从 `pending` 恢复为 `completed`，attempts 为 1，unresolved operations 为 0，最终报告已持久化，源库未变化。
 - 同一 Spring Host Quality job 先通过 Spring 租户预算端到端 smoke，再通过本节完整发布冒烟；Python Quality 与 Spring Host Quality 均通过。见 [Spring Host Quality #49429837536](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49429837536) 和 [Python Quality #49429837569](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49429837569)。
 - 该证据是安装包、Agent Console HTTP、Coding Agent 和数据库恢复验收，不是 Chrome 浏览器交互验收；Workflow/Multi-Agent/MCP/Memory-RAG 的统一浏览器旅程及全产品升级/回滚仍待完成。
+## M6-E wheel 升级与回滚演练
+
+新增 `examples/v1_upgrade_rollback_smoke.py`。脚本以当前候选提交的第一父提交为基线，
+从两个 Git 源码树分别构建 baseline/candidate wheel，并安装到两个独立虚拟环境。
+两个版本先后启动 Agent Console，但始终共用同一份 checkout 外 SQLite 数据目录：
+
+1. baseline 版本创建 Agent 并完成一条运行。
+2. candidate 版本启动后读取 baseline 的 Agent 定义和已完成运行，再创建并完成另一条运行。
+3. 关闭 candidate，使用 baseline 版本模拟回滚；确认 baseline 既能读取原始运行，也能读取 candidate 写入的 Agent 定义和运行结果。
+
+报告记录两个 wheel 的 SHA-256、基线和候选 Git SHA，以及升级读取和回滚读取结果。
+工作流先完整获取 Git 历史，以便在干净 checkout 中检出第一父提交。该演练覆盖 Agent Console
+当前持久化 SQLite 状态兼容，不代表所有产品子系统或未来数据库迁移均已验证；破坏性迁移
+和生产回滚仍需独立验收。
