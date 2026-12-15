@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import threading
 from urllib.request import Request, urlopen
@@ -109,8 +110,6 @@ def test_runs_console_exposes_authenticated_coding_intake_and_approval(tmp_path)
         try:
             with urlopen(address + "/runs", timeout=5) as response:
                 page = response.read().decode()
-            import re
-
             token = re.search(r'const CONSOLE_TOKEN="([a-f0-9]{64})"', page)[1]
 
             def request(path, body=None, method="GET"):
