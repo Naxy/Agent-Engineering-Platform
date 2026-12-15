@@ -1,0 +1,56 @@
+# Agent Console shared tenant budget (V1.0)
+
+## Scope
+
+The standalone Agent Console uses one host-owned tenant budget shared by every Agent definition version. The same tenant root is used by direct Agent runs and Multi-Agent Workflow steps. Agent versions of the same immutable Agent ID share one Agent account; different Agents have separate child accounts beneath the shared tenant.
+
+Demo mode remains explicitly unmetered. Real-provider mode must be started with a host-owned budget configuration and tenant ID; it fails closed if either is missing or invalid.
+
+## Configure and start
+
+1. Copy `examples/durable-worker-budget.example.json` to a private local file such as `budget.json`.
+2. Set `model` to the exact provider model name configured in the environment file.
+3. Set input/output prices to the provider's current published prices, and choose token estimates, request/token/cost limits, and the concurrent request limit. Do not use placeholder pricing in a real deployment.
+4. Keep the budget file outside source control and restrict it to the local operator. The file contains policy, not API credentials.
+5. Start the Console with an explicit tenant identity:
+
+```bash
+python -m agent_engineering.agent_console \
+  --data ./agent-data \
+  --env-file ./.env \
+  --budget-config ./budget.json \
+  --tenant-id your-tenant-id \
+  --actor-id local-operator
+```
+
+The tenant and actor are host arguments. They are never accepted from Agent prompts, model output, or the run submission payload. The Console is a single-operator local host; do not expose its loopback HTTP server as a multi-user tenant API.
+
+## Shared durable database
+
+`agent-runtime.sqlite` is the common durability boundary for:
+
+- Agent checkpoints, Worker leases, and tool execution ledger;
+- Workflow task plans, task leases, and fencing counters;
+- Persistent budget accounts, reservations, settlements, and append-only budget events;
+- Host-owned run-to-Agent identity bindings.
+
+Per-Agent-version run queues remain in their existing version-specific SQLite files. Workflow definitions, workflow run metadata, and workflow traces remain in `workflows.sqlite`. A host-owned run-owner registry enforces globally unique run IDs before they enter the shared checkpoint/lease namespace.
+
+On startup, the Console performs a non-destructive, idempotent migration of known checkpoint, lease, tool-ledger, and Workflow task tables from legacy per-version databases and `workflows.sqlite` into `agent-runtime.sqlite`. Source files are retained. The migration validates table layouts, copies rows transactionally, supports composite primary keys, and aborts on incompatible schemas or conflicting rows. Back up the complete data directory before upgrading. Do not manually delete legacy files after migration until the backup and recovery procedure has been verified.
+
+## Fencing and recovery
+
+- Direct Agent provider calls reserve and settle against the same SQLite database that contains the active Worker lease. The budget store verifies the current lease in its write transaction.
+- Workflow provider calls execute under the Multi-Agent task lease. The task lease guard and budget ledger share the same SQLite database; reservation and settlement re-check that guard.
+- Provider attempt IDs are deterministic for a run/route/turn. If a provider call may have been dispatched but usage evidence is missing, the reservation remains outcome-unknown and automatic duplicate dispatch is refused. Reconciliation is required; the Console does not silently release or charge an invented amount.
+- The configured estimates are admission holds. Actual provider usage is committed when valid usage metadata is returned. Unknown usage remains visible as an unresolved reservation.
+
+## Console visibility and policy changes
+
+The Agent Console's **Tenant budget** section and `GET /api/budget` endpoint show the configured model, policy limits, committed/reserved/remaining usage, and recent immutable budget events. The endpoint is read-only.
+
+Policy is deliberately not editable through the browser. Change the host-owned budget policy through the existing authorized budget administration workflow with an expected account version; changing the JSON file alone after initialization causes a policy-fingerprint mismatch and dispatch fails closed. Keep the model and pricing aligned with the actual provider configuration.
+
+## V1.0 acceptance evidence
+
+The Spring Host Quality Chromium journey runs a deterministic local provider with valid usage metadata and a local MCP stdio server. It verifies that Agent and Workflow provider calls are charged to one tenant root and that the browser can read the resulting budget summary and audit events. Separate tests cover cross-version shared limits, host-owned run identity, task-lease fencing, policy identity, restart persistence, and non-destructive migration of Agent and Workflow state.
