@@ -440,7 +440,10 @@
       "Model: " + budget.model,
       "Tenant: " + budget.tenant_account_id,
       "Policy version: " + budget.account_version,
-      "Limits: " + JSON.stringify(budget.policy.limits),
+      "Model request limit: " + (budget.policy.limits.model_requests ?? "Unlimited"),
+      "Input token limit: " + (budget.policy.limits.input_tokens ?? "Unlimited"),
+      "Output token limit: " + (budget.policy.limits.output_tokens ?? "Unlimited"),
+      "Cost limit: " + cost(budget.policy.limits.cost_units),
       "Concurrent limit: " + (budget.policy.concurrent_limit ?? "Unlimited"),
       "Committed cost: " + cost(usage.committed.cost_units),
       "Reserved cost: " + cost(usage.reserved.cost_units),
@@ -449,7 +452,9 @@
       "Reserved requests: " + usage.reserved.model_requests,
       "Remaining requests: " + (usage.remaining.model_requests ?? "Unlimited"),
       "Committed input/output tokens: " + usage.committed.input_tokens + " / " +
-        usage.committed.output_tokens
+        usage.committed.output_tokens,
+      "Reserved input/output tokens: " + usage.reserved.input_tokens + " / " +
+        usage.reserved.output_tokens
     ];
     status.textContent = "Persistent tenant budget enabled.";
     summary.textContent = rows.join("\n");
