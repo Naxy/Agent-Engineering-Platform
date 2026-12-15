@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
+
 import pytest
 
-from agent_engineering.agent_console import AgentConsole
+from agent_engineering.agent_console import AgentConsole, export_legacy_runtime_state
 from agent_engineering.budget_host import BudgetConfigurationError, BudgetHostConfig
 from agent_engineering.budget_models import BudgetAmounts
 from agent_engineering.checkpoint import (
@@ -22,6 +24,7 @@ from agent_engineering.models import Message
 from agent_engineering.budget_store import BudgetReservationRejected, task_budget_lease
 from agent_engineering.token_usage import TokenUsage
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
+from agent_engineering.queue import SQLiteRunQueue
 from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.worker import SQLiteWorkerLeaseStore
 from agent_engineering.console_workflows import WorkflowConsole
@@ -206,7 +209,7 @@ def test_legacy_per_version_runtime_state_is_migrated_once_and_preserved(tmp_pat
     assert console.runtime_lease_store.load(run_id) == lease
     assert console.workflows.store.load("legacy-workflow-plan") is not None
     assert console.workflows.store.is_current(task_lease)
-    with SQLiteExecutionLedger(console.runtime_database)._connect() as db:
+    with closing(SQLiteExecutionLedger(console.runtime_database)._connect()) as db:
         assert db.execute(
             "SELECT status FROM tool_executions WHERE idempotency_key = ?",
             ("idempotency-1",),
@@ -227,3 +230,62 @@ def test_legacy_per_version_runtime_state_is_migrated_once_and_preserved(tmp_pat
         tmp_path, Provider, profile="migration-test", model="qwen-plus",
     )
     assert restarted.runtime_checkpoint_store.load(run_id).messages[0].content == "resumed"
+
+
+def test_rollback_export_restores_agent_and_workflow_state_without_moving_budget(
+    tmp_path,
+):
+    config_path = tmp_path / "budget.json"
+    write_config(config_path)
+    console = AgentConsole(
+        tmp_path, Provider, profile="rollback-export-test", model="qwen-plus",
+        budget_config=config_path, tenant_id="team-rollback",
+    )
+    definition = console._save("Export Agent", "Preserve run state.", ())
+    run_id = "9" * 32
+    console._bind_run_owner(run_id, definition.id, source="agent")
+    queue_database = console._database(definition)
+    SQLiteRunQueue(queue_database).submit(run_id, "rollback state")
+    console.runtime_checkpoint_store.save(AgentRunState(
+        run_id=run_id,
+        status=RunStatus.COMPLETED,
+        messages=(Message(role="user", content="rollback state"),),
+        current_turn=1,
+        output="candidate result",
+    ))
+    lease = console.runtime_lease_store.acquire(run_id, "candidate-worker", 30)
+    assert lease is not None
+    with tool_ledger_worker_lease(str(console.runtime_database), lease):
+        SQLiteExecutionLedger(console.runtime_database).start(ToolExecutionRecord(
+            run_id, "call-rollback", "rollback-tool-key", "calculator",
+            ToolExecutionStatus.RUNNING,
+        ))
+
+    plan = TaskPlan(
+        "rollback-workflow-plan", "workflow goal",
+        (Task("step1", "Inspect", "Inspect candidate state"),),
+    )
+    console.workflows.store.save(plan)
+    task_lease = console.workflows.store.acquire(
+        plan.plan_id, "step1", "candidate-workflow-worker", 30,
+    )
+    assert task_lease is not None
+
+    report = export_legacy_runtime_state(tmp_path)
+    assert report["rollback_read_only"] is True
+    assert report["budget_ledger_retained_in_shared_runtime"] is True
+
+    restored = SQLiteFencedCheckpointStore(queue_database).load(run_id)
+    assert restored is not None
+    assert restored.output == "candidate result"
+    assert SQLiteWorkerLeaseStore(queue_database).load(run_id) == lease
+    with closing(SQLiteExecutionLedger(queue_database)._connect()) as db:
+        assert db.execute(
+            "SELECT status FROM tool_executions WHERE idempotency_key = ?",
+            ("rollback-tool-key",),
+        ).fetchone()[0] == "running"
+
+    legacy_workflows = SQLiteTaskExecutionStore(tmp_path / "workflows.sqlite")
+    assert legacy_workflows.load(plan.plan_id) is not None
+    assert legacy_workflows.is_current(task_lease)
+    assert (tmp_path / ".agent-console-rollback-export.json").is_file()
