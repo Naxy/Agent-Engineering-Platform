@@ -204,6 +204,7 @@ def main() -> int:
 
         with _console(baseline_python, output, database_dir, "baseline-after-rollback") as url:
             agents_after_rollback = _api(url, "/api/agents")
+            agents_by_id = {item.get("id"): item for item in agents_after_rollback}
             restored_baseline = _api(
                 url, f"/api/agents/{baseline_agent['id']}/runs/{baseline_run_id}",
             )
@@ -211,7 +212,9 @@ def main() -> int:
                 url, f"/api/agents/{candidate_agent['id']}/runs/{candidate_run_id}",
             )
             if (
-                agents_after_rollback != [baseline_agent, candidate_agent]
+                len(agents_by_id) != 2
+                or agents_by_id.get(baseline_agent["id"]) != baseline_agent
+                or agents_by_id.get(candidate_agent["id"]) != candidate_agent
                 or restored_baseline != baseline_result
                 or restored_candidate != candidate_result
             ):
