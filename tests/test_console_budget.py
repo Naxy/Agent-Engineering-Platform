@@ -107,10 +107,14 @@ def test_agent_console_versions_share_one_tenant_and_agent_budget(tmp_path):
     assert root.committed == BudgetAmounts(1, 12, 8, 28)
     assert provider.calls == 1
 
-    summary = bindings.summary()
+    summary = bindings.summary(event_limit=2)
     assert summary["usage"]["committed"]["model_requests"] == 1
     assert summary["usage"]["remaining"]["model_requests"] == 0
-    assert any(event["event_type"] == "reject" for event in summary["events"])
+    all_events = bindings.store.list_events(scope, limit=100)
+    assert [event["sequence"] for event in summary["events"]] == [
+        event.sequence for event in all_events[-2:]
+    ]
+    assert any(event["event_type"] == "reject" for event in all_events)
 
 
 def test_workflow_steps_use_same_tenant_budget_without_forging_worker_lease(tmp_path):
