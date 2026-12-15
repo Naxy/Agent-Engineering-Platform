@@ -49,7 +49,10 @@ def _await_output(url: str, endpoint: str, run_id: str, prompt: str) -> dict:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         result = _api(url, f"{endpoint}/{run_id}")
-        if result.get("status") == "completed" and result.get("output") == f"Demo response: {prompt}":
+        if (
+            result.get("status") == "completed"
+            and result.get("output") == f"Demo response: {prompt}"
+        ):
             return result
         if result.get("status") in {"completed", "dead"}:
             raise RuntimeError(f"unexpected persisted run state: {result}")
@@ -154,7 +157,10 @@ def main() -> int:
         )
         baseline_python = _venv_python(baseline_venv)
         candidate_python = _venv_python(candidate_venv)
-        for python, wheel in ((baseline_python, baseline_wheel), (candidate_python, candidate_wheel)):
+        for python, wheel in (
+            (baseline_python, baseline_wheel),
+            (candidate_python, candidate_wheel),
+        ):
             subprocess.run(
                 [str(python), "-m", "pip", "install", str(wheel)],
                 check=True, timeout=180, capture_output=True, text=True,
@@ -209,7 +215,9 @@ def main() -> int:
                 or restored_baseline != baseline_result
                 or restored_candidate != candidate_result
             ):
-                raise RuntimeError("baseline rollback package could not read candidate durable state")
+                raise RuntimeError(
+                    "baseline rollback package could not read candidate durable state"
+                )
 
         report["checks"] = {
             "baseline_wheel_sha256": _sha256(baseline_wheel),
