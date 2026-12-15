@@ -121,9 +121,6 @@ class CodingAgentOrchestrator:
         approval: PlanApproval,
     ) -> CodingRunReport:
         """Execute approved tasks sequentially and validate with approved profiles."""
-        run_id = self._run_id(proposal.request)
-        if run_id is None:
-            return self._execute(proposal, approval)
         return self._execute(proposal, approval)
 
     def _execute(
@@ -131,7 +128,7 @@ class CodingAgentOrchestrator:
         proposal: CodingPlanProposal,
         approval: PlanApproval,
     ) -> CodingRunReport:
-        """Execute while the proposal's durable run context is bound."""
+        """Execute approved tasks sequentially and validate with approved profiles."""
         self._validate_approval(proposal, approval)
         task_outcomes: list[CodingTaskOutcome] = []
         previews: list[PatchPreview] = []
