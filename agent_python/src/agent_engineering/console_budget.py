@@ -261,7 +261,16 @@ class AgentConsoleBudgetBindings:
             key: None if limit is None else max(0, limit - used[key] - reserved[key])
             for key, limit in limits.items()
         }
-        events = self.store.list_events(self.scope, limit=event_limit)
+        with closing(self._connect()) as db:
+            latest_sequence = db.execute(
+                "SELECT COALESCE(MAX(sequence), 0) FROM budget_events "
+                "WHERE tenant_account_id = ?",
+                (self.scope.tenant_account_id,),
+            ).fetchone()[0]
+        after_sequence = max(0, latest_sequence - event_limit)
+        events = self.store.list_events(
+            self.scope, after_sequence=after_sequence, limit=event_limit,
+        )
         return {
             "enabled": True,
             "model": self.model,

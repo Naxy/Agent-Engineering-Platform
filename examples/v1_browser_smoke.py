@@ -154,9 +154,28 @@ def _create_agent(page: Page, base_url: str, name: str, instructions: str, tool:
     return agent_id
 
 
-def _run_agent(page: Page, base_url: str, agent_id: str, prompt: str, marker: str) -> str:
+def _create_agent_version(page: Page, base_url: str, agent_id: str) -> None:
     page.goto(base_url + "/")
     page.locator("#agents").select_option(agent_id)
+    page.get_by_role("button", name="Edit current version").click()
+    page.get_by_label("Instructions").fill(
+        "Use the registered MCP inventory tool and include the requested SKU in the answer."
+    )
+    page.get_by_role("button", name="Save new version").click()
+    page.locator('#version option[value="2"]').wait_for(state="attached", timeout=10_000)
+    page.locator("#version").select_option("2")
+    if page.locator("#version").input_value() != "2":
+        raise RuntimeError("Agent version 2 was not selected after creation")
+
+def _run_agent(
+    page: Page, base_url: str, agent_id: str, prompt: str, marker: str, *, version: str = "1",
+) -> str:
+    page.goto(base_url + "/")
+    page.locator("#agents").select_option(agent_id)
+    page.locator(f'#version option[value="{version}"]').wait_for(
+        state="attached", timeout=10_000,
+    )
+    page.locator("#version").select_option(version)
     page.locator("#prompt").fill(prompt)
     page.locator("#run-button").click()
     page.wait_for_function(
@@ -202,11 +221,11 @@ def _workflow_journey(
     page: Page, base_url: str, inventory_agent: str, knowledge_agent: str,
 ) -> str:
     page.goto(base_url + "/workflows")
-    page.locator(".agent option").filter(has_text="Inventory Agent").wait_for(
+    page.locator(f'.agent option[value="{inventory_agent}:2"]').wait_for(
         state="attached", timeout=10_000,
     )
     page.locator("#name").fill("M6-E Cross-Agent Release Workflow")
-    page.locator(".agent").nth(0).select_option(f"{inventory_agent}:1")
+    page.locator(".agent").nth(0).select_option(f"{inventory_agent}:2")
     page.locator(".title").nth(0).fill("Inspect inventory")
     page.locator(".dependencies").nth(0).fill("")
     page.locator("#add-step").click()
@@ -300,6 +319,8 @@ def main() -> int:
                     "memory_search",
                 )
                 report["checks"]["three_agents_registered"] = True
+                _create_agent_version(page, base_url, inventory_agent)
+                report["checks"]["agent_version_created"] = True
 
                 _knowledge_journey(page, base_url)
                 report["checks"]["knowledge_document_saved_and_searchable"] = True
@@ -308,6 +329,7 @@ def main() -> int:
 
                 mcp_result = _run_agent(
                     page, base_url, inventory_agent, "MCP: inspect SKU-42", "SKU-42",
+                    version="2",
                 )
                 if not marker.exists() or marker.read_text("utf-8") != "SKU-42":
                     raise RuntimeError(
@@ -348,6 +370,8 @@ def main() -> int:
                 )
                 if budget["usage"]["committed"]["model_requests"] < 5:
                     raise RuntimeError("Agent and Workflow provider calls were not budgeted")
+                if budget["usage"]["reserved"]["model_requests"] != 0:
+                    raise RuntimeError("budget reservations remain unresolved after the journey")
                 if not budget["events"]:
                     raise RuntimeError("Budget audit events were not exposed")
                 report["checks"]["shared_tenant_budget_and_audit"] = True
