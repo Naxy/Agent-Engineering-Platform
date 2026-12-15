@@ -14,6 +14,10 @@ from agent_engineering.checkpoint import (
     RunStatus,
     SQLiteFencedCheckpointStore,
 )
+from agent_engineering.console_backup import (
+    backup_agent_console_data,
+    restore_agent_console_backup,
+)
 from agent_engineering.console_budget import AgentConsoleBudgetBindings
 from agent_engineering.console_workflows import WorkflowConsole
 from agent_engineering.execution import (
@@ -256,6 +260,10 @@ def test_rollback_export_restores_agent_and_workflow_state_without_moving_budget
     lease = console.runtime_lease_store.acquire(run_id, "candidate-worker", 30)
     assert lease is not None
     with tool_ledger_worker_lease(str(console.runtime_database), lease):
+        console.persistent_budget.complete(
+            Provider(), (), (), run_id=run_id, route="agent", turn=1,
+            require_worker=True,
+        )
         SQLiteExecutionLedger(console.runtime_database).start(ToolExecutionRecord(
             run_id, "call-rollback", "rollback-tool-key", "calculator",
             ToolExecutionStatus.RUNNING,
@@ -289,6 +297,22 @@ def test_rollback_export_restores_agent_and_workflow_state_without_moving_budget
     assert legacy_workflows.load(plan.plan_id) is not None
     assert legacy_workflows.is_current(task_lease)
     assert (tmp_path / ".agent-console-rollback-export.json").is_file()
+
+    backup_path = tmp_path.parent / (tmp_path.name + "-backup")
+    restored_path = tmp_path.parent / (tmp_path.name + "-restored")
+    backup_result = backup_agent_console_data(tmp_path, backup_path)
+    restore_result = restore_agent_console_backup(backup_path, restored_path)
+    assert backup_result["database_count"] >= 4
+    assert restore_result["status"] == "restored"
+    restored_console = AgentConsole(
+        restored_path, Provider, profile="rollback-export-test", model="qwen-plus",
+        budget_config=config_path, tenant_id="team-rollback",
+    )
+    restored_budget = restored_console.budget_bindings.summary()
+    assert restored_budget["usage"]["committed"]["model_requests"] == 1
+    assert restored_budget["events"]
+    assert restored_console.runtime_checkpoint_store.load(run_id).output == "candidate result"
+    assert restored_console.workflows.store.load(plan.plan_id) is not None
 
 
 def test_shared_runtime_rejects_run_id_reuse_across_different_agents(tmp_path):
