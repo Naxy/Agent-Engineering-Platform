@@ -19,13 +19,13 @@
 | 能力 | 已有证据 | 待验收 |
 | --- | --- | --- |
 | Agent 生命周期 | 浏览器注册、绑定和运行，本地测试覆盖版本、取消和历史 | 在目标配置复测完整管理流程 |
-| Workflow 生命周期 | 浏览器建立依赖 DAG；进程崩溃恢复矩阵覆盖 TaskPlan 创建前、持久化后未关联、关联后未领取、步骤执行中租约过期、结果提交后外层收尾前；单次持久化结果发布 | 在 Release Candidate 浏览器旅程中复核用户可见状态与恢复结果 |
+| Workflow 生命周期 | 浏览器建立依赖 DAG；M6-E Chromium 实际创建并执行两 Agent 依赖 Workflow、查看 Trace、从 Unified Runs 打开；进程崩溃恢复矩阵覆盖 TaskPlan 创建前、持久化后未关联、关联后未领取、步骤执行中租约过期、结果提交后外层收尾前 | 在目标 RC 上复核崩溃恢复后的用户可见状态，并验证取消/重试边界 |
 | Multi-Agent | 浏览器三角色依赖与汇总；同一代码上复跑 M4 本地基线，多角色与单 Agent 均通过 4 项检查，接管后 3 项完成 | 目标配置下复核同一旅程 |
-| Tool / MCP | M5.3 GitHub 只读工具；M6-C stdio MCP 注册、Agent 显式绑定、Workflow 继承版本授权、超时/错误/大小边界及 OS 权限信任边界 | 在 Release Candidate 环境复测配置、绑定和失败路径 |
-| Context / Memory / RAG | 浏览器新增、编辑、检索和删除；实时模型下 Agent 与 Workflow 均调用 Memory/RAG 工具，并引用与预览一致的来源 ID | 扩展上下文边界与长任务场景验收 |
+| Tool / MCP | M5.3 GitHub 只读工具；M6-C stdio MCP 注册、Agent 显式绑定、Workflow 继承版本授权、超时/错误/大小边界及 OS 权限信任边界；M6-E Chromium 通过本地 FastMCP stdio 子进程真实执行 `mcp_inventory` 并核对 SKU/库存结果 | 在目标 RC 环境复测服务异常、超时、工具授权与 OS 权限边界 |
+| Context / Memory / RAG | 既有 Windows/Chrome 联调验证 Knowledge 文档新增、编辑、检索、删除及 Memory/RAG 来源 ID；M6-E Chromium 实际通过 UI 保存并搜索 Knowledge 文档、Agent 私有 Memory，并分别由绑定工具的 Agent 检索返回 | 扩展上下文边界、长任务及跨 Agent 权限隔离场景验收 |
 | Runtime | Durable Worker 同库预算账本、宿主定价/估算/租户策略、fenced admission/settlement；Spring 只读租户审计 API；版本化策略变更；PR #169 已在干净 wheel + Spring JAR 上跑通 Spring 认证租户提交、Worker 预算准入/结算和审计 | PARTIAL：当前端到端证据覆盖 Spring + Durable Worker；Agent Console 本身尚未接入持久化预算，且仍需在统一 RC 浏览器旅程中验证恢复、租户隔离和权限边界 |
-| 统一 API / UI | 三个控制台的六条导航及上述浏览器联调通过 | 合入 main 后在发布候选包复测 |
-| 发布和演示 | PR #169/#170/#171 的 CI 已覆盖干净 wheel/JAR 构建、预算 E2E、Agent Console、Coding Agent、备份恢复，以及 baseline/candidate wheel 间 Agent Console SQLite 数据升级/回滚可读性 | 当前 main 的统一 Chrome 浏览器旅程、Workflow/Multi-Agent/MCP/Memory-RAG 的用户可见旅程，以及所有持久化子系统的全产品升级/回滚；形成同一 RC SHA 的完整证据 |
+| 统一 API / UI | M6-E Chromium 在安装后的候选 wheel 上验证 Agent Console、Knowledge Base、Workflows、Trace 和 Unified Runs 页面；Runs 同时显示 Agent 与 Workflow 运行 | 在最终 RC SHA 上复测导航、历史重开、刷新和失败状态展示 |
+| 发布和演示 | PR #169/#170/#171/#172 的 CI 覆盖干净 wheel/JAR、Spring 预算 E2E、Agent Console/Coding Agent/备份恢复、Agent Console SQLite wheel 升级/回滚，以及真实 Chromium 下 Agent/MCP/Memory/Knowledge/Workflow/Trace/Unified Runs 旅程 | 在最终 RC SHA 上复测全部能力并完成所有持久化子系统升级/回滚、目标部署与操作手册验收 |
 
 
 ## 本地测试
@@ -155,3 +155,11 @@ Commit tested by GitHub Actions and local acceptance: `fcee103757867c62af6945d20
 - Spring Host Quality 与 Python Quality 均通过。完整链路包括 Maven verify、Spring 预算 E2E、Agent Console/Coding Agent/备份恢复冒烟，以及升级/回滚冒烟。
 - 该证据只覆盖 Agent Console 当前 SQLite 持久化数据兼容，不等于 Workflow、Multi-Agent、Memory/RAG、MCP 或未来迁移的全产品回滚验收。八项能力统一 Chrome 浏览器旅程仍待完成。
 - CI：[Spring Host Quality #49431671331](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49431671331)；[Python Quality #49431671315](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49431671315)。
+## M6-E 增量：真实 Chromium 产品旅程（PR #172，2026-12-15）
+
+- PR #172 已合入 main，合并提交 `dbf7c05eea8b8d8790adff61fdbf0f1532ca9598`；受测 PR head `a3bacf3d5e3015c7618f2485591a5879eea8c22f`。Python Quality 与 Spring Host Quality 均通过。
+- 在隔离 wheel 环境中安装 Playwright、MCP SDK 并启动 Chromium `160.0.8195.19`。浏览器直接驱动候选包的 Agent Console，不是静态 HTML 检查。
+- 9 项检查通过：Console 加载；注册三个专用 Agent；Knowledge Base 文档保存/搜索；Agent 私有 Memory 保存/搜索；MCP stdio 工具真实执行；Knowledge 绑定 Agent 检索来源；Memory 绑定 Agent 检索私有记忆；两 Agent 依赖 Workflow 成功并显示 Trace；Unified Runs 同时显示 Agent 与 Workflow。
+- MCP 使用本地 FastMCP stdio server，provider 使用确定性离线实现。库存工具返回 SKU-42 / available=7；Workflow 下游步骤接收到上游库存结果，并检索到 M6-E Release Policy；Trace API 返回成功。
+- Spring 预算 E2E 仍由独立 Spring Host smoke 验证。Agent Console 本身尚未接入持久化预算，因此 Runtime 能力仍为 PARTIAL；不能把 Spring Host 预算证据外推为所有 Console 运行面均有预算控制。
+- CI：[Spring Host Quality #49433647657](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49433647657)；[Python Quality #49433647690](https://github.com/Naxy/Agent-Engineering-Platform/actions/runs/49433647690)。
