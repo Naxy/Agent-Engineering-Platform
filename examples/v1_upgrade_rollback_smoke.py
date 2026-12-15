@@ -214,7 +214,9 @@ def _budget_console(
                 child.wait(timeout=10)
 
 
-def _build_wheel(python: pathlib.Path, source: pathlib.Path, destination: pathlib.Path) -> pathlib.Path:
+def _build_wheel(
+    python: pathlib.Path, source: pathlib.Path, destination: pathlib.Path,
+) -> pathlib.Path:
     destination.mkdir(parents=True, exist_ok=False)
     subprocess.run(
         [str(python), "-m", "pip", "wheel", "--no-deps", "--wheel-dir",
