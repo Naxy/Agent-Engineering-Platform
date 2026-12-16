@@ -128,6 +128,55 @@ if __name__ == "__main__":
 
 **安全边界：** stdio MCP 服务作为控制台子进程运行，拥有与控制台进程相同的操作系统用户权限；这不是进程沙箱或容器隔离。工具 allowlist、Schema、超时和数据大小限制约束的是 Agent 可调用的 MCP 接口，不会限制服务端进程对本机文件、网络或其他操作系统资源的访问。只加载经过操作者审查的命令、参数和服务端代码；不要把不可信 MCP 服务接入具有敏感文件或凭据访问权限的控制台。即使子进程环境变量被清空，也不能将其视为权限隔离。
 
+### Create Coding Agent tasks from the Runs console
+
+The local Runs console can optionally create durable Coding Agent tasks, show the
+generated plan, collect explicit write-scope/validation approval, and track the
+run in the unified history. This is a host-configured local-repository feature;
+it is disabled unless all Coding Agent settings are supplied at startup.
+
+Configure a clean trusted Git checkout with an `origin` remote, a stable
+repository ID, exact writable repository-relative paths, and one host-owned
+validation command. The task snapshot stores only a SHA-256 fingerprint of the
+origin URL, not the URL itself. For example:
+
+```powershell
+python -m agent_engineering.agent_console `
+  --data C:/aep-console/data `
+  --port 8085 `
+  --env-file C:/aep-console/model.env `
+  --budget-config C:/aep-console/budget.json `
+  --tenant-id local-tenant `
+  --coding-repo C:/checkouts/my-project `
+  --coding-repository-id company/my-project `
+  --coding-write-path src/app.py `
+  --coding-validation-executable python `
+  --coding-validation-arg=-m `
+  --coding-validation-arg=pytest `
+  --coding-validation-arg=-q `
+  --coding-trusted-local
+```
+
+Open `/runs`, submit a natural-language goal, inspect the generated plan, and
+explicitly approve only the proposed file scopes and configured validation
+profile. The base Git revision and branch are captured at submission; approval
+is rejected if the checkout becomes dirty or its identity, branch, or base
+revision changes. Approved runs are processed by the durable Coding Agent
+worker and remain visible after console restart.
+
+The host owns the repository path, writable-path allowlist, validation
+executable/arguments, provider credentials, tenant budget binding, and database
+location. Planner and patch-generation model calls are charged to the same
+host-configured tenant budget as Agent and Workflow runs. Plan, approval, and
+terminal execution spans are correlated to the Coding Agent run ID in the
+existing trace store. The browser cannot supply or expand these settings. `--coding-trusted-local` is a required
+operator opt-in: the configured validation command executes with the console
+process's operating-system permissions; it is not a sandbox. Use only a trusted
+checkout and a validation command you have reviewed. Keep the Coding Agent
+database outside the target checkout. The local console remains bound to
+loopback and requires its per-session console token for writes. This feature
+does not commit, push, merge, or deploy generated changes.
+
 ### Optional Coding Agent history in the unified Runs console
 
 The Runs console can optionally display durable Coding Agent runs from an

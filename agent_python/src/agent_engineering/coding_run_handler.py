@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from agent_engineering.coding_agent import CodingAgentError, CodingAgentOrchestrator
+from agent_engineering.coding_budget import coding_budget_context
 from agent_engineering.coding_run_dispatcher import DurableCodingRunDispatcher
 from agent_engineering.coding_run_patch_executor import (
     apply_patch_durably,
@@ -353,9 +354,16 @@ class DurableCodingRunHandler:
 
         def generate() -> tuple[FilePatch, ...]:
             context.ensure_current()
-            patches, _ = self.orchestrator._prepare_task_patches(
-                task, paths, run.proposal, run.approval
-            )
+            coding_run_id = self.orchestrator._run_id(run.proposal.request)
+            if coding_run_id is None:
+                patches, _ = self.orchestrator._prepare_task_patches(
+                    task, paths, run.proposal, run.approval
+                )
+            else:
+                with coding_budget_context(coding_run_id, "coding_patch", task.task_id):
+                    patches, _ = self.orchestrator._prepare_task_patches(
+                        task, paths, run.proposal, run.approval
+                    )
             return patches
 
         try:

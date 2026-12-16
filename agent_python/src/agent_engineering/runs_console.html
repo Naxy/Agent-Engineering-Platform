@@ -21,6 +21,13 @@ output{display:block;min-height:1.2em;margin:8px 0}[role=alert]{color:#9a2630}
 <section>
 <h2>All Agent, Workflow and Coding Agent runs</h2>
 <p class="muted">A single chronological view of executions saved in this local workspace.</p>
+<form id="coding-form" hidden>
+<label for="coding-goal">New Coding Agent task</label>
+<textarea id="coding-goal" rows="3" maxlength="6000" required
+ placeholder="Describe the software change you want the Agent to make."></textarea>
+<button id="coding-submit" type="submit">Create task and generate plan</button>
+</form>
+<div id="coding-approval" aria-live="polite"></div>
 <button id="refresh" type="button">Refresh history</button>
 <output id="status" aria-live="polite"></output>
 <output id="error" role="alert"></output>
@@ -34,9 +41,13 @@ output{display:block;min-height:1.2em;margin:8px 0}[role=alert]{color:#9a2630}
 </section>
 </main>
 <script nonce="__CONSOLE_TOKEN__">
+const CONSOLE_TOKEN="__CONSOLE_TOKEN__";
 const byId=id=>document.getElementById(id);
-async function api(path){
- const response=await fetch(path);
+async function api(path,options={}){
+ const headers={...(options.headers||{})};
+ if(options.method&&options.method!=="GET")headers["X-Console-Token"]=CONSOLE_TOKEN;
+ if(options.body)headers["Content-Type"]="application/json";
+ const response=options.method?await fetch(path,{...options,headers}):await fetch(path);
  const payload=await response.json();
  if(!response.ok)throw new Error(payload.error||"Request failed.");
  return payload;
@@ -63,7 +74,8 @@ async function refresh(){
   const groups=await Promise.all(requests);if(current!==generation)return;
   const items=groups.flat().sort((a,b)=>(b.created_at||0)-(a.created_at||0)||b.id.localeCompare(a.id));
   byId("runs").replaceChildren(...(items.length?items.map(row):[emptyRow()]));
-  byId("status").textContent=items.length+" runs · "+agents.length+" Agents · "+workflows.length+" Workflows · "+(coding.enabled?coding.runs.length+" Coding runs":"Coding history not connected");
+  byId("coding-form").hidden=!coding.enabled;
+  byId("status").textContent=items.length+" runs · "+agents.length+" Agents · "+workflows.length+" Workflows · "+(coding.enabled?coding.runs.length+" Coding runs":"Coding task intake not configured");
  }catch(error){if(current===generation)showError(error);}
 }
 function emptyRow(){const tr=document.createElement("tr"),td=cell("No runs found.");td.colSpan=6;tr.append(td);return tr;}
@@ -74,12 +86,18 @@ async function inspect(item){
  const detail=await api(path);if(current!==generation)return;
  byId("detail-status").textContent=item.type+" · "+item.name+" · "+item.status+" · "+item.id;
  byId("detail").textContent=JSON.stringify(detail,null,2);
+ renderCodingApproval(item,detail);
  const trace=byId("trace");
- if(item.type!=="Workflow"||!detail.execution_id){
-  trace.textContent="Trace is available for completed Workflow runs only.";
+ const traceId=item.type==="Workflow"?detail.execution_id:
+  item.type==="Coding Agent"?detail.trace_id:null;
+ if(!traceId){
+  trace.textContent="Trace is available for completed Workflow and Coding Agent runs only.";
   return;
  }
- const spans=await api("/api/traces/"+detail.execution_id);if(current!==generation)return;
+ const spans=item.type==="Workflow"
+  ? await api("/api/traces/"+detail.execution_id)
+  : await api("/api/traces/"+detail.trace_id);
+ if(current!==generation)return;
  if(!spans.length){trace.textContent="No trace spans recorded for this run.";return;}
  trace.replaceChildren(...spans.map(span=>{
   const entry=document.createElement("section");
@@ -94,6 +112,69 @@ async function inspect(item){
   entry.append(title,metadata);return entry;
  }));
 }
+
+function renderCodingApproval(item,detail){
+ const root=byId("coding-approval");root.replaceChildren();
+ if(item.type!=="Coding Agent"||!detail.proposal)return;
+ const proposal=detail.proposal;
+ const heading=document.createElement("h3");heading.textContent="Plan and approval";root.append(heading);
+ const base=document.createElement("p");base.textContent="Base revision: "+(detail.base_sha||"unknown")+" · Branch: "+(detail.branch||"unknown");root.append(base);
+ const list=document.createElement("ol");
+ for(const task of (proposal.plan.tasks||[])){
+  const entry=document.createElement("li");entry.textContent=(task.title||task.task_id)+": "+(task.description||"");list.append(entry);
+ }
+ root.append(list);
+ if(detail.status!=="awaiting_approval"){
+  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);return;
+ }
+ const scopeTitle=document.createElement("h4");scopeTitle.textContent="Approved file scope";root.append(scopeTitle);
+ const scopeInputs=[];
+ for(const scope of (proposal.write_scopes||[])){
+  const label=document.createElement("label"),input=document.createElement("input");
+  input.type="checkbox";input.checked=true;label.append(input,document.createTextNode(" "+scope.task_id+": "+scope.paths.join(", ")));
+  root.append(label);scopeInputs.push({input,scope});
+ }
+ const profileTitle=document.createElement("h4");profileTitle.textContent="Validation profiles";root.append(profileTitle);
+ const profileInputs=[];
+ for(const profile of (proposal.validation_profiles||[])){
+  const label=document.createElement("label"),input=document.createElement("input");
+  input.type="checkbox";input.checked=true;label.append(input,document.createTextNode(" "+profile));
+  root.append(label);profileInputs.push({input,profile});
+ }
+ const approve=document.createElement("button");approve.type="button";approve.textContent="Approve scope and start execution";
+ approve.addEventListener("click",async()=>{
+  approve.disabled=true;
+  try{
+   const body={
+    expected_fingerprint:proposal.fingerprint,
+    write_scopes:scopeInputs.filter(x=>x.input.checked).map(x=>x.scope),
+    validation_profiles:profileInputs.filter(x=>x.input.checked).map(x=>x.profile)
+   };
+   await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/approve",{method:"POST",body:JSON.stringify(body)});
+   await refresh();await inspect({...item,status:"approved"});
+  }catch(error){showError(error);approve.disabled=false;}
+ });
+ const reject=document.createElement("button");reject.type="button";reject.textContent="Reject plan";
+ reject.addEventListener("click",async()=>{
+  reject.disabled=true;approve.disabled=true;
+  try{
+   await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/reject",{method:"POST",body:JSON.stringify({expected_fingerprint:proposal.fingerprint})});
+   await refresh();await inspect({...item,status:"rejected"});
+  }catch(error){showError(error);reject.disabled=false;approve.disabled=false;}
+ });
+ root.append(approve,reject);
+}
+byId("coding-form").addEventListener("submit",async event=>{
+ event.preventDefault();const goal=byId("coding-goal").value.trim();
+ if(!goal)return;
+ const submit=byId("coding-submit");submit.disabled=true;byId("error").textContent="";
+ try{
+  const created=await api("/api/coding-runs",{method:"POST",body:JSON.stringify({goal})});
+  byId("coding-goal").value="";await refresh();
+  await inspect({...created,type:"Coding Agent",name:"Coding Agent"});
+ }catch(error){showError(error);}
+ finally{submit.disabled=false;}
+});
 byId("refresh").addEventListener("click",()=>refresh());
 refresh();
 </script>

@@ -6,11 +6,13 @@ perform automatic rollback, or expose tools to the patch generator.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Protocol
 
+from agent_engineering.coding_budget import coding_budget_context
 from agent_engineering.coding_plan import (
     CodingPlanProposal,
     CodingTaskRequest,
@@ -94,11 +96,34 @@ class CodingAgentOrchestrator:
         self.patch_applier = patch_applier
         self.validation_runner = validation_runner
 
+    @staticmethod
+    def _run_id(request: CodingTaskRequest) -> str | None:
+        try:
+            context = json.loads(request.repository_context)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(context, dict):
+            return None
+        run_id = context.get("coding_run_id")
+        return run_id if isinstance(run_id, str) and run_id else None
+
     def prepare(self, request: CodingTaskRequest) -> CodingPlanProposal:
         """Create a proposal only; this method never writes or runs commands."""
-        return self.planner.create_proposal(request)
+        run_id = self._run_id(request)
+        if run_id is None:
+            return self.planner.create_proposal(request)
+        with coding_budget_context(run_id, "coding_plan", "plan"):
+            return self.planner.create_proposal(request)
 
     def execute(
+        self,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval,
+    ) -> CodingRunReport:
+        """Execute approved tasks sequentially and validate with approved profiles."""
+        return self._execute(proposal, approval)
+
+    def _execute(
         self,
         proposal: CodingPlanProposal,
         approval: PlanApproval,
@@ -132,7 +157,16 @@ class CodingAgentOrchestrator:
                 continue
 
             try:
-                patches, task_previews = self._prepare_task_patches(task, paths, proposal, approval)
+                run_id = self._run_id(proposal.request)
+                if run_id is None:
+                    patches, task_previews = self._prepare_task_patches(
+                        task, paths, proposal, approval,
+                    )
+                else:
+                    with coding_budget_context(run_id, "coding_patch", task.task_id):
+                        patches, task_previews = self._prepare_task_patches(
+                            task, paths, proposal, approval,
+                        )
                 # Preview the complete task patch set before applying any of it.
                 previews.extend(task_previews)
                 task_applied: list[PatchApplicationResult] = []

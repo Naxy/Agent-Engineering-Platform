@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
+import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from uuid import uuid4
 
 from playwright.sync_api import Page, sync_playwright
 
 from agent_engineering.agent_console import AgentConsole, ConsoleServer
+from agent_engineering.coding_console import CodingConsoleConfig, CodingTaskConsole
 from agent_engineering.console_backup import (
     backup_agent_console_data,
     restore_agent_console_backup,
@@ -42,6 +46,38 @@ class BrowserSmokeProvider:
                 ),
                 usage=TokenUsage(input_tokens=12, output_tokens=8),
             )
+        if not tools:
+            prompt_context = next(
+                (item.content or "" for item in reversed(messages) if item.role == "user"),
+                "",
+            )
+            try:
+                payload = json.loads(prompt_context)
+            except (TypeError, ValueError):
+                payload = {}
+            if isinstance(payload, dict) and "goal_untrusted_data" in payload:
+                path = payload["allowed_write_path_roots"][0]
+                return Message(
+                    role="assistant",
+                    content=json.dumps({"tasks": [{
+                        "id": "update_app",
+                        "title": "Update application value",
+                        "description": "Set the application value to 2.",
+                        "dependencies": [],
+                        "acceptance_criteria": ["The application value equals 2."],
+                        "write_paths": [path],
+                    }]}),
+                    usage=TokenUsage(input_tokens=12, output_tokens=8),
+                )
+            if isinstance(payload, dict) and "task_untrusted_data" in payload:
+                path = payload["approved_paths"][0]
+                return Message(
+                    role="assistant",
+                    content=json.dumps({"patches": [{
+                        "path": path, "replacement_content": "value = 2\n",
+                    }]}),
+                    usage=TokenUsage(input_tokens=12, output_tokens=8),
+                )
         if "mcp_inventory" in tool_names:
             return Message(
                 role="assistant",
@@ -139,6 +175,27 @@ def _write_budget_config(output: Path) -> Path:
         "concurrent_limit": 4,
     }), encoding="utf-8")
     return config
+
+
+def _create_coding_repository(output: Path) -> Path:
+    repository = output / "coding-repository"
+    (repository / "src").mkdir(parents=True)
+    (repository / "src" / "app.py").write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(repository)], check=True)
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.name", "Browser Smoke"], check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.email", "browser@example.invalid"],
+        check=True,
+    )
+    subprocess.run(["git", "-C", str(repository), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repository), "commit", "-qm", "initial"], check=True)
+    subprocess.run([
+        "git", "-C", str(repository), "remote", "add", "origin",
+        "https://github.com/example/coding-browser-smoke.git",
+    ], check=True)
+    return repository
 
 
 def _create_agent(page: Page, base_url: str, name: str, instructions: str, tool: str) -> str:
@@ -252,20 +309,79 @@ def _workflow_journey(
     return final
 
 
+def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
+    page.goto(base_url + "/runs")
+    page.locator("#coding-form").wait_for(state="visible", timeout=10_000)
+    page.locator("#coding-goal").fill(
+        "Update src/app.py so its application value is 2."
+    )
+    page.get_by_role("button", name="Create task and generate plan").click()
+    page.get_by_role("button", name="Approve scope and start execution").wait_for(
+        state="visible", timeout=15_000,
+    )
+    proposal = json.loads(page.locator("#detail").inner_text())
+    if proposal["status"] != "awaiting_approval" or not proposal["base_sha"]:
+        raise RuntimeError("Coding Agent task did not persist its immutable proposal")
+    if proposal["proposal"]["write_scopes"][0]["paths"] != ["src/app.py"]:
+        raise RuntimeError("Coding Agent proposal did not retain the host write allowlist")
+    run_id = proposal["id"]
+    page.get_by_role("button", name="Approve scope and start execution").click()
+    deadline = time.monotonic() + 45
+    run_detail = None
+    while time.monotonic() < deadline:
+        run_detail = page.evaluate(
+            """async (runId) => {
+                const response = await fetch('/api/coding-runs/' + runId);
+                return await response.json();
+            }""",
+            run_id,
+        )
+        if run_detail.get("status") in {"succeeded", "failed", "rejected", "interrupted"}:
+            break
+        page.wait_for_timeout(250)
+    if run_detail is None or run_detail.get("status") != "succeeded":
+        raise RuntimeError(
+            f"Coding Agent did not complete successfully: "
+            f"status={(run_detail or {}).get('status')!r}; "
+            f"phase={(run_detail or {}).get('phase')!r}; "
+            f"report={(run_detail or {}).get('report')!r}"
+        )
+    changed = (repository / "src" / "app.py").read_text(encoding="utf-8")
+    if changed.strip() != "value = 2":
+        raise RuntimeError(
+            f"Coding Agent patch mismatch: status={run_detail.get('status')!r}; "
+            f"phase={run_detail.get('phase')!r}; file={changed!r}; "
+            f"tasks={(run_detail.get('proposal') or {}).get('plan', {}).get('tasks')!r}; "
+            f"scopes={(run_detail.get('proposal') or {}).get('write_scopes')!r}; "
+            f"report={run_detail.get('report')!r}"
+        )
+    page.get_by_role("button", name="Refresh history").click()
+    row = page.locator("#runs tr[data-run]").filter(has_text="Coding Agent").first
+    row.wait_for(timeout=10_000)
+    row.click()
+    page.locator("#detail-status").filter(has_text="Coding Agent").wait_for(timeout=10_000)
+    detail = json.loads(page.locator("#detail").inner_text())
+    if detail["status"] != "succeeded" or not detail.get("report"):
+        raise RuntimeError("Coding Agent terminal report was not available in Unified Runs")
+    page.locator("#trace").get_by_text("coding_agent.run").wait_for(timeout=10_000)
+    return {"run_id": run_id, "base_sha": proposal["base_sha"], "report": detail["report"]}
+
+
 def _runs_journey(page: Page, base_url: str) -> str:
     page.goto(base_url + "/runs")
     page.locator("#runs tr[data-run]").first.wait_for(timeout=15_000)
     table = page.locator("#runs").inner_text()
-    if "Agent" not in table or "Workflow" not in table:
-        raise RuntimeError("Unified Runs page did not show both Agent and Workflow executions")
-    page.locator("#runs tr[data-run]").filter(has_text="Workflow").first.click()
-    page.locator("#detail-status").filter(has_text="Workflow").wait_for(timeout=10_000)
+    if any(name not in table for name in ("Agent", "Workflow", "Coding Agent")):
+        raise RuntimeError("Unified Runs page did not show Agent, Workflow and Coding Agent runs")
+    page.locator("#runs tr[data-run]").filter(has_text="Coding Agent").first.click()
+    page.locator("#detail-status").filter(has_text="Coding Agent").wait_for(timeout=10_000)
     return table
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--browser-channel", choices=("chrome", "msedge"))
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
     output = args.output.resolve()
@@ -277,26 +393,55 @@ def main() -> int:
     data = output / "agent-data"
     _, marker, mcp_config = _write_mcp_server(output)
     budget_config = _write_budget_config(output)
+    coding_repository = _create_coding_repository(output)
     console = AgentConsole(
-        data, BrowserSmokeProvider, profile="m6-e-browser-smoke", model="offline",
+        data, BrowserSmokeProvider, profile="m7-coding-browser-smoke", model="offline",
         mcp_config=mcp_config, budget_config=budget_config,
         tenant_id="m6-e-browser-smoke-tenant",
     )
+    coding_config = CodingConsoleConfig(
+        repository=coding_repository,
+        repository_id="browser-smoke/coding-repository",
+        database=data / "coding-runs.sqlite",
+        write_paths=("src/app.py",),
+        validation_executable=sys.executable,
+        validation_args=(
+            "-c",
+            (
+                "from pathlib import Path; "
+                "assert Path('src/app.py').read_text().strip() == 'value = 2'"
+            ),
+        ),
+        trusted_local=True,
+    )
+    console.coding_tasks = CodingTaskConsole(
+        coding_config, BrowserSmokeProvider(), budget_runtime=console.persistent_budget,
+        budget_bindings=console.budget_bindings, trace_store=console.workflows.trace_store,
+    )
     stop = threading.Event()
-    report: dict = {"checks": {}}
+    report: dict = {
+        "checks": {},
+        "environment": {"os": platform.platform(), "python": platform.python_version()},
+    }
     with ConsoleServer(0, console) as server:
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
         agent_worker = threading.Thread(target=console.run_worker, args=(stop,), daemon=True)
         workflow_worker = threading.Thread(
             target=console.run_workflows, args=(stop,), daemon=True,
         )
+        coding_worker = threading.Thread(
+            target=console.run_coding, args=(stop,), daemon=True,
+        )
         server_thread.start()
         agent_worker.start()
         workflow_worker.start()
+        coding_worker.start()
         base_url = f"http://127.0.0.1:{server.server_port}"
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(headless=True)
+                browser = playwright.chromium.launch(headless=True, channel=args.browser_channel)
+                report["environment"]["browser_version"] = browser.version
+                report["environment"]["browser_channel"] = args.browser_channel or "chromium"
                 page = browser.new_page()
                 page.set_default_timeout(10_000)
                 page.goto(base_url + "/")
@@ -358,8 +503,12 @@ def main() -> int:
                 report["checks"]["multi_agent_workflow_and_trace"] = True
                 report["workflow_result"] = workflow_result
 
+                coding_result = _coding_journey(page, base_url, coding_repository)
+                report["checks"]["coding_agent_plan_approval_patch_validation"] = True
+                report["coding_agent_result"] = coding_result
+
                 runs_table = _runs_journey(page, base_url)
-                report["checks"]["unified_runs_shows_agent_and_workflow"] = True
+                report["checks"]["unified_runs_shows_agent_workflow_and_coding_agent"] = True
                 report["runs_table"] = runs_table
                 page.goto(base_url + "/")
                 page.locator("#budget-status").filter(
@@ -368,8 +517,10 @@ def main() -> int:
                 budget = page.evaluate(
                     "async () => await (await fetch('/api/budget')).json()"
                 )
-                if budget["usage"]["committed"]["model_requests"] < 5:
-                    raise RuntimeError("Agent and Workflow provider calls were not budgeted")
+                if budget["usage"]["committed"]["model_requests"] < 7:
+                    raise RuntimeError(
+                        "Agent, Workflow and Coding Agent provider calls were not budgeted"
+                    )
                 if budget["usage"]["reserved"]["model_requests"] != 0:
                     raise RuntimeError("budget reservations remain unresolved after the journey")
                 if not budget["events"]:
@@ -387,6 +538,7 @@ def main() -> int:
             server_thread.join(timeout=5)
             agent_worker.join(timeout=10)
             workflow_worker.join(timeout=10)
+            coding_worker.join(timeout=10)
     if report.get("status") == "passed":
         try:
             backup = output / "agent-console-backup"
@@ -394,7 +546,7 @@ def main() -> int:
             backup_result = backup_agent_console_data(data, backup)
             restore_result = restore_agent_console_backup(backup, restored_data)
             restored_console = AgentConsole(
-                restored_data, BrowserSmokeProvider, profile="m6-e-browser-smoke",
+                restored_data, BrowserSmokeProvider, profile="m7-coding-browser-smoke",
                 model="offline", mcp_config=mcp_config, budget_config=budget_config,
                 tenant_id="m6-e-browser-smoke-tenant",
             )

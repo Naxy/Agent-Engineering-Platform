@@ -1,0 +1,50 @@
+name: Windows Coding Agent Acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-coding-acceptance.yml"
+      - "examples/v1_browser_smoke.py"
+      - "agent_python/**"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-coding-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install isolated candidate wheel
+        shell: pwsh
+        run: |
+          python -m pip wheel --no-deps --wheel-dir "$env:RUNNER_TEMP/wheels" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m venv "$env:RUNNER_TEMP/aep-env"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $python = "$env:RUNNER_TEMP/aep-env/Scripts/python.exe"
+          $wheel = Get-ChildItem "$env:RUNNER_TEMP/wheels/*.whl" | Select-Object -First 1
+          & $python -m pip install $wheel.FullName "playwright>=1.50,<2" "mcp>=1.30,<2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run Windows Chrome product journey
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP/aep-env/Scripts/python.exe" -I examples/v1_browser_smoke.py --browser-channel chrome --output "$env:RUNNER_TEMP/aep-browser"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-coding-acceptance
+          path: ${{ runner.temp }}/aep-browser/report.json
+          if-no-files-found: warn
