@@ -395,7 +395,7 @@ def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path)
         def generate(self, task, *, approved_paths, file_contents):
             self.calls.append((task, approved_paths, dict(file_contents)))
             current = file_contents["src/app.py"]
-            replacement = "value = 2\\n" if len(self.calls) == 1 else "value = 3\\n"
+            replacement = "value = 2" + chr(10) if len(self.calls) == 1 else "value = 3" + chr(10)
             return (FilePatch("src/app.py", current, replacement),)
 
     root, proposal, approval, _, _, agent = make_harness(tmp_path)
@@ -424,7 +424,7 @@ def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path)
             "attempt": 1, "status": "passed", "patches_applied": 1,
             "validation_failure": None,
         }]
-        assert (root / "src" / "app.py").read_text() == "value = 3\\n"
+        assert (root / "src" / "app.py").read_text() == "value = 3" + chr(10)
         assert len(generator.calls) == 2
         repair_task = generator.calls[1][0]
         assert repair_task.task_id == "implement"
@@ -433,8 +433,8 @@ def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path)
         review = result.result["review"]
         assert review["verdict"] == "ready_for_human_acceptance"
         assert [item["status"] for item in review["patches"]] == ["included", "included"]
-        assert "-value = 1\\n+value = 2\\n" in review["patches"][0]["diff"]
-        assert "-value = 2\\n+value = 3\\n" in review["patches"][1]["diff"]
+        assert "-value = 1" + chr(10) + "+value = 2" + chr(10) in review["patches"][0]["diff"]
+        assert "-value = 2" + chr(10) + "+value = 3" + chr(10) in review["patches"][1]["diff"]
         validation_ops = [
             item for item in dispatcher.store.list_operations(_RUN_ID)
             if item.kind is CodingOperationKind.VALIDATION
