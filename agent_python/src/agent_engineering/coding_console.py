@@ -291,6 +291,15 @@ class CodingTaskConsole:
             "queue_status": status.queue_status.value if status.queue_status else None,
         }
 
+    def cancel(self, run_id: str) -> dict:
+        request = asyncio.run(self.host.cancel(run_id, actor="local-operator"))
+        return {
+            "id": run_id,
+            "status": "cancelled" if request.decision == "cancelled" else "cancellation_requested",
+            "decision": request.decision,
+            "requested_at": request.requested_at,
+        }
+
     def reject(self, run_id: str, *, expected_fingerprint: str) -> dict:
         asyncio.run(self.host.reject(run_id, expected_fingerprint=expected_fingerprint))
         return self.detail(run_id)
