@@ -246,6 +246,13 @@ class DurableCodingRunDispatcher:
                 completed = await asyncio.to_thread(
                     self.queue.complete, current_claim[0]
                 )
+            if completed.last_error == "RunCancelledError":
+                await self._persist_cancellation(task.run_id)
+                self._emit("cancelled", task.run_id)
+                return DurableCodingDispatchResult(
+                    completed, result={"status": "cancelled"},
+                    error="operator requested cancellation",
+                )
             self._emit("completed", task.run_id)
             return DurableCodingDispatchResult(completed, result=result)
         except QueueLeaseLost:
