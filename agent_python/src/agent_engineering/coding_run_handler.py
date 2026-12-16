@@ -571,6 +571,97 @@ class DurableCodingRunHandler:
             },
         }
 
+    @staticmethod
+    def _review_assessment(
+        plan: TaskPlan,
+        validations: list[dict[str, Any]],
+        review: dict[str, Any],
+        failure_stage: str | None,
+        failure: str | None,
+        required_profiles: tuple[str, ...],
+    ) -> dict[str, Any]:
+        """Assess only persisted execution evidence; never claim semantic approval."""
+        findings: list[dict[str, str]] = []
+        incomplete = [
+            task.task_id for task in plan.tasks if task.status is not TaskStatus.COMPLETED
+        ]
+        if incomplete:
+            findings.append({
+                "code": "task_incomplete",
+                "severity": "blocking",
+                "summary": f"{len(incomplete)} planned task(s) did not complete.",
+            })
+        results_by_profile = {
+            item.get("profile_name"): item for item in validations
+            if isinstance(item.get("profile_name"), str)
+        }
+        missing = [name for name in required_profiles if name not in results_by_profile]
+        failed = [
+            name for name in required_profiles
+            if name in results_by_profile and results_by_profile[name].get("status") != "passed"
+        ]
+        if missing:
+            findings.append({
+                "code": "validation_missing",
+                "severity": "blocking",
+                "summary": f"{len(missing)} approved validation profile(s) have no result.",
+            })
+        if failed:
+            findings.append({
+                "code": "validation_failed",
+                "severity": "blocking",
+                "summary": f"{len(failed)} approved validation profile(s) did not pass.",
+            })
+        if failure:
+            category = (
+                "validation_failure" if failure_stage == "validation"
+                else "execution_failure" if failure_stage == "task"
+                else "preflight_failure"
+            )
+            findings.append({
+                "code": category,
+                "severity": "blocking",
+                "summary": failure[:500],
+            })
+        unavailable = sum(
+            patch.get("status") == "unavailable" for patch in review.get("patches", [])
+        )
+        omitted = sum(
+            patch.get("status") == "omitted_diff_limit" for patch in review.get("patches", [])
+        )
+        if unavailable:
+            findings.append({
+                "code": "patch_evidence_unavailable",
+                "severity": "high",
+                "summary": f"Diff evidence is unavailable for {unavailable} applied patch(es).",
+            })
+        if omitted:
+            findings.append({
+                "code": "review_diff_limit",
+                "severity": "warning",
+                "summary": f"Diff evidence was omitted by the review size limit for {omitted} patch(es).",
+            })
+        blocking = any(item["severity"] in {"blocking", "high"} for item in findings)
+        review.update({
+            "mode": "deterministic_evidence",
+            "verdict": "needs_attention" if blocking else (
+                "ready_with_warnings" if findings else "ready_for_human_acceptance"
+            ),
+            "human_acceptance_required": True,
+            "findings": findings,
+            "evidence_summary": {
+                "planned_tasks": len(plan.tasks),
+                "completed_tasks": len(plan.tasks) - len(incomplete),
+                "required_validation_profiles": len(required_profiles),
+                "passed_validation_profiles": sum(
+                    results_by_profile.get(name, {}).get("status") == "passed"
+                    for name in required_profiles
+                ),
+                "reviewed_patch_count": len(review.get("patches", [])),
+            },
+        })
+        return review
+
     async def _report(
         self, context: CodingRunExecutionContext, run: CodingRunRecord,
         plan: TaskPlan, failure_stage: str | None, failure: str | None,
@@ -589,8 +680,12 @@ class DurableCodingRunHandler:
                         **result,
                         "operation_id": item.operation_id,
                     })
+        required_profiles = run.approval.approved_validation_profiles
         checked = {result["profile_name"] for result in validations}
         review = await asyncio.to_thread(self._review_handoff, operations, plan)
+        review = self._review_assessment(
+            plan, validations, review, failure_stage, failure, required_profiles,
+        )
         return {
             "plan_id": run.proposal.plan.plan_id,
             "plan_fingerprint": run.proposal.fingerprint,
