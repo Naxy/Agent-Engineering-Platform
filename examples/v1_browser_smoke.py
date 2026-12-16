@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import subprocess
 import sys
 import threading
@@ -380,6 +381,7 @@ def _runs_journey(page: Page, base_url: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--browser-channel", choices=("chrome", "msedge"))
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
     output = args.output.resolve()
@@ -417,7 +419,10 @@ def main() -> int:
         budget_bindings=console.budget_bindings, trace_store=console.workflows.trace_store,
     )
     stop = threading.Event()
-    report: dict = {"checks": {}}
+    report: dict = {
+        "checks": {},
+        "environment": {"os": platform.platform(), "python": platform.python_version()},
+    }
     with ConsoleServer(0, console) as server:
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
         agent_worker = threading.Thread(target=console.run_worker, args=(stop,), daemon=True)
@@ -434,7 +439,9 @@ def main() -> int:
         base_url = f"http://127.0.0.1:{server.server_port}"
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(headless=True)
+                browser = playwright.chromium.launch(headless=True, channel=args.browser_channel)
+                report["environment"]["browser_version"] = browser.version
+                report["environment"]["browser_channel"] = args.browser_channel or "chromium"
                 page = browser.new_page()
                 page.set_default_timeout(10_000)
                 page.goto(base_url + "/")
