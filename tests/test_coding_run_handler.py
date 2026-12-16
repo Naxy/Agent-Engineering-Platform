@@ -405,7 +405,7 @@ def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path)
         agent.workspace,
         ValidationPolicy((ValidationProfile(
             "pytest", sys.executable,
-            ("-c", "from pathlib import Path; assert Path('src/app.py').read_text().strip() == 'value = 3'"),
+            ("-c", "from pathlib import Path; " "assert Path('src/app.py').read_text().strip() == 'value = 3'"),
             retry_safe=True,
         ),)),
     )
@@ -448,8 +448,6 @@ def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path)
 
 
 def test_validation_failure_does_not_repair_when_profile_is_not_retry_safe(tmp_path):
-    from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
-
     class CountingGenerator:
         def __init__(self):
             self.calls = 0
