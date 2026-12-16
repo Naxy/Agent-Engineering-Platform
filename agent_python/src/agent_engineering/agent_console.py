@@ -889,6 +889,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             coding_approval = re.fullmatch(
                 r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/approve", self.path,
             )
+            coding_rejection = re.fullmatch(
+                r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/reject", self.path,
+            )
             coding_detail = re.fullmatch(r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})", self.path)
             if self.path == "/api/coding-runs" and self.command == "GET":
                 self._json(200, console.coding_tasks.list() if console.coding_tasks
@@ -912,6 +915,14 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                         expected_fingerprint=body["expected_fingerprint"],
                         write_scopes=body["write_scopes"],
                         validation_profiles=body["validation_profiles"],
+                    ))
+            elif coding_rejection and self.command == "POST":
+                if console.coding_tasks is None:
+                    self._json(503, {"error": "Coding Agent task intake is not configured."})
+                else:
+                    body = self._body({"expected_fingerprint"})
+                    self._json(200, console.coding_tasks.reject(
+                        coding_rejection[1], expected_fingerprint=body["expected_fingerprint"],
                     ))
             elif coding_detail and self.command == "GET":
                 if console.coding_tasks is not None:
