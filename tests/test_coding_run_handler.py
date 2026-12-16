@@ -199,7 +199,7 @@ def test_production_handler_recovers_real_worker_process_loss(tmp_path, point):
     else:
         assert result.task.status is QueueTaskStatus.COMPLETED
         assert run.status is CodingRunStatus.SUCCEEDED
-        assert result.result["status"] == "succeeded"
+        assert result.result["status"] == "succeeded", result.result
         assert result.result["changed_paths"] == ["src/context.py", "src/app.py", "src/new.py"]
         assert {task["status"] for task in result.result["task_outcomes"]} == {"completed"}
         assert operations[-1].kind is CodingOperationKind.FINAL_REPORT
