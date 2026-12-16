@@ -4,7 +4,7 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-16
-- 本次核对的远端 main：`0f79216`。V1.0 本机 Windows/Chrome 验收和部署回滚已记录；战略路线更新见 [Draft PR #178](https://github.com/Naxy/Agent-Engineering-Platform/pull/178)。
+- 本次核对的远端 main：`61eb5a8`。V1.0 本机 Windows/Chrome 验收和部署回滚已记录；战略路线更新见 [Draft PR #178](https://github.com/Naxy/Agent-Engineering-Platform/pull/178)。
 - 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1（[#179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)）Windows/Chrome 本地验收通过，进入 M7.2 计划、审批与受限执行的开发。
 
 ## 当前项目状态（权威快照）
@@ -45,7 +45,7 @@
 
 ## 当前活动 PR 与下一步
 
-- [Draft PR #180](https://github.com/Naxy/Agent-Engineering-Platform/pull/180) 的 M7.1 产品代码 `7a33343` 通过 Windows/Chrome 本地验收。M7.2 在独立分支从该候选代码开发；两个 Draft PR #178、#180 均待审阅。
+- [PR #180](https://github.com/Naxy/Agent-Engineering-Platform/pull/180) 已合入 `main`（`61eb5a8`）。M7.1 产品代码 `7a33343` 通过 Windows/Chrome 本地验收。[Draft PR #181](https://github.com/Naxy/Agent-Engineering-Platform/pull/181) 继续推进 M7.2，战略路线更新见 [Draft PR #178](https://github.com/Naxy/Agent-Engineering-Platform/pull/178)。
 - M6-E #169–#176 已合并。统一 RC 的 CI、Windows/Chrome 和本地部署/回滚证据见 [M6 验收记录](m6-product-acceptance.md)。
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
