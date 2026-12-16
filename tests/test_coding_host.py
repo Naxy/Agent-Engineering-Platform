@@ -51,7 +51,14 @@ def test_host_binds_approval_to_persisted_plan_and_recovers_publish_failure(tmp_
         assert (await restarted.approve("run", **decision)).queue_status is QueueTaskStatus.PENDING
         result = await restarted.dispatcher.run_once()
         assert result.task.status is QueueTaskStatus.COMPLETED
-        assert (await restarted.load_report("run"))["status"] == "succeeded"
+        report = await restarted.load_report("run")
+        assert report["status"] == "succeeded"
+        assert report["review"]["mode"] == "deterministic_evidence"
+        assert report["review"]["verdict"] == "ready_for_human_acceptance"
+        assert report["review"]["human_acceptance_required"] is True
+        assert report["review"]["evidence_summary"]["completed_tasks"] == 2
+        assert report["review"]["evidence_summary"]["passed_validation_profiles"] == 1
+        assert report["review"]["findings"] == []
         repeated = await restarted.approve("run", **decision)
         assert repeated.queue_status is QueueTaskStatus.COMPLETED
         assert (root / "src" / "app.py").read_text() == "value = 2\n"
