@@ -560,15 +560,18 @@ class DurableCodingRunHandler:
         evidence = _payload(latest_validation)["validation_result"]
         profile_name = _payload(latest_validation).get("profile_name")
         try:
-            profile = runner.approved_profile(
-                profile_name, proposal=run.proposal, approval=run.approval,
+            approved_profiles = tuple(
+                runner.approved_profile(
+                    name, proposal=run.proposal, approval=run.approval,
+                )
+                for name in run.approval.approved_validation_profiles
             )
         except (ValidationError, TypeError):
             return failure, run, attempts
-        if not profile.retry_safe:
+        if not approved_profiles or any(not profile.retry_safe for profile in approved_profiles):
             attempts.append({
                 "attempt": 1, "status": "skipped",
-                "reason": "validation profile is not marked retry-safe",
+                "reason": "all approved validation profiles must be marked retry-safe",
             })
             return failure, run, attempts
 
