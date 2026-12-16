@@ -889,6 +889,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             coding_approval = re.fullmatch(
                 r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/approve", self.path,
             )
+            coding_cancellation = re.fullmatch(
+                r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/cancel", self.path,
+            )
             coding_rejection = re.fullmatch(
                 r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/reject", self.path,
             )
@@ -916,6 +919,12 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                         write_scopes=body["write_scopes"],
                         validation_profiles=body["validation_profiles"],
                     ))
+            elif coding_cancellation and self.command == "POST":
+                if console.coding_tasks is None:
+                    self._json(503, {"error": "Coding Agent task intake is not configured."})
+                else:
+                    self._body(set())
+                    self._json(202, console.coding_tasks.cancel(coding_cancellation[1]))
             elif coding_rejection and self.command == "POST":
                 if console.coding_tasks is None:
                     self._json(503, {"error": "Coding Agent task intake is not configured."})
