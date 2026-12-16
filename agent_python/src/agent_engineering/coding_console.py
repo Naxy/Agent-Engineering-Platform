@@ -291,6 +291,10 @@ class CodingTaskConsole:
             "queue_status": status.queue_status.value if status.queue_status else None,
         }
 
+    def reject(self, run_id: str, *, expected_fingerprint: str) -> dict:
+        asyncio.run(self.host.reject(run_id, expected_fingerprint=expected_fingerprint))
+        return self.detail(run_id)
+
     def detail(self, run_id: str) -> dict:
         status = asyncio.run(self.host.load_status(run_id))
         proposal = asyncio.run(self.host.load_proposal(run_id))
