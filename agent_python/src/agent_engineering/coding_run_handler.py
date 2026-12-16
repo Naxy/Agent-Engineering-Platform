@@ -256,8 +256,13 @@ class DurableCodingRunHandler:
             failure, run, repair_attempts = await self._repair_after_validation(
                 context, run, plan, failure,
             )
-            if repair_attempts and failure:
-                failure_stage = "repair" if repair_attempts[-1]["status"] == "failed" else "validation"
+            if failure is None:
+                failure_stage = None
+            elif repair_attempts:
+                failure_stage = (
+                    "repair" if repair_attempts[-1]["status"] in {"failed", "no_change"}
+                    else "validation"
+                )
         await asyncio.to_thread(context.ensure_execution_allowed)
         report = await self._report(context, run, plan, failure_stage, failure)
         report["repair_attempts"] = repair_attempts
@@ -887,13 +892,14 @@ def create_sqlite_coding_dispatcher(
     retry_delay_seconds: float = 2,
     validation_quiesced: Callable[[CodingOperationRecord], bool] | None = None,
     execution_check: Callable[[CodingRunRecord], None] | None = None,
+    max_repair_attempts: int = 1,
 ) -> DurableCodingRunDispatcher:
     """Wire one repository's durable Coding Agent to a single local SQLite database."""
     store = SQLiteCodingRunStore(database)
     handler = DurableCodingRunHandler(
         orchestrator, SQLiteTaskExecutionStore(database), repository_id=repository_id,
         task_lease_seconds=lease_seconds, validation_quiesced=validation_quiesced,
-        execution_check=execution_check,
+        execution_check=execution_check, max_repair_attempts=max_repair_attempts,
     )
     worker = AsyncCodingRunWorker(
         store=store, lease_store=SQLiteWorkerLeaseStore(database), handler=handler,
