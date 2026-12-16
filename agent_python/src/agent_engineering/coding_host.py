@@ -165,6 +165,11 @@ class CodingHostService:
         await self.dispatcher.worker.run_with_lease(run_id, persist)
         return await self.load_status(run_id)
 
+    async def cancel(self, run_id: str, *, actor: str):
+        """Request durable cancellation through the shared queue intervention ledger."""
+        await self._load_run(run_id)
+        return await self.dispatcher.request_cancellation(run_id, actor=actor)
+
     async def load_proposal(self, run_id: str) -> CodingPlanProposal | None:
         return (await self._load_run(run_id)).proposal
 
