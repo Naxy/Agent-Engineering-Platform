@@ -665,7 +665,7 @@ class DurableCodingRunHandler:
     def _review_handoff(
         operations: tuple[CodingOperationRecord, ...], plan: TaskPlan
     ) -> dict[str, Any]:
-        candidates: dict[str, FilePatch] = {}
+        candidates: dict[tuple[str, int], FilePatch] = {}
         patches: list[dict[str, Any]] = []
         diff_bytes = 0
         for operation in operations:
@@ -674,11 +674,12 @@ class DurableCodingRunHandler:
             if operation.kind is CodingOperationKind.PATCH_GENERATION:
                 assert operation.task_id is not None
                 for index, item in enumerate(_payload(operation)["patches"]):
-                    prefix = _operation_prefix(
+                    application_prefix = _operation_prefix(
                         operation.run_id, CodingOperationKind.PATCH_APPLICATION,
                         operation.task_id, str(index),
                     )
-                    candidates[prefix] = FilePatch(**item)
+                    generation_attempt = int(operation.operation_id.rsplit(":", 1)[1])
+                    candidates[(application_prefix, generation_attempt)] = FilePatch(**item)
                 continue
             if operation.kind is not CodingOperationKind.PATCH_APPLICATION:
                 continue
@@ -691,7 +692,9 @@ class DurableCodingRunHandler:
                 "status": "unavailable",
             }
             patches.append(entry)
-            candidate = candidates.get(operation.operation_id.rpartition(":")[0] + ":")
+            application_prefix = operation.operation_id.rpartition(":")[0] + ":"
+            application_attempt = int(operation.operation_id.rsplit(":", 1)[1])
+            candidate = candidates.get((application_prefix, application_attempt))
             if candidate is None or candidate.path != entry["path"]:
                 continue
             replacement_hash = hashlib.sha256(candidate.replacement_content.encode("utf-8"))
