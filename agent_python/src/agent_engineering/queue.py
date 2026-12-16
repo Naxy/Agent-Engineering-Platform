@@ -915,6 +915,9 @@ class SQLiteRunQueue:
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._assert_claim(connection, task, timestamp)
+            intervention = self._intervention(connection, task.run_id)
+            if intervention is not None and intervention.kind == "cancel":
+                return self._finalize_cancellation(connection, task.run_id, timestamp)
             connection.execute(
                 """
                 UPDATE agent_run_interventions
