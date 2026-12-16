@@ -6,6 +6,8 @@ import pytest
 from test_coding_agent import make_harness
 
 from agent_engineering import CodingHostService, CodingRunStatus, QueueTaskStatus, TaskWriteScope
+from agent_engineering.coding_run_handler import DurableCodingRunHandler
+from agent_engineering.task_planning import Task, TaskPlan
 
 
 def test_host_binds_approval_to_persisted_plan_and_recovers_publish_failure(tmp_path, monkeypatch):
@@ -71,3 +73,20 @@ def test_host_binds_approval_to_persisted_plan_and_recovers_publish_failure(tmp_
             await other.load_report("run")
 
     asyncio.run(exercise())
+
+
+def test_evidence_review_blocks_incomplete_tasks_and_missing_validation():
+    plan = TaskPlan(
+        plan_id="review-plan",
+        goal="Complete the requested change.",
+        tasks=(Task("implement", "Implement", "Implement the change."),),
+    )
+    review = DurableCodingRunHandler._review_assessment(
+        plan, [], {"patches": []}, None, None, ("pytest",),
+    )
+    assert review["verdict"] == "needs_attention"
+    assert review["human_acceptance_required"] is True
+    assert {item["code"] for item in review["findings"]} == {
+        "task_incomplete", "validation_missing",
+    }
+    assert review["evidence_summary"]["completed_tasks"] == 0
