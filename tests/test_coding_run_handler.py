@@ -477,7 +477,7 @@ def test_validation_failure_does_not_repair_when_profile_is_not_retry_safe(tmp_p
         assert generator.calls == 1
         assert result.result["repair_attempts"] == [{
             "attempt": 1, "status": "skipped",
-            "reason": "validation profile is not marked retry-safe",
+            "reason": "all approved validation profiles must be marked retry-safe",
         }]
         assert (root / "src" / "app.py").read_text() == "value = 2\\n"
 
