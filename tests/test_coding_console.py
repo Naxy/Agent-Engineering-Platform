@@ -180,3 +180,23 @@ def test_coding_task_plan_and_approval_are_linked_to_shared_trace_store(tmp_path
         "coding_agent.plan", "coding_agent.approval",
     }
     assert all(span.trace_id == created["id"] for span in spans)
+
+
+def test_rejected_plan_is_durable_and_cannot_be_approved(tmp_path):
+    repository, console = make_console(tmp_path)
+    created = console.submit("Change the application value.")
+    run_id = created["id"]
+    fingerprint = created["proposal"]["fingerprint"]
+    with pytest.raises(ValueError, match="fingerprint"):
+        console.reject(run_id, expected_fingerprint="stale")
+    assert console.reject(run_id, expected_fingerprint=fingerprint)["status"] == "rejected"
+    reopened = CodingTaskConsole(console.config, PlanningProvider())
+    assert reopened.reject(run_id, expected_fingerprint=fingerprint)["status"] == "rejected"
+    with pytest.raises(ValueError, match="not awaiting approval"):
+        reopened.approve(
+            run_id,
+            expected_fingerprint=fingerprint,
+            write_scopes=created["proposal"]["write_scopes"],
+            validation_profiles=created["proposal"]["validation_profiles"],
+        )
+    assert (repository / "src" / "app.py").read_text().strip() == "value = 1"
