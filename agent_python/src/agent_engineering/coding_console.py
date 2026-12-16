@@ -352,7 +352,7 @@ class CodingTaskConsole:
         report: dict | None, trace_started_at: str | None,
     ) -> None:
         if self.trace_store is None or run_status not in {
-            "succeeded", "failed", "rejected", "interrupted", "needs_review",
+            "succeeded", "failed", "rejected", "cancelled", "interrupted", "needs_review",
         }:
             return
         now = datetime.now(UTC).isoformat()
