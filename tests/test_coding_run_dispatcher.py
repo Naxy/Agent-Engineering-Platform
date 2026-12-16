@@ -22,7 +22,12 @@ from agent_engineering.durable_coding import (
     CodingRunRecord,
     CodingRunStatus,
 )
-from agent_engineering.queue import InMemoryRunQueue, QueueTaskStatus, SQLiteRunQueue
+from agent_engineering.queue import (
+    InMemoryRunQueue,
+    InterventionConflict,
+    QueueTaskStatus,
+    SQLiteRunQueue,
+)
 from agent_engineering.worker import (
     SQLiteWorkerLeaseStore,
     WorkerLeaseLost,
@@ -431,5 +436,35 @@ def test_dispatcher_stops_claimed_run_at_next_safe_boundary(tmp_path):
         history = queue.intervention_history(record.run_id)
         assert len(history) == 1
         assert history[0].decision == "cancelled"
+
+    asyncio.run(scenario())
+
+
+def test_dispatcher_rejects_cancellation_after_durable_terminal_state(tmp_path):
+    class Handler:
+        async def execute(self, context):
+            pytest.fail("terminal run must not be dispatched")
+
+    async def scenario():
+        database, store, _, worker = build_worker(tmp_path, Handler())
+        queue = SQLiteRunQueue(database)
+        dispatcher = DurableCodingRunDispatcher(
+            queue=queue, store=store, worker=worker, owner_id="coding-dispatcher",
+        )
+        record = make_run("already-failed")
+        await dispatcher.submit(record)
+
+        async def fail_run(context):
+            current = await context.load_run()
+            assert current is not None
+            await context.save_run(
+                current.transition(CodingRunStatus.FAILED),
+                expected_version=current.version,
+            )
+
+        await worker.run_with_lease(record.run_id, fail_run)
+        with pytest.raises(InterventionConflict, match="terminal"):
+            await dispatcher.request_cancellation(record.run_id, actor="operator")
+        assert queue.active_intervention(record.run_id) is None
 
     asyncio.run(scenario())
