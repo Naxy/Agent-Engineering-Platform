@@ -7,10 +7,9 @@
 
 ## 当前交付
 
-M3 已合并。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent。
-M4 的多角色审查见 [场景与对照结果](m4-release-review.md)。M5 本地控制台已通过 PR #136 合并。
-当前验收点是 [M6 本地集成候选](v1-spring-runtime-smoke.md)。
-C1 和 C2 均已进入 main，C3/C4 与 D/E 暂停。
+M7.1 已由 PR #180 合入 main（`61eb5a8`），Windows/Chrome 本地验收通过。
+M7.2 当前在 Draft PR #181：计划与审批绑定仓库基线/执行策略，支持依赖任务、多文件修改、取消、安全停止、租约过期及进程中断恢复。完整状态与证据以 [Project Status](PROJECT_STATUS.md) 和 PR #181 为准。
+M3/M4/M5/M6 已构成 V1.0 平台基线，历史说明见各阶段交付文档。
 
 ## Mandatory startup
 
@@ -50,13 +49,13 @@ C1 和 C2 均已进入 main，C3/C4 与 D/E 暂停。
 
 - For the verified main baseline and active PR state, see [Project Status](PROJECT_STATUS.md).
 - Phase 11.0, 11.1, 11.2, 11.3-A (#128) and 11.3-B (#129) are merged.
-- GitHub Actions is not available due to account billing limits. Use local verification and state remote CI as not run.
+- GitHub Actions is available on the public repository; use it when triggered and report exact workflow/check results. Do not infer CI success from local tests.
 - Current SQLite/Worker architecture is single-host oriented; do not describe it as multi-host distributed scheduling.
 - Track TD-11.1-F ordering verification, Coding Agent E2E, Multi-Agent E2E, Platform Registry/UI and Memory/RAG gaps in `PROJECT_STATUS.md`.
 
 ## Next authorized engineering action
 
-Follow the next action in [Project Status](PROJECT_STATUS.md) and keep work within the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md).
+Follow the next action in [Project Status](PROJECT_STATUS.md) and the approved V1.1 scope in [V1.1_ROADMAP.md](V1.1_ROADMAP.md). Finish M7 sequentially before M8; do not restart Phase 11 governance work.
 
 ## Autonomous execution rules
 
