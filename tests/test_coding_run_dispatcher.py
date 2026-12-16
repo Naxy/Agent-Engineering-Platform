@@ -368,3 +368,68 @@ def test_dispatcher_does_not_recreate_conflicting_run_payload(tmp_path):
         assert queue.load(original.run_id).status == QueueTaskStatus.PENDING
 
     asyncio.run(scenario())
+
+
+def test_dispatcher_cancels_pending_run_before_worker_claim(tmp_path):
+    class Handler:
+        async def execute(self, context):
+            pytest.fail("cancelled pending run must never execute")
+
+    async def scenario():
+        database, store, _, worker = build_worker(tmp_path, Handler())
+        queue = SQLiteRunQueue(database)
+        dispatcher = DurableCodingRunDispatcher(
+            queue=queue, store=store, worker=worker, owner_id="coding-dispatcher",
+        )
+        record = make_run("cancel-pending")
+        await dispatcher.submit(record)
+        intervention = await dispatcher.request_cancellation(
+            record.run_id, actor="operator",
+        )
+        assert intervention.decision == "cancelled"
+        assert store.load_run(record.run_id).status is CodingRunStatus.CANCELLED
+        assert queue.load(record.run_id).status is QueueTaskStatus.DEAD
+        assert (await dispatcher.run_once()) is None
+
+    asyncio.run(scenario())
+
+
+def test_dispatcher_stops_claimed_run_at_next_safe_boundary(tmp_path):
+    entered = asyncio.Event()
+
+    class Handler:
+        async def execute(self, context):
+            current = await context.load_run()
+            assert current is not None
+            prepared = current.transition(CodingRunStatus.PREPARING)
+            await context.save_run(prepared, expected_version=current.version)
+            entered.set()
+            await asyncio.sleep(0.05)
+            context.ensure_current()
+            pytest.fail("cancellation guard must stop execution")
+
+    async def scenario():
+        database, store, _, worker = build_worker(
+            tmp_path, Handler(), lease_seconds=2, heartbeat_interval=0.2,
+        )
+        queue = SQLiteRunQueue(database)
+        dispatcher = DurableCodingRunDispatcher(
+            queue=queue, store=store, worker=worker, owner_id="coding-dispatcher",
+        )
+        record = make_run("cancel-claimed")
+        await dispatcher.submit(record)
+        running = asyncio.create_task(dispatcher.run_once())
+        await entered.wait()
+        request = await dispatcher.request_cancellation(
+            record.run_id, actor="operator",
+        )
+        assert request.decision is None
+        outcome = await running
+        assert outcome is not None
+        assert outcome.task.status is QueueTaskStatus.DEAD
+        assert store.load_run(record.run_id).status is CodingRunStatus.CANCELLED
+        history = queue.intervention_history(record.run_id)
+        assert len(history) == 1
+        assert history[0].decision == "cancelled"
+
+    asyncio.run(scenario())
