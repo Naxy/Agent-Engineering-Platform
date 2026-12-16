@@ -189,6 +189,19 @@ class SQLiteCodingRunStore:
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             _assert_current_lease(connection, lease, timestamp)
+            intervention_table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_interventions'"
+            ).fetchone()
+            if intervention_table is not None and record.status.value != "cancelled":
+                cancellation = connection.execute(
+                    """
+                    SELECT 1 FROM agent_run_interventions
+                    WHERE run_id = ? AND kind = 'cancel' AND decision IS NULL
+                    """,
+                    (record.run_id,),
+                ).fetchone()
+                if cancellation is not None:
+                    raise CodingRunStoreConflict("operator cancellation is pending")
             row = connection.execute(
                 "SELECT version FROM coding_runs WHERE run_id = ?", (record.run_id,)
             ).fetchone()
