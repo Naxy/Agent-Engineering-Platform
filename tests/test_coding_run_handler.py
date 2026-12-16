@@ -405,7 +405,12 @@ def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path)
         agent.workspace,
         ValidationPolicy((ValidationProfile(
             "pytest", sys.executable,
-            ("-c", "from pathlib import Path; " "assert Path('src/app.py').read_text().strip() == 'value = 3'"),
+            (
+                "-c",
+                "from pathlib import Path; "
+                "assert Path('src/app.py').read_text().strip() "
+                "== 'value = 3'",
+            ),
             retry_safe=True,
         ),)),
     )
