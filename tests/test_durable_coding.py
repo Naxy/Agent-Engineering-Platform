@@ -300,3 +300,22 @@ def test_operation_journal_rejects_unknown_fields_and_non_object_result():
             result_json='["not", "an", "object"]', version=0,
             created_at=NOW, updated_at=NOW,
         )
+
+
+@pytest.mark.parametrize(
+    ("status", "approval"),
+    [
+        (CodingRunStatus.QUEUED, None),
+        (CodingRunStatus.AWAITING_APPROVAL, None),
+        (CodingRunStatus.APPROVED, make_approval(make_proposal())),
+        (CodingRunStatus.EXECUTING, make_approval(make_proposal())),
+        (CodingRunStatus.VALIDATING, make_approval(make_proposal())),
+    ],
+)
+def test_coding_run_can_transition_to_terminal_cancelled(status, approval):
+    record = make_run(status=status, approval=approval)
+    cancelled = record.transition(CodingRunStatus.CANCELLED, now=NOW)
+    assert cancelled.status is CodingRunStatus.CANCELLED
+    assert cancelled.phase == "cancelled"
+    with pytest.raises(DurableCodingError, match="invalid coding run transition"):
+        cancelled.transition(CodingRunStatus.EXECUTING, now=NOW)
