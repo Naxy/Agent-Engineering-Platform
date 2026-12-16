@@ -418,7 +418,7 @@ def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path)
         await dispatcher.submit_approved(_RUN_ID, proposal, approval)
         result = await dispatcher.run_once()
         assert result.task.status is QueueTaskStatus.COMPLETED
-        assert result.result["status"] == "succeeded"
+        assert result.result["status"] == "succeeded", result.result
         assert result.result["failure_stage"] is None
         assert result.result["repair_attempts"] == [{
             "attempt": 1, "status": "passed", "patches_applied": 1,
