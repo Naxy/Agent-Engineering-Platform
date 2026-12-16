@@ -24,6 +24,10 @@ from agent_engineering.task_planning import TaskStatus
 from agent_engineering.worker import WorkerLeaseLost
 
 
+class CodingRunCancelled(RuntimeError):
+    """Raised when an operator requests cancellation at a safe execution boundary."""
+
+
 @dataclass(frozen=True, slots=True)
 class DurableCodingDispatchResult:
     """Outcome of one durable Coding Agent queue claim."""
@@ -202,6 +206,11 @@ class DurableCodingRunDispatcher:
                 raise WorkerLeaseLost(
                     f"dispatcher lost queue claim for coding run: {task.run_id}"
                 )
+            active_intervention = getattr(self.queue, "active_intervention", None)
+            if callable(active_intervention):
+                intervention = active_intervention(task.run_id)
+                if intervention is not None and intervention.kind == "cancel":
+                    raise CodingRunCancelled(task.run_id)
 
         heartbeat_task = asyncio.create_task(
             heartbeat(), name=f"coding-queue-lease-{task.run_id}"
@@ -217,9 +226,19 @@ class DurableCodingRunDispatcher:
                         raise ValueError(
                             "queue completion requires a terminal run and final report"
                         )
+                    ensure_claim()
                 else:
                     result = report
+                    ensure_claim()
             except Exception as exc:
+                if isinstance(exc, CodingRunCancelled) or self._cancellation_requested(task.run_id):
+                    await self._persist_cancellation(task.run_id)
+                    async with claim_lock:
+                        cancelled = await asyncio.to_thread(self.queue.park, current_claim[0])
+                    self._emit("cancelled", task.run_id)
+                    return DurableCodingDispatchResult(
+                        cancelled, result={"status": "cancelled"}, error="operator requested cancellation",
+                    )
                 return await self._retry(current_claim, claim_lock, exc)
 
             ensure_claim()
@@ -239,6 +258,38 @@ class DurableCodingRunDispatcher:
             stop_heartbeat.set()
             await asyncio.shield(heartbeat_task)
 
+    def _cancellation_requested(self, run_id: str) -> bool:
+        active_intervention = getattr(self.queue, "active_intervention", None)
+        if not callable(active_intervention):
+            return False
+        intervention = active_intervention(run_id)
+        return intervention is not None and intervention.kind == "cancel"
+
+    async def _persist_cancellation(self, run_id: str) -> None:
+        async def cancel(context: CodingRunExecutionContext) -> None:
+            run = await context.load_run()
+            if run is None or run.status in {
+                CodingRunStatus.CANCELLED, CodingRunStatus.SUCCEEDED,
+                CodingRunStatus.FAILED, CodingRunStatus.REJECTED,
+            }:
+                return
+            await context.save_run(
+                run.transition(CodingRunStatus.CANCELLED, phase="cancelled_by_operator"),
+                expected_version=run.version,
+            )
+
+        await self.worker.run_with_lease(run_id, cancel)
+
+    async def request_cancellation(self, run_id: str, *, actor: str):
+        """Request cooperative cancellation and persist it immediately if still queued."""
+        request = await asyncio.to_thread(
+            self.queue.request_cancellation, run_id, actor=actor,
+        )
+        if request.decision == "cancelled":
+            await self._persist_cancellation(run_id)
+            self._emit("cancelled", run_id)
+        return request
+
     async def load_report(self, run_id: str) -> dict[str, Any] | None:
         """Load the committed report for a terminal run without dispatching work."""
         return await asyncio.to_thread(self._completed_report, run_id)
@@ -247,6 +298,7 @@ class DurableCodingRunDispatcher:
         run = self.store.load_run(run_id)
         if run is None or run.status not in {
             CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED, CodingRunStatus.REJECTED,
+            CodingRunStatus.CANCELLED,
         }:
             return None
         # Both the terminal run and a successful report are immutable once committed.
