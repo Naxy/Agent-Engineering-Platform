@@ -144,6 +144,27 @@ class CodingHostService:
         await self.dispatcher.submit_approved(run_id, proposal, approval)
         return await self.load_status(run_id)
 
+    async def reject(self, run_id: str, *, expected_fingerprint: str) -> CodingHostStatus:
+        """Reject a pending proposal under the same lease used for approval."""
+        await self._load_run(run_id)
+
+        async def persist(context: CodingRunExecutionContext) -> None:
+            run = await context.load_run()
+            if run is None or run.repository_id != self.repository_id:
+                raise KeyError(run_id)
+            if run.proposal is None or run.proposal.fingerprint != expected_fingerprint:
+                raise CodingHostConflict("rejection must match the persisted proposal fingerprint")
+            if run.status is CodingRunStatus.REJECTED:
+                return
+            if run.status is not CodingRunStatus.AWAITING_APPROVAL:
+                raise CodingHostConflict("only a pending proposal can be rejected")
+            await context.save_run(
+                run.transition(CodingRunStatus.REJECTED), expected_version=run.version,
+            )
+
+        await self.dispatcher.worker.run_with_lease(run_id, persist)
+        return await self.load_status(run_id)
+
     async def load_proposal(self, run_id: str) -> CodingPlanProposal | None:
         return (await self._load_run(run_id)).proposal
 
