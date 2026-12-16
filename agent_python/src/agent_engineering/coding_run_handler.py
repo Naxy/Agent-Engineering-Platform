@@ -363,6 +363,7 @@ class DurableCodingRunHandler:
 
     async def _patch_candidates(
         self, context: CodingRunExecutionContext, run: CodingRunRecord, task: Task,
+        *, force_new: bool = False, budget_route: str = "coding_patch",
     ) -> tuple[FilePatch, ...]:
         assert run.proposal is not None and run.approval is not None
         paths = next(
@@ -381,12 +382,16 @@ class DurableCodingRunHandler:
             prior = attempts[-1]
             if prior.input_fingerprint != binding:
                 raise DurableCodingError("patch generation inputs differ from the journal")
-            if prior.status is CodingOperationStatus.SUCCEEDED:
+            if prior.status is CodingOperationStatus.SUCCEEDED and not force_new:
                 patches = tuple(FilePatch(**value) for value in _payload(prior)["patches"])
                 return self.orchestrator._validate_generated_patches(patches, paths)
             if prior.status is CodingOperationStatus.STARTED:
                 await _retire(context, prior, "patch generation interrupted before commit")
-            if prior.status is CodingOperationStatus.FAILED and "failure" in _payload(prior):
+            if (
+                prior.status is CodingOperationStatus.FAILED
+                and "failure" in _payload(prior)
+                and not force_new
+            ):
                 raise _TaskFailure(_payload(prior)["failure"])
         started = await _start(
             context, CodingOperationKind.PATCH_GENERATION, prefix, binding, task_id=task.task_id
@@ -400,7 +405,7 @@ class DurableCodingRunHandler:
                     task, paths, run.proposal, run.approval
                 )
             else:
-                with coding_budget_context(coding_run_id, "coding_patch", task.task_id):
+                with coding_budget_context(coding_run_id, budget_route, task.task_id):
                     patches, _ = self.orchestrator._prepare_task_patches(
                         task, paths, run.proposal, run.approval
                     )
@@ -430,6 +435,7 @@ class DurableCodingRunHandler:
     async def _apply(
         self, context: CodingRunExecutionContext, run: CodingRunRecord,
         task: Task, index: int, patch: FilePatch, applier: ScopedPatchApplier,
+        *, force_new: bool = False,
     ) -> None:
         assert run.proposal is not None and run.approval is not None
         prefix = _operation_prefix(
@@ -439,7 +445,7 @@ class DurableCodingRunHandler:
         attempts = _attempts(operations, prefix)
         if attempts:
             prior = attempts[-1]
-            if prior.status is CodingOperationStatus.SUCCEEDED:
+            if prior.status is CodingOperationStatus.SUCCEEDED and not force_new:
                 return
             if prior.status in {CodingOperationStatus.STARTED, CodingOperationStatus.UNKNOWN}:
                 recovered = await reconcile_interrupted_patch_in_workspace(
@@ -480,7 +486,11 @@ class DurableCodingRunHandler:
             raise TaskExecutionDeferred("persisted patch input changed") from exc
 
     async def _validate(
-        self, context: CodingRunExecutionContext, run: CodingRunRecord
+        self,
+        context: CodingRunExecutionContext,
+        run: CodingRunRecord,
+        *,
+        validation_round: int = 0,
     ) -> str | None:
         assert run.proposal is not None and run.approval is not None
         runner = self.orchestrator.validation_runner
@@ -488,11 +498,15 @@ class DurableCodingRunHandler:
             prefix = _operation_prefix(run.run_id, CodingOperationKind.VALIDATION, name)
             attempts = _attempts(await context.list_operations(), prefix)
             operation_id = f"{prefix}{len(attempts)}"
-            if attempts:
-                prior = attempts[-1]
-                if "validation_result" in _payload(prior):
-                    operation_id = prior.operation_id
-                elif prior.status is not CodingOperationStatus.FAILED:
+            if validation_round < len(attempts):
+                prior = attempts[validation_round]
+                payload = _payload(prior)
+                if "validation_result" in payload:
+                    result = payload["validation_result"]
+                    if result.get("status") != "passed":
+                        return f"Validation profile {name!r} ended with {result.get('status')}."
+                    continue
+                if prior.status is not CodingOperationStatus.FAILED:
                     quiesced = False
                     if self.validation_quiesced is not None:
                         quiesced = await asyncio.to_thread(self.validation_quiesced, prior)
@@ -501,6 +515,8 @@ class DurableCodingRunHandler:
                     )
                     if action is ValidationRecoveryAction.NEEDS_REVIEW:
                         raise CodingAgentError("validation process requires human review")
+                    attempts = _attempts(await context.list_operations(), prefix)
+                    operation_id = f"{prefix}{len(attempts)}"
             try:
                 runner.approved_profile(name, proposal=run.proposal, approval=run.approval)
             except ValidationError as exc:
@@ -512,6 +528,125 @@ class DurableCodingRunHandler:
             if result.status != "passed":
                 return f"Validation profile {name!r} ended with {result.status}."
         return None
+
+    async def _repair_after_validation(
+        self,
+        context: CodingRunExecutionContext,
+        run: CodingRunRecord,
+        plan: TaskPlan,
+        failure: str,
+    ) -> tuple[str | None, CodingRunRecord, list[dict[str, Any]]]:
+        attempts: list[dict[str, Any]] = []
+        if self.max_repair_attempts == 0:
+            return failure, run, attempts
+        assert run.proposal is not None and run.approval is not None
+        runner = self.orchestrator.validation_runner
+        latest_validation = next(
+            (
+                operation for operation in reversed(await context.list_operations())
+                if operation.kind is CodingOperationKind.VALIDATION
+                and "validation_result" in _payload(operation)
+                and _payload(operation)["validation_result"].get("status") != "passed"
+            ),
+            None,
+        )
+        if latest_validation is None:
+            return failure, run, attempts
+        evidence = _payload(latest_validation)["validation_result"]
+        profile_name = _payload(latest_validation).get("profile_name")
+        try:
+            profile = runner.approved_profile(
+                profile_name, proposal=run.proposal, approval=run.approval,
+            )
+        except (ValidationError, TypeError):
+            return failure, run, attempts
+        if not profile.retry_safe:
+            attempts.append({
+                "attempt": 1, "status": "skipped",
+                "reason": "validation profile is not marked retry-safe",
+            })
+            return failure, run, attempts
+
+        safe_evidence = {
+            "profile": profile_name,
+            "status": evidence.get("status"),
+            "exit_code": evidence.get("exit_code"),
+            "timed_out": evidence.get("timed_out"),
+            "stdout_truncated": evidence.get("stdout_truncated"),
+            "stderr_truncated": evidence.get("stderr_truncated"),
+            "diagnostic_output": "omitted to avoid forwarding arbitrary command output to the model",
+        }
+        repair_context = (
+            "A previously approved validation profile failed. Make a minimal corrective "
+            "change within this task's already approved paths. Do not expand scope, change "
+            "validation commands, or weaken acceptance criteria. Re-check the current file "
+            "snapshots and preserve unrelated changes. Structured failure evidence: "
+            + json.dumps(safe_evidence, sort_keys=True)
+        )
+        applier = self.orchestrator.patch_applier.for_run()
+        for attempt_number in range(1, self.max_repair_attempts + 1):
+            await asyncio.to_thread(context.ensure_execution_allowed)
+            run = await context.save_run(
+                run.transition(
+                    CodingRunStatus.EXECUTING, phase=f"automatic_repair_{attempt_number}",
+                ),
+                expected_version=run.version,
+            )
+            changed = 0
+            try:
+                for task in plan.tasks[:3]:
+                    if not any(
+                        scope.task_id == task.task_id and scope.paths
+                        for scope in run.approval.approved_write_scopes
+                    ):
+                        continue
+                    repair_task = replace(
+                        task,
+                        title=f"Repair: {task.title}"[:200],
+                        description=(task.description + "\n\n" + repair_context)[:6000],
+                    )
+                    patches = await self._patch_candidates(
+                        context, run, repair_task, force_new=True, budget_route="coding_repair",
+                    )
+                    for index, patch in enumerate(patches):
+                        await self._apply(
+                            context, run, task, index, patch, applier, force_new=True,
+                        )
+                        changed += 1
+            except _TaskFailure as exc:
+                attempts.append({
+                    "attempt": attempt_number, "status": "failed",
+                    "reason": str(exc)[:500], "patches_applied": changed,
+                })
+                run = await context.save_run(
+                    run.transition(CodingRunStatus.VALIDATING, phase="repair_failed"),
+                    expected_version=run.version,
+                )
+                return str(exc)[:1000], run, attempts
+
+            run = await context.save_run(
+                run.transition(CodingRunStatus.VALIDATING, phase="repair_validation"),
+                expected_version=run.version,
+            )
+            if changed == 0:
+                attempts.append({
+                    "attempt": attempt_number, "status": "no_change",
+                    "reason": "repair generator produced no applicable patches",
+                    "patches_applied": 0,
+                })
+                return "Automatic repair produced no changes.", run, attempts
+            failure = await self._validate(
+                context, run, validation_round=attempt_number,
+            )
+            attempts.append({
+                "attempt": attempt_number,
+                "status": "passed" if failure is None else "validation_failed",
+                "patches_applied": changed,
+                "validation_failure": failure,
+            })
+            if failure is None:
+                return None, run, attempts
+        return failure, run, attempts
 
     @staticmethod
     def _applied(operations: tuple[CodingOperationRecord, ...]) -> list[dict[str, Any]]:
