@@ -125,7 +125,20 @@ function renderCodingApproval(item,detail){
  }
  root.append(list);
  if(detail.status!=="awaiting_approval"){
-  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);return;
+  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);
+  if(["approved","executing","validating","interrupted"].includes(detail.status)){
+   const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Request safe stop";
+   cancel.addEventListener("click",async()=>{
+    cancel.disabled=true;
+    try{
+     const result=await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/cancel",{method:"POST",body:JSON.stringify({})});
+     state.textContent=result.status==="cancelled"?"Task cancelled.":"Cancellation requested; stopping at the next safe execution boundary.";
+     await refresh();
+    }catch(error){showError(error);cancel.disabled=false;}
+   });
+   root.append(cancel);
+  }
+  return;
  }
  const scopeTitle=document.createElement("h4");scopeTitle.textContent="Approved file scope";root.append(scopeTitle);
  const scopeInputs=[];
