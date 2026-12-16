@@ -159,15 +159,23 @@ class DurableCodingRunHandler:
         task_lease_seconds: float = 30,
         validation_quiesced: Callable[[CodingOperationRecord], bool] | None = None,
         execution_check: Callable[[CodingRunRecord], None] | None = None,
+        max_repair_attempts: int = 1,
     ) -> None:
         if not repository_id.strip():
             raise ValueError("repository_id must be non-empty")
+        if (
+            not isinstance(max_repair_attempts, int)
+            or isinstance(max_repair_attempts, bool)
+            or not 0 <= max_repair_attempts <= 2
+        ):
+            raise ValueError("max_repair_attempts must be an integer from 0 to 2")
         self.orchestrator = orchestrator
         self.task_store = task_store
         self.repository_id = repository_id
         self.task_lease_seconds = task_lease_seconds
         self.validation_quiesced = validation_quiesced
         self.execution_check = execution_check
+        self.max_repair_attempts = max_repair_attempts
 
     async def execute(self, context: CodingRunExecutionContext) -> dict[str, Any]:
         run = await context.load_run()
@@ -239,12 +247,20 @@ class DurableCodingRunHandler:
                 )
 
         failure_stage = "task" if failure else None
+        repair_attempts: list[dict[str, Any]] = []
         if failure is None:
-            failure = await self._validate(context, run)
+            failure = await self._validate(context, run, validation_round=0)
             if failure:
                 failure_stage = "validation"
+        if failure and failure_stage == "validation":
+            failure, run, repair_attempts = await self._repair_after_validation(
+                context, run, plan, failure,
+            )
+            if repair_attempts and failure:
+                failure_stage = "repair" if repair_attempts[-1]["status"] == "failed" else "validation"
         await asyncio.to_thread(context.ensure_execution_allowed)
         report = await self._report(context, run, plan, failure_stage, failure)
+        report["repair_attempts"] = repair_attempts
         return await self._persist_report(context, run, reports, report_prefix, report)
 
     async def _persist_report(
