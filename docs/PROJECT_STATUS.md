@@ -20,18 +20,22 @@
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
 | M6 / V1.0 产品基线 | M6-E 本地验收通过 | #169–#176 已合并，统一 RC `28e1559` 已通过 CI。Windows/Chrome 与本机部署回滚已完成，见 [M6 验收记录](m6-product-acceptance.md)。其余事项跟踪 [#168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)。 |
-| M7 / V1.1 Coding Agent | M7.2 开发中 | M7.1 Windows/Chrome 通过。M7.2 首个切片覆盖任务依赖、执行策略复核与双文件受限执行。 |
+| M7 / V1.1 Coding Agent | M7.2 本地验收通过 | M7.1 Windows/Chrome 通过。M7.2 已实现任务依赖、执行策略复核、双文件受限执行、取消和中断恢复。 |
 
 ## M7.1 Windows/Chrome 本地验收（2026-12-16）
 
 - 受测提交 `7a33343bf6f3bed1a504f5581580f89b2fd82542`。Windows 10 22H2（19045），Python 3.14.10、SQLite 3.50.4、Git 2.56.1、Ruff 0.17.6、Chrome 159.0.8154.58、Playwright 1.66.0 和 Docker CLI 29.9.3。
 - 将 `PYTHONPATH` 指向 checkout 的 `agent_python/src` 后，`python -m pytest -q tests/test_coding_console.py -ra` 为 6 项通过，涵盖持久化任务、脏 checkout、基线变更、认证、拒绝及审批互斥。`python -m ruff check .` 通过。`python -m pytest -q -ra` 为 956 项通过、19 项跳过（无 Java 17+ JDK 1 项，未配置预加载 Alpine 10 项，源代码测试环境缺少 MCP 5 项，平台禁止创建符号链接 3 项）。
 - 使用 `python -m pip wheel --no-deps --wheel-dir <wheels> .` 构建候选包，在独立 venv 安装 wheel、Playwright 和 MCP 后执行 `<venv>/Scripts/python.exe -I examples/v1_browser_smoke.py --browser-channel chrome --output <output>`。脚本在 loopback 随机端口启动 Console 和 Worker。13 项浏览器检查通过，覆盖任务创建、审批、修改 `src/app.py`、宿主验证、统一运行历史、Trace、共享预算及 9 个数据库备份恢复。使用确定性离线 Provider；安装环境的 MCP 浏览器旅程通过。wheel SHA-256 为 `b1470fb18547413fa10e1334469b04361da675631f0f81f643f8bc57bcddf28f`。
-## M7.2 计划、审批与受限执行（进行中）
+## M7.2 计划、审批与受限执行（本地验收通过）
 
 - [Draft PR #181](https://github.com/Naxy/Agent-Engineering-Platform/pull/181) 以 M7.1 分支为基线，首个切片代码 `64adb55`。Runs 展示任务依赖与验收标准。审批与 Worker 复核 checkout 身份及宿主策略，覆盖写入白名单和验证命令。首次执行要求干净 checkout。旧待审批任务需重新提交，历史仍可查。
 - Windows 专项测试 131 项通过、2 项因 Java 或 Docker 镜像配置跳过。全量 pytest 959 项通过、19 项跳过，原因同 M7.1。Ruff 通过。使用与 M7.1 相同的 wheel 与 Chrome 命令在独立 venv 中复测，13 项检查通过。双文件修改按任务依赖顺序完成，宿主验证退出码为 0，备份恢复后累计 13 次模型请求，预留为 0。wheel SHA-256 为 `e1dedd9060029d2e5064b95fd6948cb60cfe3d2e8def0ca1dd022e9efc8827d7`。
-- M7.2 整体验收仍包括产品级运行取消、执行中断后的控制台重启恢复，以及真实仓库多文件任务。
+- 第二个切片产品代码 `4f03436`。Unified Runs 和认证 API 支持取消已审批的执行。排队任务立即取消，执行中任务在下一执行边界停止。已开始的调用可结束，已写入的变更保留审阅。复用 SQLite 队列干预记录，重开后仍可查看取消状态。
+- 在文件已写入、补丁成功日志尚未提交时终止 Console Worker 进程。重开相同数据库与 checkout 后复用原审批，核对已写文件，仅保留一条恢复后的应用记录并完成宿主验证。队列先于 Worker 租约到期时，等待旧租约释放可退还本次尝试。执行 `python -m pytest -q tests/test_coding_run_patch_executor.py tests/test_coding_console.py -ra`，17 项通过。
+- Coding Agent、durable 与队列专项 155 项通过、2 项跳过。全量 `python -m pytest -q -ra` 为 961 项通过、19 项跳过，原因同 M7.1。Ruff 通过。
+- Windows 10（19045）、Python 3.14.10、SQLite 3.50.4、Chrome 159.0.8154.58。本阶段沿用 M7.1 的隔离 wheel 与 `-I examples/v1_browser_smoke.py --browser-channel chrome --output <output>` 命令。14 项检查通过，新增浏览器排队取消及 Trace。候选 wheel 的程序代码与 `4f03436` 一致，打包后补充了 README。wheel SHA-256 为 `e698749e57c85a3ee18baaf5fa3609a53d6c3a4d4a6b7cf4a8f2e59de94e01c8`。
+- 真实仓库验证使用 Agent Engineering Platform `61eb5a8` 的一次性 clone，通过 Chrome 提交并审批具有依赖关系的双文件文档任务。运行 `7fd157078f46420b9ceb6ccbdccfabee` 只修改 `docs/phase-11/architecture.md` 与 `docs/phase-11/operations/README.md`。宿主校验了目标文本、实际变更路径及 `git diff --check`，退出码为 0。两次浏览器验收均使用确定性离线 Provider。
 
 ## Phase 11 当前状态
 
