@@ -81,7 +81,7 @@ _RUN_TRANSITIONS = {
         CodingRunStatus.NEEDS_REVIEW,
     },
     CodingRunStatus.VALIDATING: {
-        CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED,
+        CodingRunStatus.EXECUTING, CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED,
         CodingRunStatus.INTERRUPTED, CodingRunStatus.NEEDS_REVIEW,
     },
     CodingRunStatus.INTERRUPTED: {
