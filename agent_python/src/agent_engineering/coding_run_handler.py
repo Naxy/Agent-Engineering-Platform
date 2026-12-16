@@ -639,7 +639,10 @@ class DurableCodingRunHandler:
             findings.append({
                 "code": "review_diff_limit",
                 "severity": "warning",
-                "summary": f"Diff evidence was omitted by the review size limit for {omitted} patch(es).",
+                "summary": (
+                    f"Diff evidence was omitted by the review size limit for "
+                    f"{omitted} patch(es)."
+                ),
             })
         blocking = any(item["severity"] in {"blocking", "high"} for item in findings)
         review.update({
