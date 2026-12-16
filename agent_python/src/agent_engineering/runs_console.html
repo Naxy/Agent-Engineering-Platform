@@ -154,7 +154,15 @@ function renderCodingApproval(item,detail){
    await refresh();await inspect({...item,status:"approved"});
   }catch(error){showError(error);approve.disabled=false;}
  });
- root.append(approve);
+ const reject=document.createElement("button");reject.type="button";reject.textContent="Reject plan";
+ reject.addEventListener("click",async()=>{
+  reject.disabled=true;approve.disabled=true;
+  try{
+   await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/reject",{method:"POST",body:JSON.stringify({expected_fingerprint:proposal.fingerprint})});
+   await refresh();await inspect({...item,status:"rejected"});
+  }catch(error){showError(error);reject.disabled=false;approve.disabled=false;}
+ });
+ root.append(approve,reject);
 }
 byId("coding-form").addEventListener("submit",async event=>{
  event.preventDefault();const goal=byId("coding-goal").value.trim();
