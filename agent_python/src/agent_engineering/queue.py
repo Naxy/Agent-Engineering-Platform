@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 import threading
@@ -662,6 +663,14 @@ class SQLiteRunQueue:
         ).fetchone()
         if task is None:
             raise KeyError(run_id)
+        if kind == "cancel":
+            coding_run = connection.execute(
+                "SELECT record_json FROM coding_runs WHERE run_id = ?", (run_id,),
+            ).fetchone()
+            if coding_run is not None:
+                coding_status = json.loads(coding_run["record_json"]).get("status")
+                if coding_status in {"succeeded", "failed", "rejected", "cancelled"}:
+                    raise InterventionConflict("terminal Coding Agent runs cannot be cancelled")
         allowed = (
             (QueueTaskStatus.DEAD,) if kind == "recovery"
             else (QueueTaskStatus.PENDING, QueueTaskStatus.CLAIMED)
