@@ -582,7 +582,9 @@ class DurableCodingRunHandler:
             "timed_out": evidence.get("timed_out"),
             "stdout_truncated": evidence.get("stdout_truncated"),
             "stderr_truncated": evidence.get("stderr_truncated"),
-            "diagnostic_output": "omitted to avoid forwarding arbitrary command output to the model",
+            "diagnostic_output": (
+                "omitted to avoid forwarding arbitrary command output to the model"
+            ),
         }
         repair_context = (
             "A previously approved validation profile failed. Make a minimal corrective "
