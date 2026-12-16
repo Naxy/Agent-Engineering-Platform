@@ -38,6 +38,7 @@ class CodingRunStatus(StrEnum):
     SUCCEEDED = "succeeded"
     REJECTED = "rejected"
     FAILED = "failed"
+    CANCELLED = "cancelled"
     INTERRUPTED = "interrupted"
     NEEDS_REVIEW = "needs_review"
 
@@ -61,40 +62,41 @@ class CodingOperationStatus(StrEnum):
 
 _RUN_TRANSITIONS = {
     CodingRunStatus.QUEUED: {
-        CodingRunStatus.PREPARING, CodingRunStatus.FAILED, CodingRunStatus.INTERRUPTED,
+        CodingRunStatus.PREPARING, CodingRunStatus.FAILED, CodingRunStatus.CANCELLED, CodingRunStatus.INTERRUPTED,
     },
     CodingRunStatus.PREPARING: {
         CodingRunStatus.AWAITING_APPROVAL, CodingRunStatus.FAILED,
-        CodingRunStatus.INTERRUPTED,
+        CodingRunStatus.INTERRUPTED, CodingRunStatus.CANCELLED,
     },
     CodingRunStatus.AWAITING_APPROVAL: {
         CodingRunStatus.APPROVED, CodingRunStatus.REJECTED,
-        CodingRunStatus.FAILED, CodingRunStatus.INTERRUPTED,
+        CodingRunStatus.FAILED, CodingRunStatus.INTERRUPTED, CodingRunStatus.CANCELLED,
     },
     CodingRunStatus.APPROVED: {
         CodingRunStatus.EXECUTING, CodingRunStatus.FAILED,
-        CodingRunStatus.INTERRUPTED,
+        CodingRunStatus.INTERRUPTED, CodingRunStatus.CANCELLED,
     },
     CodingRunStatus.EXECUTING: {
         CodingRunStatus.VALIDATING, CodingRunStatus.SUCCEEDED,
         CodingRunStatus.FAILED, CodingRunStatus.INTERRUPTED,
-        CodingRunStatus.NEEDS_REVIEW,
+        CodingRunStatus.NEEDS_REVIEW, CodingRunStatus.CANCELLED,
     },
     CodingRunStatus.VALIDATING: {
         CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED,
-        CodingRunStatus.INTERRUPTED, CodingRunStatus.NEEDS_REVIEW,
+        CodingRunStatus.INTERRUPTED, CodingRunStatus.NEEDS_REVIEW, CodingRunStatus.CANCELLED,
     },
     CodingRunStatus.INTERRUPTED: {
         CodingRunStatus.PREPARING, CodingRunStatus.APPROVED,
         CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
-        CodingRunStatus.FAILED, CodingRunStatus.NEEDS_REVIEW,
+        CodingRunStatus.FAILED, CodingRunStatus.NEEDS_REVIEW, CodingRunStatus.CANCELLED,
     },
     CodingRunStatus.NEEDS_REVIEW: {
         CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
-        CodingRunStatus.FAILED,
+        CodingRunStatus.FAILED, CodingRunStatus.CANCELLED,
     },
     CodingRunStatus.SUCCEEDED: set(),
     CodingRunStatus.REJECTED: set(),
+    CodingRunStatus.CANCELLED: set(),
     CodingRunStatus.FAILED: set(),
 }
 
