@@ -30,6 +30,7 @@ from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
 from agent_engineering.llm_patch_generator import LLMCodingPatchGenerator
 from agent_engineering.patch_application import ScopedPatchApplier
 from agent_engineering.provider import LLMProvider
+from agent_engineering.queue import QueueTaskStatus
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
 from agent_engineering.tracing import SpanKind, SpanStatus, TraceConflict, TraceSpan
 from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
@@ -122,7 +123,7 @@ class CodingTaskConsole:
             database, orchestrator, repository_id=config.repository_id, owner_id="agent-console",
             execution_check=self._check_execution,
         )
-        self.history = CodingHistory(str(database), config.repository_id)
+        self.history = CodingHistory(str(database), config.repository_id, include_cancellation=True)
         self._repository_state(require_clean=False)
 
     def _git(self, *args: str) -> str:
@@ -321,23 +322,33 @@ class CodingTaskConsole:
         asyncio.run(self.host.reject(run_id, expected_fingerprint=expected_fingerprint))
         return self.detail(run_id)
 
+    def cancel(self, run_id: str) -> dict:
+        asyncio.run(self.host.cancel(run_id))
+        return self.detail(run_id)
+
     def detail(self, run_id: str) -> dict:
         status = asyncio.run(self.host.load_status(run_id))
         proposal = asyncio.run(self.host.load_proposal(run_id))
         report = asyncio.run(self.host.load_report(run_id))
         request_context = json.loads(proposal.request.repository_context) if proposal else {}
         repository = request_context.get("repository", {})
+        state, phase = status.status.value, status.phase
+        cancellation = self.history.cancellation_state(run_id)
+        if cancellation and state not in {"succeeded", "failed", "rejected"}:
+            state = phase = cancellation
         self._append_terminal_trace(
-            run_id, status.status.value, status.phase, repository, report,
+            run_id, state, phase, repository, report,
             request_context.get("trace_started_at"),
         )
         return {
             "id": status.run_id,
             "type": "Coding Agent",
             "name": self.config.repository_id,
-            "status": status.status.value,
-            "phase": status.phase,
+            "status": state,
+            "phase": phase,
             "version": status.version,
+            "can_cancel": cancellation is None and state in {"approved", "executing", "validating"}
+            and status.queue_status in {QueueTaskStatus.PENDING, QueueTaskStatus.CLAIMED},
             "proposal": self._proposal(proposal),
             "base_sha": repository.get("base_sha"),
             "branch": repository.get("branch"),
@@ -369,7 +380,7 @@ class CodingTaskConsole:
         report: dict | None, trace_started_at: str | None,
     ) -> None:
         if self.trace_store is None or run_status not in {
-            "succeeded", "failed", "rejected", "interrupted", "needs_review",
+            "succeeded", "failed", "rejected", "interrupted", "needs_review", "cancelled",
         }:
             return
         now = datetime.now(UTC).isoformat()

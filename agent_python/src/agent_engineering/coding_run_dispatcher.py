@@ -19,9 +19,10 @@ from agent_engineering.durable_coding import (
     CodingRunRecord,
     CodingRunStatus,
 )
-from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue
+from agent_engineering.queue import QueueLeaseLost, QueueTask, RunQueue, SQLiteRunQueue
+from agent_engineering.runtime_control import RunCancelledError
 from agent_engineering.task_planning import TaskStatus
-from agent_engineering.worker import WorkerLeaseLost
+from agent_engineering.worker import WorkerLeaseLost, WorkerLeaseUnavailable
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +204,12 @@ class DurableCodingRunDispatcher:
                     f"dispatcher lost queue claim for coding run: {task.run_id}"
                 )
 
+        def check_cancellation() -> None:
+            if isinstance(self.queue, SQLiteRunQueue):
+                intervention = self.queue.active_intervention(task.run_id)
+                if intervention is not None and intervention.kind == "cancel":
+                    raise RunCancelledError("Coding Agent cancellation requested")
+
         heartbeat_task = asyncio.create_task(
             heartbeat(), name=f"coding-queue-lease-{task.run_id}"
         )
@@ -212,7 +219,9 @@ class DurableCodingRunDispatcher:
             try:
                 report = await self.load_report(task.run_id)
                 if report is None:
-                    result = await self.worker.run(task.run_id, run_guard=ensure_claim)
+                    result = await self.worker.run(
+                        task.run_id, run_guard=ensure_claim, execution_guard=check_cancellation,
+                    )
                     if await self.load_report(task.run_id) is None:
                         raise ValueError(
                             "queue completion requires a terminal run and final report"
@@ -268,13 +277,19 @@ class DurableCodingRunDispatcher:
         try:
             async with claim_lock:
                 task = current_claim[0]
-                retried = await asyncio.to_thread(
-                    self.queue.retry,
-                    task,
-                    f"{type(error).__name__}: {error}",
-                    self.retry_delay_seconds,
-                )
-            self._emit("retry_scheduled", task.run_id)
+                error_message = f"{type(error).__name__}: {error}"
+                if isinstance(self.queue, SQLiteRunQueue):
+                    retried = await asyncio.to_thread(
+                        self.queue.retry, task, error_message, self.retry_delay_seconds,
+                        honor_cancellation=True,
+                        refund_attempt=isinstance(error, WorkerLeaseUnavailable),
+                    )
+                else:
+                    retried = await asyncio.to_thread(
+                        self.queue.retry, task, error_message, self.retry_delay_seconds,
+                    )
+            event = "cancelled" if retried.last_error == "RunCancelledError" else "retry_scheduled"
+            self._emit(event, task.run_id)
             return DurableCodingDispatchResult(retried, error=retried.last_error)
         except QueueLeaseLost:
             task = current_claim[0]

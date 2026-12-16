@@ -45,6 +45,7 @@ from agent_engineering.patch_application import (
     _render_patch_diff,
 )
 from agent_engineering.queue import SQLiteRunQueue
+from agent_engineering.runtime_control import RunCancelledError
 from agent_engineering.task_execution import (
     TaskExecutionContext,
     TaskExecutionDeferred,
@@ -184,6 +185,7 @@ class DurableCodingRunHandler:
         }:
             raise CodingAgentError(f"durable execution cannot continue from {run.status.value}")
 
+        await asyncio.to_thread(context.ensure_execution_allowed)
         if self.execution_check is not None:
             try:
                 await asyncio.to_thread(self.execution_check, run)
@@ -241,6 +243,7 @@ class DurableCodingRunHandler:
             failure = await self._validate(context, run)
             if failure:
                 failure_stage = "validation"
+        await asyncio.to_thread(context.ensure_execution_allowed)
         report = await self._report(context, run, plan, failure_stage, failure)
         return await self._persist_report(context, run, reports, report_prefix, report)
 
@@ -317,7 +320,7 @@ class DurableCodingRunHandler:
             while not any(task.status is TaskStatus.FAILED for task in plan.tasks):
                 if all(task.status is TaskStatus.COMPLETED for task in plan.tasks):
                     break
-                context.ensure_current()
+                await asyncio.to_thread(context.ensure_execution_allowed)
                 claim = await asyncio.to_thread(
                     engine.claim_next, plan.plan_id, owner, recover_running_first=True
                 )
@@ -374,7 +377,7 @@ class DurableCodingRunHandler:
         )
 
         def generate() -> tuple[FilePatch, ...]:
-            context.ensure_current()
+            context.ensure_execution_allowed()
             coding_run_id = self.orchestrator._run_id(run.proposal.request)
             if coding_run_id is None:
                 patches, _ = self.orchestrator._prepare_task_patches(
@@ -395,6 +398,8 @@ class DurableCodingRunHandler:
             )
             # Check the serialized envelope as well as the decoded result limit.
             finished.to_json()
+        except RunCancelledError:
+            raise
         except Exception as exc:
             context.ensure_current()
             failure = f"{type(exc).__name__}: {exc}"[:1000]
@@ -445,6 +450,7 @@ class DurableCodingRunHandler:
             await apply_patch_durably(
                 context, applier, patch, proposal=run.proposal, approval=run.approval,
                 task_id=task.task_id, operation_id=f"{prefix}{len(attempts)}",
+                execution_guard=context.ensure_execution_allowed,
             )
         except StaleFileContent as exc:
             current = await context.load_run()
@@ -483,7 +489,10 @@ class DurableCodingRunHandler:
                 runner.approved_profile(name, proposal=run.proposal, approval=run.approval)
             except ValidationError as exc:
                 return str(exc)[:1000]
-            result = await run_validation_durably(context, runner, name, operation_id=operation_id)
+            result = await run_validation_durably(
+                context, runner, name, operation_id=operation_id,
+                execution_guard=context.ensure_execution_allowed,
+            )
             if result.status != "passed":
                 return f"Validation profile {name!r} ended with {result.status}."
         return None

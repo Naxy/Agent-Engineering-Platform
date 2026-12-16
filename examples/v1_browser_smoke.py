@@ -317,6 +317,20 @@ def _workflow_journey(
     return final
 
 
+def _coding_cancellation_journey(page: Page, base_url: str) -> None:
+    page.goto(base_url + "/runs")
+    page.locator("#coding-form").wait_for(state="visible", timeout=10_000)
+    page.locator("#coding-goal").fill("Queue an application update for cancellation.")
+    page.get_by_role("button", name="Create task and generate plan").click()
+    page.get_by_role("button", name="Approve scope and start execution").click()
+    page.get_by_role("button", name="Cancel Coding Agent run").click()
+    page.locator("#coding-approval").get_by_text("Task state: cancelled · cancelled").wait_for()
+    cancelled = json.loads(page.locator("#detail").inner_text())
+    if cancelled["status"] != "cancelled" or cancelled["can_cancel"]:
+        raise RuntimeError("Coding Agent did not persist the cancellation")
+    page.locator("#trace").get_by_text("coding_agent.run").wait_for()
+
+
 def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     page.goto(base_url + "/runs")
     page.locator("#coding-form").wait_for(state="visible", timeout=10_000)
@@ -449,7 +463,6 @@ def main() -> int:
         server_thread.start()
         agent_worker.start()
         workflow_worker.start()
-        coding_worker.start()
         base_url = f"http://127.0.0.1:{server.server_port}"
         try:
             with sync_playwright() as playwright:
@@ -517,6 +530,9 @@ def main() -> int:
                 report["checks"]["multi_agent_workflow_and_trace"] = True
                 report["workflow_result"] = workflow_result
 
+                _coding_cancellation_journey(page, base_url)
+                report["checks"]["coding_agent_queued_cancellation"] = True
+                coding_worker.start()
                 coding_result = _coding_journey(page, base_url, coding_repository)
                 report["checks"]["coding_agent_plan_approval_patch_validation"] = True
                 report["coding_agent_result"] = coding_result
@@ -552,7 +568,8 @@ def main() -> int:
             server_thread.join(timeout=5)
             agent_worker.join(timeout=10)
             workflow_worker.join(timeout=10)
-            coding_worker.join(timeout=10)
+            if coding_worker.ident is not None:
+                coding_worker.join(timeout=10)
     if report.get("status") == "passed":
         try:
             backup = output / "agent-console-backup"

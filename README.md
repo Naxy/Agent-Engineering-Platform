@@ -169,6 +169,17 @@ resolving the change. Pending runs created before policy snapshots were
 introduced also need a fresh task. Existing runs remain visible after a console
 restart.
 
+Use **Cancel Coding Agent run** in Unified Runs to cancel an execution after
+approval. Queued runs stop immediately. Active runs show `cancelling` until
+the worker reaches an execution boundary. Provider and validation calls
+already in progress can finish, and previously written changes remain on
+disk for review. Use **Reject plan** to decline a plan before approval.
+
+After an interruption, reopen the console with the same checkout,
+configuration, and run database. The worker waits for its previous leases
+to expire and reconciles journaled edits before continuing. An interrupted
+validation whose outcome cannot be established may require manual review.
+
 The host owns the repository path, writable-path allowlist, validation
 executable/arguments, provider credentials, tenant budget binding, and database
 location. Planner and patch-generation model calls are charged to the same

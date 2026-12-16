@@ -84,7 +84,7 @@ async function inspect(item){
  const current=++generation;byId("detail-status").textContent="Loading "+item.id+"…";byId("detail").textContent="";
  const path=item.type==="Coding Agent"?"/api/coding-runs/"+encodeURIComponent(item.id):item.type==="Agent"?"/api/agents/"+item.agent_id+"/runs/"+item.id:"/api/workflows/"+item.workflow_id+"/runs/"+item.id;
  const detail=await api(path);if(current!==generation)return;
- byId("detail-status").textContent=item.type+" · "+item.name+" · "+item.status+" · "+item.id;
+ byId("detail-status").textContent=item.type+" · "+item.name+" · "+(detail.status||item.status)+" · "+item.id;
  byId("detail").textContent=JSON.stringify(detail,null,2);
  renderCodingApproval(item,detail);
  const trace=byId("trace");
@@ -141,7 +141,24 @@ function renderCodingApproval(item,detail){
  }
  root.append(list);
  if(detail.status!=="awaiting_approval"){
-  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);return;
+  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);
+  if(detail.status==="cancelling"){
+   const pending=document.createElement("p");
+   pending.textContent="Cancellation requested. Work already in progress may finish before the run stops.";
+   root.append(pending);
+  }
+  if(detail.can_cancel){
+   const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel Coding Agent run";
+   cancel.addEventListener("click",async()=>{
+    cancel.disabled=true;
+    try{
+     await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/cancel",{method:"POST",body:"{}"});
+     await refresh();await inspect(item);
+    }catch(error){showError(error);cancel.disabled=false;}
+   });
+   root.append(cancel);
+  }
+  return;
  }
  const scopeTitle=document.createElement("h4");scopeTitle.textContent="Approved file scope";root.append(scopeTitle);
  const scopeInputs=[];

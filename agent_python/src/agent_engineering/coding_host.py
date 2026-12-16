@@ -20,7 +20,7 @@ from agent_engineering.coding_plan import (
 from agent_engineering.coding_run_handler import create_sqlite_coding_dispatcher
 from agent_engineering.coding_run_worker import CodingRunExecutionContext
 from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
-from agent_engineering.queue import QueueTaskStatus
+from agent_engineering.queue import InterventionConflict, QueueTaskStatus
 from agent_engineering.task_planning import TaskStatus
 
 
@@ -167,6 +167,19 @@ class CodingHostService:
 
         await self.dispatcher.worker.run_with_lease(run_id, persist)
         return await self.load_status(run_id)
+
+    async def cancel(self, run_id: str) -> None:
+        run = await self._load_run(run_id)
+        if run.status not in {
+            CodingRunStatus.APPROVED, CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
+        }:
+            raise CodingHostConflict("run is not eligible for execution cancellation")
+        try:
+            await asyncio.to_thread(
+                self.dispatcher.queue.request_cancellation, run_id, actor="local-operator",
+            )
+        except (KeyError, InterventionConflict) as exc:
+            raise CodingHostConflict("run has no cancellable queue claim") from exc
 
     async def load_proposal(self, run_id: str) -> CodingPlanProposal | None:
         return (await self._load_run(run_id)).proposal
