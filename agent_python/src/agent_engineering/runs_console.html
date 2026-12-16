@@ -121,7 +121,23 @@ function renderCodingApproval(item,detail){
  const base=document.createElement("p");base.textContent="Base revision: "+(detail.base_sha||"unknown")+" · Branch: "+(detail.branch||"unknown");root.append(base);
  const list=document.createElement("ol");
  for(const task of (proposal.plan.tasks||[])){
-  const entry=document.createElement("li");entry.textContent=(task.title||task.task_id)+": "+(task.description||"");list.append(entry);
+  const entry=document.createElement("li");
+  const title=document.createElement("strong");
+  title.textContent=(task.title||task.task_id)+" ("+task.task_id+")";
+  entry.append(title,document.createTextNode(" "+(task.description||"")));
+  if(task.dependencies.length){
+   const dependencies=document.createElement("p");
+   dependencies.textContent="Depends on "+task.dependencies.join(", ");
+   entry.append(dependencies);
+  }
+  if(task.acceptance_criteria.length){
+   const criteria=document.createElement("ul");
+   for(const criterion of task.acceptance_criteria){
+    const check=document.createElement("li");check.textContent=criterion;criteria.append(check);
+   }
+   entry.append(criteria);
+  }
+  list.append(entry);
  }
  root.append(list);
  if(detail.status!=="awaiting_approval"){

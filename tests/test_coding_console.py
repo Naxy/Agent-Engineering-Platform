@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import threading
+from dataclasses import replace
 from urllib.request import Request, urlopen
 
 import pytest
@@ -99,6 +100,53 @@ def test_approval_rejects_repository_revision_change_after_planning(tmp_path):
             write_scopes=created["proposal"]["write_scopes"],
             validation_profiles=created["proposal"]["validation_profiles"],
         )
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_validation_command_change_requires_a_new_run(tmp_path, approved):
+    repository, console = make_console(tmp_path)
+    created = console.submit("Change the application value to 2.")
+    decision = {
+        "expected_fingerprint": created["proposal"]["fingerprint"],
+        "write_scopes": created["proposal"]["write_scopes"],
+        "validation_profiles": created["proposal"]["validation_profiles"],
+    }
+    if approved:
+        console.approve(created["id"], **decision)
+    reopened = CodingTaskConsole(
+        replace(console.config, validation_args=("-V",)), PlanningProvider(),
+    )
+    if approved:
+        reopened.run_once()
+        detail = reopened.detail(created["id"])
+        assert detail["status"] == "failed"
+        assert detail["report"]["failure_stage"] == "execution_policy"
+        assert detail["report"]["changed_paths"] == []
+    else:
+        with pytest.raises(ValueError, match="execution policy changed"):
+            reopened.approve(created["id"], **decision)
+        assert reopened.detail(created["id"])["status"] == "awaiting_approval"
+    assert (repository / "src/app.py").read_text(encoding="utf-8") == "value = 1\n"
+
+
+def test_worker_rechecks_clean_checkout_before_any_patch(tmp_path):
+    repository, console = make_console(tmp_path)
+    created = console.submit("Change the application value to 2.")
+    console.approve(
+        created["id"],
+        expected_fingerprint=created["proposal"]["fingerprint"],
+        write_scopes=created["proposal"]["write_scopes"],
+        validation_profiles=created["proposal"]["validation_profiles"],
+    )
+    changed_file = repository / "src/app.py"
+    changed_file.write_text("user_change = True\n", encoding="utf-8")
+    reopened = CodingTaskConsole(console.config, PlanningProvider())
+    reopened.run_once()
+    detail = reopened.detail(created["id"])
+    assert detail["status"] == "failed"
+    assert detail["report"]["failure_stage"] == "execution_policy"
+    assert detail["report"]["validation_results"] == []
+    assert changed_file.read_text(encoding="utf-8") == "user_change = True\n"
 
 
 def test_submission_rejects_dirty_repository(tmp_path):

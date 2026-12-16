@@ -157,6 +157,7 @@ class DurableCodingRunHandler:
         repository_id: str,
         task_lease_seconds: float = 30,
         validation_quiesced: Callable[[CodingOperationRecord], bool] | None = None,
+        execution_check: Callable[[CodingRunRecord], None] | None = None,
     ) -> None:
         if not repository_id.strip():
             raise ValueError("repository_id must be non-empty")
@@ -165,6 +166,7 @@ class DurableCodingRunHandler:
         self.repository_id = repository_id
         self.task_lease_seconds = task_lease_seconds
         self.validation_quiesced = validation_quiesced
+        self.execution_check = execution_check
 
     async def execute(self, context: CodingRunExecutionContext) -> dict[str, Any]:
         run = await context.load_run()
@@ -181,6 +183,14 @@ class DurableCodingRunHandler:
             CodingRunStatus.APPROVED, CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
         }:
             raise CodingAgentError(f"durable execution cannot continue from {run.status.value}")
+
+        if self.execution_check is not None:
+            try:
+                await asyncio.to_thread(self.execution_check, run)
+            except ValueError as exc:
+                plan = run.proposal.plan
+                report = await self._report(context, run, plan, "execution_policy", str(exc))
+                return await self._persist_report(context, run, reports, report_prefix, report)
 
         for operation in operations:
             if (
@@ -232,6 +242,17 @@ class DurableCodingRunHandler:
             if failure:
                 failure_stage = "validation"
         report = await self._report(context, run, plan, failure_stage, failure)
+        return await self._persist_report(context, run, reports, report_prefix, report)
+
+    async def _persist_report(
+        self,
+        context: CodingRunExecutionContext,
+        run: CodingRunRecord,
+        reports: list[CodingOperationRecord],
+        report_prefix: str,
+        report: dict[str, Any],
+    ) -> dict[str, Any]:
+        assert run.proposal is not None
         if reports and reports[-1].status is CodingOperationStatus.STARTED:
             started = reports[-1]
         else:
@@ -607,12 +628,14 @@ def create_sqlite_coding_dispatcher(
     lease_seconds: float = 30,
     retry_delay_seconds: float = 2,
     validation_quiesced: Callable[[CodingOperationRecord], bool] | None = None,
+    execution_check: Callable[[CodingRunRecord], None] | None = None,
 ) -> DurableCodingRunDispatcher:
     """Wire one repository's durable Coding Agent to a single local SQLite database."""
     store = SQLiteCodingRunStore(database)
     handler = DurableCodingRunHandler(
         orchestrator, SQLiteTaskExecutionStore(database), repository_id=repository_id,
         task_lease_seconds=lease_seconds, validation_quiesced=validation_quiesced,
+        execution_check=execution_check,
     )
     worker = AsyncCodingRunWorker(
         store=store, lease_store=SQLiteWorkerLeaseStore(database), handler=handler,
