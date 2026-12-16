@@ -155,6 +155,13 @@ def test_runs_console_exposes_authenticated_coding_intake_and_approval(tmp_path)
             assert approved["status"] == "approved"
             assert approved["queue_status"] == "pending"
             assert request("/api/coding-runs")[1]["runs"][0]["id"] == created["id"]
+
+            status, cancelled = request(
+                "/api/coding-runs/" + created["id"] + "/cancel", {}, "POST",
+            )
+            assert status == 202
+            assert cancelled["status"] == "cancelled"
+            assert coding.detail(created["id"])["status"] == "cancelled"
         finally:
             server.shutdown()
             thread.join(timeout=5)
