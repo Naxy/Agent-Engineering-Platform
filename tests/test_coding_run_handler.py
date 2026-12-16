@@ -383,3 +383,102 @@ def test_review_report_excludes_unapplied_candidates_and_caps_complete_diffs(tmp
             assert (root / "src" / "new.py").exists()
 
     asyncio.run(scenario())
+
+
+def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path):
+    from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
+
+    class RepairGenerator:
+        def __init__(self):
+            self.calls = []
+
+        def generate(self, task, *, approved_paths, file_contents):
+            self.calls.append((task, approved_paths, dict(file_contents)))
+            current = file_contents["src/app.py"]
+            replacement = "value = 2\\n" if len(self.calls) == 1 else "value = 3\\n"
+            return (FilePatch("src/app.py", current, replacement),)
+
+    root, proposal, approval, _, _, agent = make_harness(tmp_path)
+    generator = RepairGenerator()
+    agent.patch_generator = generator
+    agent.validation_runner = ValidationRunner(
+        agent.workspace,
+        ValidationPolicy((ValidationProfile(
+            "pytest", sys.executable,
+            ("-c", "from pathlib import Path; assert Path('src/app.py').read_text().strip() == 'value = 3'"),
+            retry_safe=True,
+        ),)),
+    )
+    dispatcher = create_sqlite_coding_dispatcher(
+        tmp_path / "coding.sqlite", agent, repository_id="repo-1", owner_id="worker",
+        max_repair_attempts=1,
+    )
+
+    async def scenario():
+        await dispatcher.submit_approved(_RUN_ID, proposal, approval)
+        result = await dispatcher.run_once()
+        assert result.task.status is QueueTaskStatus.COMPLETED
+        assert result.result["status"] == "succeeded"
+        assert result.result["failure_stage"] is None
+        assert result.result["repair_attempts"] == [{
+            "attempt": 1, "status": "passed", "patches_applied": 1,
+            "validation_failure": None,
+        }]
+        assert (root / "src" / "app.py").read_text() == "value = 3\\n"
+        assert len(generator.calls) == 2
+        repair_task = generator.calls[1][0]
+        assert repair_task.task_id == "implement"
+        assert "Structured failure evidence" in repair_task.description
+        assert generator.calls[1][1] == ("src/app.py", "src/new.py")
+        review = result.result["review"]
+        assert review["verdict"] == "ready_for_human_acceptance"
+        assert [item["status"] for item in review["patches"]] == ["included", "included"]
+        assert "-value = 1\\n+value = 2\\n" in review["patches"][0]["diff"]
+        assert "-value = 2\\n+value = 3\\n" in review["patches"][1]["diff"]
+        validation_ops = [
+            item for item in dispatcher.store.list_operations(_RUN_ID)
+            if item.kind is CodingOperationKind.VALIDATION
+        ]
+        assert len(validation_ops) == 2
+        assert [item.status for item in validation_ops] == [
+            CodingOperationStatus.FAILED, CodingOperationStatus.SUCCEEDED,
+        ]
+
+    asyncio.run(scenario())
+
+
+def test_validation_failure_does_not_repair_when_profile_is_not_retry_safe(tmp_path):
+    from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
+
+    class CountingGenerator:
+        def __init__(self):
+            self.calls = 0
+
+        def generate(self, task, *, approved_paths, file_contents):
+            self.calls += 1
+            current = file_contents["src/app.py"]
+            return (FilePatch("src/app.py", current, "value = 2\\n"),)
+
+    root, proposal, approval, _, _, agent = make_harness(
+        tmp_path, validation_args=("-c", "raise SystemExit(1)"),
+    )
+    generator = CountingGenerator()
+    agent.patch_generator = generator
+    dispatcher = create_sqlite_coding_dispatcher(
+        tmp_path / "coding.sqlite", agent, repository_id="repo-1", owner_id="worker",
+        max_repair_attempts=2,
+    )
+
+    async def scenario():
+        await dispatcher.submit_approved(_RUN_ID, proposal, approval)
+        result = await dispatcher.run_once()
+        assert result.task.status is QueueTaskStatus.COMPLETED
+        assert result.result["status"] == "failed"
+        assert generator.calls == 1
+        assert result.result["repair_attempts"] == [{
+            "attempt": 1, "status": "skipped",
+            "reason": "validation profile is not marked retry-safe",
+        }]
+        assert (root / "src" / "app.py").read_text() == "value = 2\\n"
+
+    asyncio.run(scenario())
