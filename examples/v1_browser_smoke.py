@@ -62,16 +62,16 @@ class BrowserSmokeProvider:
                     content=json.dumps({"tasks": [{
                         "id": "update_app",
                         "title": "Update application value",
-                        "description": "Set the application value to 2.",
+                        "description": "Set the application value to 3.",
                         "dependencies": [],
-                        "acceptance_criteria": ["The application value equals 2."],
+                        "acceptance_criteria": ["The application value equals 3."],
                         "write_paths": [app],
                     }, {
                         "id": "update_settings",
                         "title": "Align settings value",
-                        "description": "Set the settings value to 2.",
+                        "description": "Set the settings value to 3.",
                         "dependencies": ["update_app"],
-                        "acceptance_criteria": ["The settings value equals 2."],
+                        "acceptance_criteria": ["The settings value equals 3."],
                         "write_paths": [settings],
                     }]}),
                     usage=TokenUsage(input_tokens=12, output_tokens=8),
@@ -79,8 +79,8 @@ class BrowserSmokeProvider:
             if isinstance(payload, dict) and "task_untrusted_data" in payload:
                 path = payload["approved_paths"][0]
                 replacement = (
-                    "value = 3\\n" if "Structured failure evidence" in prompt_context
-                    else "value = 2\\n"
+                    "value = 3\n" if "Structured failure evidence" in prompt_context
+                    else "value = 2\n"
                 )
                 return Message(
                     role="assistant",
@@ -339,7 +339,7 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     page.goto(base_url + "/runs")
     page.locator("#coding-form").wait_for(state="visible", timeout=10_000)
     page.locator("#coding-goal").fill(
-        "Update src/app.py and src/settings.py so both values are 2."
+        "Update src/app.py and src/settings.py so both values are 3."
     )
     page.get_by_role("button", name="Create task and generate plan").click()
     page.get_by_role("button", name="Approve scope and start execution").wait_for(
