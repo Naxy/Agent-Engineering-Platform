@@ -21,7 +21,8 @@ def test_json_host_flow_enforces_permissions_and_uses_host_identity(tmp_path):
     adapter = CodingHostJsonAdapter(service)
     reader = CodingHostPrincipal("reader", frozenset({"status"}))
     operator = CodingHostPrincipal(
-        "trusted-operator", frozenset({"submit", "approve", "status", "proposal", "report", "human_review"}),
+        "trusted-operator",
+        frozenset({"submit", "approve", "status", "proposal", "report", "human_review"}),
     )
 
     async def call(method, principal=operator, **params):
