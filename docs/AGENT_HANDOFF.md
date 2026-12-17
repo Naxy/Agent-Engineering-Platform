@@ -50,13 +50,13 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 - For the verified main baseline and active PR state, see [Project Status](PROJECT_STATUS.md).
 - Phase 11.0, 11.1, 11.2, 11.3-A (#128) and 11.3-B (#129) are merged.
-- GitHub Actions is not available due to account billing limits. Use local verification and state remote CI as not run.
+- GitHub Actions is enabled for this public repository. Verify checks on the exact PR head SHA and report each workflow result; never infer CI success from local tests.
 - Current SQLite/Worker architecture is single-host oriented; do not describe it as multi-host distributed scheduling.
 - Track TD-11.1-F ordering verification, Coding Agent E2E, Multi-Agent E2E, Platform Registry/UI and Memory/RAG gaps in `PROJECT_STATUS.md`.
 
 ## Next authorized engineering action
 
-Continue the active M7.3 Coding Agent product slice in [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184): verify the latest Python Quality, Spring Host Quality and Windows Coding Agent Acceptance checks after the lint-fix commits; resolve any failures; then complete the bounded-repair and human-delivery-review product acceptance. Preserve the approved M7 scope and do not start M8 in parallel. Main merges and production deployments require Jon's explicit authorization. Keep all work aligned with [V1.1_ROADMAP.md](V1.1_ROADMAP.md).
+Continue M7.3 in [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184). Latest head `4136bf2` has passing Python Quality, Spring Host Quality and Windows Coding Agent Acceptance. Next, complete real-repository product acceptance for bounded validation-driven repair and human delivery disposition, inspect the final diff and evidence, and resolve any findings. Keep work within M7; do not start M8 in parallel. Main merges and production deployments require Jon's explicit authorization.
 
 ## Autonomous execution rules
 

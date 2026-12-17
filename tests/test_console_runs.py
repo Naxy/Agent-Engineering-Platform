@@ -114,3 +114,89 @@ def test_coding_history_http_api_is_read_only_and_repository_scoped(tmp_path, mo
         finally:
             server.shutdown()
             thread.join(timeout=5)
+
+
+def test_runs_page_exposes_human_delivery_review_controls():
+    from importlib.resources import files
+
+    page = files("agent_engineering").joinpath("runs_console.html").read_text("utf-8")
+    assert "renderHumanReview" in page
+    assert "Accept delivery" in page
+    assert "Reject delivery" in page
+    assert "Request rework" in page
+    assert '"/api/coding-runs/"+encodeURIComponent(item.id)+"/review"' in page
+
+
+def test_coding_human_review_http_route_is_token_protected_and_validated(tmp_path):
+    import json
+    import re
+    import threading
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    class FakeCodingTasks:
+        def list(self):
+            return {"enabled": True, "runs": []}
+
+        def human_review(self, run_id, *, decision, comment=""):
+            from agent_engineering.coding_host import CodingHostConflict
+
+            if decision == "rejected":
+                raise CodingHostConflict("a different human disposition is already recorded")
+            return {"run_id": run_id, "decision": decision, "comment": comment}
+
+    console = AgentConsole(tmp_path, RunsProvider, profile="test")
+    console.coding_tasks = FakeCodingTasks()
+    with ConsoleServer(0, console) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            address = f"http://127.0.0.1:{server.server_port}"
+            with urlopen(address + "/runs", timeout=5) as response:
+                page = response.read().decode()
+            token = re.search(r'<script nonce="([a-f0-9]{64})">', page)[1]
+            body = json.dumps({"decision": "accepted", "comment": "Looks good."}).encode()
+            request = Request(
+                address + "/api/coding-runs/run-1/review", data=body,
+                headers={"Content-Type": "application/json"}, method="POST",
+            )
+            try:
+                urlopen(request, timeout=5)
+                raise AssertionError("missing console token must be rejected")
+            except HTTPError as error:
+                assert error.code == 403
+            request = Request(
+                address + "/api/coding-runs/run-1/review", data=body,
+                headers={"Content-Type": "application/json", "X-Console-Token": token},
+                method="POST",
+            )
+            with urlopen(request, timeout=5) as response:
+                assert response.status == 200
+                assert json.load(response) == {
+                    "run_id": "run-1", "decision": "accepted", "comment": "Looks good.",
+                }
+            invalid = json.dumps({"decision": "ship_it"}).encode()
+            request = Request(
+                address + "/api/coding-runs/run-1/review", data=invalid,
+                headers={"Content-Type": "application/json", "X-Console-Token": token},
+                method="POST",
+            )
+            try:
+                urlopen(request, timeout=5)
+                raise AssertionError("invalid decision must be rejected")
+            except HTTPError as error:
+                assert error.code == 400
+            conflict = json.dumps({"decision": "rejected"}).encode()
+            request = Request(
+                address + "/api/coding-runs/run-1/review", data=conflict,
+                headers={"Content-Type": "application/json", "X-Console-Token": token},
+                method="POST",
+            )
+            try:
+                urlopen(request, timeout=5)
+                raise AssertionError("conflicting disposition must return conflict")
+            except HTTPError as error:
+                assert error.code == 409
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)

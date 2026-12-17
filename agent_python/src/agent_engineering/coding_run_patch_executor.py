@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -55,6 +57,7 @@ async def apply_patch_durably(
     approval: PlanApproval,
     task_id: str,
     operation_id: str,
+    execution_guard: Callable[[], None] | None = None,
 ) -> DurablePatchExecution:
     """Persist intent and STARTED before applying a patch; preserve crash evidence.
 
@@ -103,6 +106,8 @@ async def apply_patch_durably(
         )
         started = await context.save_operation(started, expected_version=intent.version)
 
+        if execution_guard is not None:
+            await asyncio.to_thread(execution_guard)
         context.ensure_current()
         try:
             result = applier._apply_locked(

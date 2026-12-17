@@ -1,15 +1,23 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import sys
 import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
 
 from agent_engineering.agent_console import AgentConsole, ConsoleServer
 from agent_engineering.coding_console import CodingConsoleConfig, CodingTaskConsole
+from agent_engineering.coding_run_store import SQLiteCodingRunStore
+from agent_engineering.durable_coding import CodingOperationKind, CodingOperationStatus
 from agent_engineering.models import Message
 from agent_engineering.tracing import SQLiteTraceStore
 
@@ -101,6 +109,53 @@ def test_approval_rejects_repository_revision_change_after_planning(tmp_path):
         )
 
 
+@pytest.mark.parametrize("approved", [False, True])
+def test_validation_command_change_requires_a_new_run(tmp_path, approved):
+    repository, console = make_console(tmp_path)
+    created = console.submit("Change the application value to 2.")
+    decision = {
+        "expected_fingerprint": created["proposal"]["fingerprint"],
+        "write_scopes": created["proposal"]["write_scopes"],
+        "validation_profiles": created["proposal"]["validation_profiles"],
+    }
+    if approved:
+        console.approve(created["id"], **decision)
+    reopened = CodingTaskConsole(
+        replace(console.config, validation_args=("-V",)), PlanningProvider(),
+    )
+    if approved:
+        reopened.run_once()
+        detail = reopened.detail(created["id"])
+        assert detail["status"] == "failed"
+        assert detail["report"]["failure_stage"] == "execution_policy"
+        assert detail["report"]["changed_paths"] == []
+    else:
+        with pytest.raises(ValueError, match="execution policy changed"):
+            reopened.approve(created["id"], **decision)
+        assert reopened.detail(created["id"])["status"] == "awaiting_approval"
+    assert (repository / "src/app.py").read_text(encoding="utf-8") == "value = 1\n"
+
+
+def test_worker_rechecks_clean_checkout_before_any_patch(tmp_path):
+    repository, console = make_console(tmp_path)
+    created = console.submit("Change the application value to 2.")
+    console.approve(
+        created["id"],
+        expected_fingerprint=created["proposal"]["fingerprint"],
+        write_scopes=created["proposal"]["write_scopes"],
+        validation_profiles=created["proposal"]["validation_profiles"],
+    )
+    changed_file = repository / "src/app.py"
+    changed_file.write_text("user_change = True\n", encoding="utf-8")
+    reopened = CodingTaskConsole(console.config, PlanningProvider())
+    reopened.run_once()
+    detail = reopened.detail(created["id"])
+    assert detail["status"] == "failed"
+    assert detail["report"]["failure_stage"] == "execution_policy"
+    assert detail["report"]["validation_results"] == []
+    assert changed_file.read_text(encoding="utf-8") == "user_change = True\n"
+
+
 def test_submission_rejects_dirty_repository(tmp_path):
     repository, console = make_console(tmp_path)
     (repository / "src" / "app.py").write_text("uncommitted = True\n", encoding="utf-8")
@@ -155,6 +210,19 @@ def test_runs_console_exposes_authenticated_coding_intake_and_approval(tmp_path)
             assert approved["status"] == "approved"
             assert approved["queue_status"] == "pending"
             assert request("/api/coding-runs")[1]["runs"][0]["id"] == created["id"]
+            cancel_path = "/api/coding-runs/" + created["id"] + "/cancel"
+            with pytest.raises(HTTPError) as unauthenticated:
+                urlopen(Request(address + cancel_path, data=b"{}", method="POST"), timeout=5)
+            assert unauthenticated.value.code == 403
+            status, cancelled = request(cancel_path, {}, "POST")
+            assert status == 202
+            assert cancelled["status"] == "cancelled"
+            assert request(cancel_path, {}, "POST")[1]["status"] == "cancelled"
+            assert request("/api/coding-runs")[1]["runs"][0]["status"] == "cancelled"
+            assert coding.run_once() is None
+            reopened = CodingTaskConsole(coding.config, PlanningProvider())
+            assert reopened.detail(created["id"])["status"] == "cancelled"
+
         finally:
             server.shutdown()
             thread.join(timeout=5)
@@ -200,3 +268,144 @@ def test_rejected_plan_is_durable_and_cannot_be_approved(tmp_path):
             validation_profiles=created["proposal"]["validation_profiles"],
         )
     assert (repository / "src" / "app.py").read_text().strip() == "value = 1"
+
+
+def test_cancellation_during_patch_generation_prevents_file_changes(tmp_path):
+    repository, console = make_console(tmp_path)
+    entered = threading.Event()
+    release = threading.Event()
+
+    class PausingProvider(PlanningProvider):
+        def complete(self, messages, tools=()):
+            payload = json.loads(messages[-1].content)
+            if "task_untrusted_data" not in payload:
+                return super().complete(messages, tools)
+            entered.set()
+            if not release.wait(timeout=20):
+                raise RuntimeError("test did not release the patch provider")
+            return Message(
+                role="assistant",
+                content=json.dumps({"patches": [
+                    {"path": "src/app.py", "replacement_content": "value = 2\n"},
+                ]}),
+            )
+
+    coding = CodingTaskConsole(console.config, PausingProvider())
+    created = coding.submit("Change the application value to 2.")
+    run_id = created["id"]
+    coding.approve(
+        run_id,
+        expected_fingerprint=created["proposal"]["fingerprint"],
+        write_scopes=created["proposal"]["write_scopes"],
+        validation_profiles=created["proposal"]["validation_profiles"],
+    )
+    worker = threading.Thread(target=coding.run_once)
+    worker.start()
+    try:
+        assert entered.wait(timeout=20)
+        assert coding.cancel(run_id)["status"] == "cancelling"
+        assert coding.list()["runs"][0]["status"] == "cancelling"
+    finally:
+        release.set()
+        worker.join(timeout=20)
+    assert not worker.is_alive()
+    assert coding.detail(run_id)["status"] == "cancelled"
+    assert coding.run_once() is None
+    assert (repository / "src/app.py").read_text(encoding="utf-8") == "value = 1\n"
+
+
+class _PatchProvider(PlanningProvider):
+    def complete(self, messages, tools=()):
+        if "task_untrusted_data" not in json.loads(messages[-1].content):
+            return super().complete(messages, tools)
+        return Message(
+            role="assistant",
+            content=json.dumps({"patches": [
+                {"path": "src/app.py", "replacement_content": "value = 2\n"},
+            ]}),
+        )
+
+
+class _ExitBeforePatchJournal(SQLiteCodingRunStore):
+    def save_operation_fenced(self, record, lease, *, expected_version, now=None):
+        if (
+            record.kind is CodingOperationKind.PATCH_APPLICATION
+            and record.status is CodingOperationStatus.SUCCEEDED
+        ):
+            os._exit(91)
+        return super().save_operation_fenced(
+            record, lease, expected_version=expected_version, now=now,
+        )
+
+
+def _crash_console_worker(repository, database):
+    coding = CodingTaskConsole(_recovery_config(Path(repository), Path(database)), _PatchProvider())
+    dispatcher = coding.host.dispatcher
+    dispatcher.worker.store = dispatcher.store = _ExitBeforePatchJournal(database)
+    dispatcher.worker.lease_seconds = 6
+    dispatcher.queue_lease_seconds = 2
+    dispatcher.worker.heartbeat_interval = 1
+    dispatcher.worker.handler.task_lease_seconds = 4
+    coding.run_once()
+
+
+def _recovery_config(repository, database):
+    return CodingConsoleConfig(
+        repository=repository,
+        repository_id="example/recovery",
+        database=database,
+        write_paths=("src/app.py",),
+        validation_executable=sys.executable,
+        validation_args=(
+            "-c",
+            "from pathlib import Path; "
+            "assert Path('src/app.py').read_text().strip() == 'value = 2'",
+        ),
+        trusted_local=True,
+    )
+
+
+def test_console_recovers_after_process_exits_between_patch_and_journal(tmp_path):
+    repository = tmp_path / "repository"
+    make_repository(repository)
+    database = tmp_path / "coding.sqlite"
+    config = _recovery_config(repository, database)
+    original = CodingTaskConsole(config, PlanningProvider())
+    created = original.submit("Change the application value to 2.")
+    run_id = created["id"]
+    original.approve(
+        run_id,
+        expected_fingerprint=created["proposal"]["fingerprint"],
+        write_scopes=created["proposal"]["write_scopes"],
+        validation_profiles=created["proposal"]["validation_profiles"],
+    )
+    tests = Path(__file__).resolve().parent
+    source = tests.parent / "agent_python" / "src"
+    child = subprocess.run(
+        [sys.executable, "-c", "import sys; from test_coding_console import "
+         "_crash_console_worker; _crash_console_worker(*sys.argv[1:])",
+         str(repository), str(database)],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join((str(tests), str(source)))},
+        capture_output=True, text=True, check=False, timeout=25,
+    )
+    assert child.returncode == 91, child.stderr
+    assert (repository / "src/app.py").read_text(encoding="utf-8") == "value = 2\n"
+
+    reopened = CodingTaskConsole(config, PlanningProvider())
+    assert reopened.detail(run_id)["status"] == "executing"
+    recovery_claims = []
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        claimed = reopened.run_once()
+        if claimed is not None:
+            recovery_claims.append(claimed.task)
+        result = reopened.detail(run_id)
+        if result["status"] == "succeeded":
+            break
+        time.sleep(0.2)
+    assert result["status"] == "succeeded", result
+    assert recovery_claims[-1].attempts == 2
+    assert result["proposal"]["fingerprint"] == created["proposal"]["fingerprint"]
+    assert result["report"]["changed_paths"] == ["src/app.py"]
+    assert result["report"]["applied_patches"][0]["recovered"] is True
+    assert result["report"]["validation_results"][0]["exit_code"] == 0

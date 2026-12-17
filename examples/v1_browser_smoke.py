@@ -56,7 +56,7 @@ class BrowserSmokeProvider:
             except (TypeError, ValueError):
                 payload = {}
             if isinstance(payload, dict) and "goal_untrusted_data" in payload:
-                path = payload["allowed_write_path_roots"][0]
+                app, settings = payload["allowed_write_path_roots"]
                 return Message(
                     role="assistant",
                     content=json.dumps({"tasks": [{
@@ -65,7 +65,14 @@ class BrowserSmokeProvider:
                         "description": "Set the application value to 2.",
                         "dependencies": [],
                         "acceptance_criteria": ["The application value equals 2."],
-                        "write_paths": [path],
+                        "write_paths": [app],
+                    }, {
+                        "id": "update_settings",
+                        "title": "Align settings value",
+                        "description": "Set the settings value to 2.",
+                        "dependencies": ["update_app"],
+                        "acceptance_criteria": ["The settings value equals 2."],
+                        "write_paths": [settings],
                     }]}),
                     usage=TokenUsage(input_tokens=12, output_tokens=8),
                 )
@@ -181,6 +188,7 @@ def _create_coding_repository(output: Path) -> Path:
     repository = output / "coding-repository"
     (repository / "src").mkdir(parents=True)
     (repository / "src" / "app.py").write_text("value = 1\n", encoding="utf-8")
+    (repository / "src" / "settings.py").write_text("value = 1\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(repository)], check=True)
     subprocess.run(
         ["git", "-C", str(repository), "config", "user.name", "Browser Smoke"], check=True,
@@ -309,11 +317,25 @@ def _workflow_journey(
     return final
 
 
+def _coding_cancellation_journey(page: Page, base_url: str) -> None:
+    page.goto(base_url + "/runs")
+    page.locator("#coding-form").wait_for(state="visible", timeout=10_000)
+    page.locator("#coding-goal").fill("Queue an application update for cancellation.")
+    page.get_by_role("button", name="Create task and generate plan").click()
+    page.get_by_role("button", name="Approve scope and start execution").click()
+    page.get_by_role("button", name="Cancel Coding Agent run").click()
+    page.locator("#coding-approval").get_by_text("Task state: cancelled · cancelled").wait_for()
+    cancelled = json.loads(page.locator("#detail").inner_text())
+    if cancelled["status"] != "cancelled" or cancelled["can_cancel"]:
+        raise RuntimeError("Coding Agent did not persist the cancellation")
+    page.locator("#trace").get_by_text("coding_agent.run").wait_for()
+
+
 def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     page.goto(base_url + "/runs")
     page.locator("#coding-form").wait_for(state="visible", timeout=10_000)
     page.locator("#coding-goal").fill(
-        "Update src/app.py so its application value is 2."
+        "Update src/app.py and src/settings.py so both values are 2."
     )
     page.get_by_role("button", name="Create task and generate plan").click()
     page.get_by_role("button", name="Approve scope and start execution").wait_for(
@@ -322,8 +344,10 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     proposal = json.loads(page.locator("#detail").inner_text())
     if proposal["status"] != "awaiting_approval" or not proposal["base_sha"]:
         raise RuntimeError("Coding Agent task did not persist its immutable proposal")
-    if proposal["proposal"]["write_scopes"][0]["paths"] != ["src/app.py"]:
+    scopes = {item["task_id"]: item["paths"] for item in proposal["proposal"]["write_scopes"]}
+    if scopes != {"update_app": ["src/app.py"], "update_settings": ["src/settings.py"]}:
         raise RuntimeError("Coding Agent proposal did not retain the host write allowlist")
+    page.locator("#coding-approval").get_by_text("Depends on update_app").wait_for()
     run_id = proposal["id"]
     page.get_by_role("button", name="Approve scope and start execution").click()
     deadline = time.monotonic() + 45
@@ -347,7 +371,8 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
             f"report={(run_detail or {}).get('report')!r}"
         )
     changed = (repository / "src" / "app.py").read_text(encoding="utf-8")
-    if changed.strip() != "value = 2":
+    settings = (repository / "src" / "settings.py").read_text(encoding="utf-8")
+    if changed.strip() != "value = 2" or settings.strip() != "value = 2":
         raise RuntimeError(
             f"Coding Agent patch mismatch: status={run_detail.get('status')!r}; "
             f"phase={run_detail.get('phase')!r}; file={changed!r}; "
@@ -364,6 +389,8 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     if detail["status"] != "succeeded" or not detail.get("report"):
         raise RuntimeError("Coding Agent terminal report was not available in Unified Runs")
     page.locator("#trace").get_by_text("coding_agent.run").wait_for(timeout=10_000)
+    if detail["report"]["changed_paths"] != ["src/app.py", "src/settings.py"]:
+        raise RuntimeError("Coding Agent did not record both edits in dependency order")
     return {"run_id": run_id, "base_sha": proposal["base_sha"], "report": detail["report"]}
 
 
@@ -403,13 +430,14 @@ def main() -> int:
         repository=coding_repository,
         repository_id="browser-smoke/coding-repository",
         database=data / "coding-runs.sqlite",
-        write_paths=("src/app.py",),
+        write_paths=("src/app.py", "src/settings.py"),
         validation_executable=sys.executable,
         validation_args=(
             "-c",
             (
                 "from pathlib import Path; "
-                "assert Path('src/app.py').read_text().strip() == 'value = 2'"
+                "assert all(Path(path).read_text().strip() == 'value = 2' "
+                "for path in ('src/app.py', 'src/settings.py'))"
             ),
         ),
         trusted_local=True,
@@ -435,7 +463,6 @@ def main() -> int:
         server_thread.start()
         agent_worker.start()
         workflow_worker.start()
-        coding_worker.start()
         base_url = f"http://127.0.0.1:{server.server_port}"
         try:
             with sync_playwright() as playwright:
@@ -503,6 +530,9 @@ def main() -> int:
                 report["checks"]["multi_agent_workflow_and_trace"] = True
                 report["workflow_result"] = workflow_result
 
+                _coding_cancellation_journey(page, base_url)
+                report["checks"]["coding_agent_queued_cancellation"] = True
+                coding_worker.start()
                 coding_result = _coding_journey(page, base_url, coding_repository)
                 report["checks"]["coding_agent_plan_approval_patch_validation"] = True
                 report["coding_agent_result"] = coding_result
@@ -538,7 +568,8 @@ def main() -> int:
             server_thread.join(timeout=5)
             agent_worker.join(timeout=10)
             workflow_worker.join(timeout=10)
-            coding_worker.join(timeout=10)
+            if coding_worker.ident is not None:
+                coding_worker.join(timeout=10)
     if report.get("status") == "passed":
         try:
             backup = output / "agent-console-backup"

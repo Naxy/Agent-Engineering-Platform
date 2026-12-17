@@ -40,6 +40,9 @@ class CodingRunStatus(StrEnum):
     FAILED = "failed"
     INTERRUPTED = "interrupted"
     NEEDS_REVIEW = "needs_review"
+    ACCEPTED = "accepted"
+    HUMAN_REJECTED = "human_rejected"
+    REWORK_REQUESTED = "rework_requested"
 
 
 class CodingOperationKind(StrEnum):
@@ -49,6 +52,7 @@ class CodingOperationKind(StrEnum):
     PATCH_APPLICATION = "patch_application"
     VALIDATION = "validation"
     FINAL_REPORT = "final_report"
+    HUMAN_REVIEW = "human_review"
 
 
 class CodingOperationStatus(StrEnum):
@@ -81,7 +85,7 @@ _RUN_TRANSITIONS = {
         CodingRunStatus.NEEDS_REVIEW,
     },
     CodingRunStatus.VALIDATING: {
-        CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED,
+        CodingRunStatus.EXECUTING, CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED,
         CodingRunStatus.INTERRUPTED, CodingRunStatus.NEEDS_REVIEW,
     },
     CodingRunStatus.INTERRUPTED: {
@@ -93,9 +97,18 @@ _RUN_TRANSITIONS = {
         CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
         CodingRunStatus.FAILED,
     },
-    CodingRunStatus.SUCCEEDED: set(),
+    CodingRunStatus.SUCCEEDED: {
+        CodingRunStatus.ACCEPTED, CodingRunStatus.HUMAN_REJECTED,
+        CodingRunStatus.REWORK_REQUESTED,
+    },
     CodingRunStatus.REJECTED: set(),
-    CodingRunStatus.FAILED: set(),
+    CodingRunStatus.FAILED: {
+        CodingRunStatus.ACCEPTED, CodingRunStatus.HUMAN_REJECTED,
+        CodingRunStatus.REWORK_REQUESTED,
+    },
+    CodingRunStatus.ACCEPTED: set(),
+    CodingRunStatus.HUMAN_REJECTED: set(),
+    CodingRunStatus.REWORK_REQUESTED: set(),
 }
 
 
@@ -172,14 +185,16 @@ class CodingRunRecord:
             CodingRunStatus.AWAITING_APPROVAL, CodingRunStatus.APPROVED,
             CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
             CodingRunStatus.SUCCEEDED, CodingRunStatus.REJECTED,
-            CodingRunStatus.NEEDS_REVIEW,
+            CodingRunStatus.NEEDS_REVIEW, CodingRunStatus.ACCEPTED,
+            CodingRunStatus.HUMAN_REJECTED, CodingRunStatus.REWORK_REQUESTED,
         }
         if self.status in proposal_required and self.proposal is None:
             raise DurableCodingError(f"{self.status.value} run requires a persisted proposal")
         approval_required = {
             CodingRunStatus.APPROVED, CodingRunStatus.EXECUTING,
             CodingRunStatus.VALIDATING, CodingRunStatus.SUCCEEDED,
-            CodingRunStatus.NEEDS_REVIEW,
+            CodingRunStatus.NEEDS_REVIEW, CodingRunStatus.ACCEPTED,
+            CodingRunStatus.HUMAN_REJECTED, CodingRunStatus.REWORK_REQUESTED,
         }
         if self.status in approval_required and self.approval is None:
             raise DurableCodingError(f"{self.status.value} run requires a persisted approval")

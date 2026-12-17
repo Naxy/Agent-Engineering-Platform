@@ -3,9 +3,9 @@
 > 唯一动态状态入口。北极星见 [项目章程 V3.0](PROJECT_CHARTER.md)，长期路线见 [总体路线图 V3.0](ROADMAP_V2.md)，当前执行计划见 [V1.1_ROADMAP.md](V1.1_ROADMAP.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
-- 最后核对：2026-12-16
-- 本次战略基线修订合入后，main 将包含原始 2026-11-23 180 天路线及 V1.1–V1.5 顺序演进定义；V1.0 / M6 目标环境验收已由 Jon 确认完成。
-- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1 已通过 Windows/Chrome 本地验收；当前 M7.2/M7.3 聚焦受限执行、验证驱动修复、证据审查与人工交付决定。
+- 最后核对：2026-12-17
+- 当前远端 main：`7d7287f`，已合入项目章程 V3.0、原始 180 天 M1–M6 路线和 V1.1–V1.5 顺序演进路线；V1.0 / M6 目标环境验收已由 Jon 确认完成。
+- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1 Windows/Chrome 验收通过；M7.2 任务依赖、受限执行、取消和中断恢复已通过本地验收；M7.3 有界修复与人工交付审查已在 PR #184 实现，最新 CI 三项全部通过，等待真实仓库产品验收。
 
 ## 当前项目状态（权威快照）
 
@@ -19,14 +19,34 @@
 | M5.2 Workflow | 已合并，步骤输入缺陷已修复并补充回归测试 | 浏览器运行、依赖阻断、版本历史和真实模型对照，见 [Workflow 指南](m5-2-workflow.md) |
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
-| M6 / V1.0 产品基线 | M6-E 本地验收通过 | #169–#176 已合并，统一 RC `28e1559` 已通过 CI。Windows/Chrome 与本机部署回滚已完成，见 [M6 验收记录](m6-product-acceptance.md)。其余事项跟踪 [#168](https://github.com/Naxy/Agent-Engineering-Platform/issues/168)。 |
+| M6 / V1.0 产品基线 | 已完成（用户确认目标环境验收） | #169–#176 已合并，统一 RC `28e1559` 已通过 CI；Windows/Chrome 与本机部署回滚已完成，M6 总验收和 #168 已关闭。证据见 [M6 验收记录](m6-product-acceptance.md)。 |
+| M7 / V1.1 Coding Agent | M7.2 本地验收通过 | M7.1 Windows/Chrome 通过。M7.2 已实现任务依赖、执行策略复核、双文件受限执行、取消和中断恢复。 |
 
 ## M7.1 Windows/Chrome 本地验收（2026-12-16）
 
 - 受测提交 `7a33343bf6f3bed1a504f5581580f89b2fd82542`。Windows 10 22H2（19045），Python 3.14.10、SQLite 3.50.4、Git 2.56.1、Ruff 0.17.6、Chrome 159.0.8154.58、Playwright 1.66.0 和 Docker CLI 29.9.3。
 - 将 `PYTHONPATH` 指向 checkout 的 `agent_python/src` 后，`python -m pytest -q tests/test_coding_console.py -ra` 为 6 项通过，涵盖持久化任务、脏 checkout、基线变更、认证、拒绝及审批互斥。`python -m ruff check .` 通过。`python -m pytest -q -ra` 为 956 项通过、19 项跳过（无 Java 17+ JDK 1 项，未配置预加载 Alpine 10 项，源代码测试环境缺少 MCP 5 项，平台禁止创建符号链接 3 项）。
 - 使用 `python -m pip wheel --no-deps --wheel-dir <wheels> .` 构建候选包，在独立 venv 安装 wheel、Playwright 和 MCP 后执行 `<venv>/Scripts/python.exe -I examples/v1_browser_smoke.py --browser-channel chrome --output <output>`。脚本在 loopback 随机端口启动 Console 和 Worker。13 项浏览器检查通过，覆盖任务创建、审批、修改 `src/app.py`、宿主验证、统一运行历史、Trace、共享预算及 9 个数据库备份恢复。使用确定性离线 Provider；安装环境的 MCP 浏览器旅程通过。wheel SHA-256 为 `b1470fb18547413fa10e1334469b04361da675631f0f81f643f8bc57bcddf28f`。
-- M7.2 从相同候选代码推进。下一批验收覆盖任务依赖、多文件变更及审批后执行策略变更。
+## M7.2 计划、审批与受限执行（本地验收通过）
+
+- [Draft PR #181](https://github.com/Naxy/Agent-Engineering-Platform/pull/181) 以 M7.1 分支为基线，首个切片代码 `64adb55`。Runs 展示任务依赖与验收标准。审批与 Worker 复核 checkout 身份及宿主策略，覆盖写入白名单和验证命令。首次执行要求干净 checkout。旧待审批任务需重新提交，历史仍可查。
+- Windows 专项测试 131 项通过、2 项因 Java 或 Docker 镜像配置跳过。全量 pytest 959 项通过、19 项跳过，原因同 M7.1。Ruff 通过。使用与 M7.1 相同的 wheel 与 Chrome 命令在独立 venv 中复测，13 项检查通过。双文件修改按任务依赖顺序完成，宿主验证退出码为 0，备份恢复后累计 13 次模型请求，预留为 0。wheel SHA-256 为 `e1dedd9060029d2e5064b95fd6948cb60cfe3d2e8def0ca1dd022e9efc8827d7`。
+- 第二个切片产品代码 `4f03436`。Unified Runs 和认证 API 支持取消已审批的执行。排队任务立即取消，执行中任务在下一执行边界停止。已开始的调用可结束，已写入的变更保留审阅。复用 SQLite 队列干预记录，重开后仍可查看取消状态。
+- 在文件已写入、补丁成功日志尚未提交时终止 Console Worker 进程。重开相同数据库与 checkout 后复用原审批，核对已写文件，仅保留一条恢复后的应用记录并完成宿主验证。队列先于 Worker 租约到期时，等待旧租约释放可退还本次尝试。执行 `python -m pytest -q tests/test_coding_run_patch_executor.py tests/test_coding_console.py -ra`，17 项通过。
+- Coding Agent、durable 与队列专项 155 项通过、2 项跳过。全量 `python -m pytest -q -ra` 为 961 项通过、19 项跳过，原因同 M7.1。Ruff 通过。
+- Windows 10（19045）、Python 3.14.10、SQLite 3.50.4、Chrome 159.0.8154.58。本阶段沿用 M7.1 的隔离 wheel 与 `-I examples/v1_browser_smoke.py --browser-channel chrome --output <output>` 命令。14 项检查通过，新增浏览器排队取消及 Trace。候选 wheel 的程序代码与 `4f03436` 一致，打包后补充了 README。wheel SHA-256 为 `e698749e57c85a3ee18baaf5fa3609a53d6c3a4d4a6b7cf4a8f2e59de94e01c8`。
+- 真实仓库验证使用 Agent Engineering Platform `61eb5a8` 的一次性 clone，通过 Chrome 提交并审批具有依赖关系的双文件文档任务。运行 `7fd157078f46420b9ceb6ccbdccfabee` 只修改 `docs/phase-11/architecture.md` 与 `docs/phase-11/operations/README.md`。宿主校验了目标文本、实际变更路径及 `git diff --check`，退出码为 0。两次浏览器验收均使用确定性离线 Provider。
+
+## M7.3 验证驱动修复与人工交付审查（PR #184，CI 通过）
+
+- 当前实现：[Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)，受测 head `4136bf2d2584cd94ad831d9558380623f2413632`。
+- GitHub Actions 同一 head 的三个工作流全部成功：Python Quality、Spring Host Quality、Windows Coding Agent Acceptance（2026-12-17 核验）。
+- 有界自动修复：仅当所有已批准验证 profile 明确标记 `retry_safe` 时才允许；默认 1 次、host 可配置 0–2 次且硬上限为 2。模型仅接收原始验收标准、已批准路径的当前文件快照和结构化失败元数据，不接收任意 stdout/stderr；不允许扩大路径、命令、工具或权限。
+- 每次生成、补丁应用和重跑验证使用独立持久化操作记录；沿用原审批范围、租户预算、lease fencing、取消和 workspace mutation lock。最终报告保留每次修复的 diff 与验证证据；不宣称自动回滚。
+- 人工交付决定：追加式 HUMAN_REVIEW 记录 actor、decision、timestamp、evidence verdict 和 reviewer comment；支持 accepted / rejected / rework_requested。确定性证据审查存在阻断项时禁止 accepted；相同决定幂等，冲突决定拒绝。结果通过 Host、JSON adapter、认证 Console API 和 Unified Runs UI 暴露。
+- 已新增自动化测试覆盖：验证失败触发一次受限修复并通过、非 retry-safe 不自动修复、逐次 diff 与验证操作留痕、人工接受/拒绝/返工、幂等/冲突、重启读取、API 权限和 Console token 保护。
+- 当前剩余工作不是 CI 修复：需完成真实仓库场景验收，确认修复仅在批准范围内、失败证据可审查、人工接受/拒绝/返工在浏览器流程中闭环，并记录受测 SHA、环境和限制。未经 Jon 授权不合并 main、不部署。
+
 
 ## Phase 11 当前状态
 
@@ -40,11 +60,13 @@
 
 ## 当前活动 PR 与下一步
 
-- [PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.2/M7.3 受限自主修复、证据审查和人工交付决定；当前主开发 PR，最新代码已推送，等待最新 CI 复验及产品验收。
-- [PR #183](https://github.com/Naxy/Agent-Engineering-Platform/pull/183)：M7.3 证据审查早期切片；后续以 #184 的整合版本为准，避免重复合并。
-- [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：V1.1 / M7 Coding Agent 产品闭环总任务；M7 完成前不启动 M8。
+- [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.3 有界验证驱动修复与人工交付决定；最新 head `4136bf2d2584cd94ad831d9558380623f2413632` 的 Python Quality、Spring Host Quality、Windows Coding Agent Acceptance 全部通过。下一步为真实仓库产品验收和最终差异审查。
+- [PR #183](https://github.com/Naxy/Agent-Engineering-Platform/pull/183)：M7.3 证据审查早期切片；#184 已整合相应能力，避免重复合并，后续按整合状态处理。
+- [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：V1.1 / M7 Coding Agent 产品闭环总任务；M7 退出验收前不启动 M8。
 - [Issue #179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)：M7.1 任务入口与统一运行生命周期，首个纵向切片已完成并通过 Windows/Chrome 本地验收。
+- [PR #180](https://github.com/Naxy/Agent-Engineering-Platform/pull/180) 已合入 main（`61eb5a8`）；[PR #178](https://github.com/Naxy/Agent-Engineering-Platform/pull/178) 已合入 main（`7d7287f`），确立 V3.0 战略基线。
 - M6-E #169–#176 已合并；V1.0 / M6 目标环境验收已由 Jon 确认完成，历史证据见 [M6 验收记录](m6-product-acceptance.md)。
+
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
 - [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 已合入 main，合并提交为 `1711b3f`。

@@ -29,6 +29,7 @@ from agent_engineering.budget_host import BudgetHostConfig
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.coding_console import CodingConsoleConfig, CodingTaskConsole
 from agent_engineering.coding_history import CodingHistory
+from agent_engineering.coding_host import CodingHostConflict
 from agent_engineering.console_budget import AgentConsoleBudgetBindings
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
 from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
@@ -892,6 +893,12 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             coding_rejection = re.fullmatch(
                 r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/reject", self.path,
             )
+            coding_cancel = re.fullmatch(
+                r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/cancel", self.path,
+            )
+            coding_review = re.fullmatch(
+                r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})/review", self.path,
+            )
             coding_detail = re.fullmatch(r"/api/coding-runs/([a-zA-Z0-9:_-]{1,128})", self.path)
             if self.path == "/api/coding-runs" and self.command == "GET":
                 self._json(200, console.coding_tasks.list() if console.coding_tasks
@@ -923,6 +930,23 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                     body = self._body({"expected_fingerprint"})
                     self._json(200, console.coding_tasks.reject(
                         coding_rejection[1], expected_fingerprint=body["expected_fingerprint"],
+                    ))
+            elif coding_cancel and self.command == "POST":
+                if console.coding_tasks is None:
+                    self._json(503, {"error": "Coding Agent task intake is not configured."})
+                else:
+                    self._body(set())
+                    self._json(202, console.coding_tasks.cancel(coding_cancel[1]))
+            elif coding_review and self.command == "POST":
+                if console.coding_tasks is None:
+                    self._json(503, {"error": "Coding Agent task intake is not configured."})
+                else:
+                    body = self._body({"decision"}, optional={"comment"})
+                    if body["decision"] not in {"accepted", "rejected", "rework_requested"}:
+                        raise ValueError("invalid human review decision")
+                    self._json(200, console.coding_tasks.human_review(
+                        coding_review[1], decision=body["decision"],
+                        comment=body.get("comment", ""),
                     ))
             elif coding_detail and self.command == "GET":
                 if console.coding_tasks is not None:
@@ -1029,6 +1053,8 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         except InterventionConflict as exc:
             self._json(409, {"error": str(exc)})
         except WorkflowConflict as exc:
+            self._json(409, {"error": str(exc)})
+        except CodingHostConflict as exc:
             self._json(409, {"error": str(exc)})
         except sqlite3.Error:
             self._json(503, {"error": "The local database is unavailable."})

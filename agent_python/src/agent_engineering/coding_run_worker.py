@@ -45,15 +45,23 @@ class CodingRunExecutionContext:
         lease_provider: Callable[[], WorkerLease],
         lease_lock: threading.RLock,
         ensure_lease: Callable[[], None],
+        execution_guard: Callable[[], None] | None = None,
     ) -> None:
         self.run_id = run_id
         self._store = store
         self._lease_provider = lease_provider
         self._lease_lock = lease_lock
         self._ensure_lease = ensure_lease
+        self._execution_guard = execution_guard
 
     def ensure_current(self) -> None:
         self._ensure_lease()
+
+    def ensure_execution_allowed(self) -> None:
+        """Check admission before a side effect while allowing its evidence to be saved."""
+        self.ensure_current()
+        if self._execution_guard is not None:
+            self._execution_guard()
 
     def with_guard(self, guard: Callable[[], None]) -> CodingRunExecutionContext:
         """Share the run lease and require an additional ownership check."""
@@ -62,7 +70,8 @@ class CodingRunExecutionContext:
             guard()
 
         return CodingRunExecutionContext(
-            self.run_id, self._store, self._lease_provider, self._lease_lock, ensure_current
+            self.run_id, self._store, self._lease_provider, self._lease_lock, ensure_current,
+            self._execution_guard,
         )
 
     async def load_run(self) -> CodingRunRecord | None:
@@ -163,9 +172,12 @@ class AsyncCodingRunWorker:
         run_id: str,
         *,
         run_guard: Callable[[], None] | None = None,
+        execution_guard: Callable[[], None] | None = None,
     ) -> object:
         """Acquire, heartbeat, execute, and release one run lease."""
-        return await self.run_with_lease(run_id, self.handler.execute, run_guard=run_guard)
+        return await self.run_with_lease(
+            run_id, self.handler.execute, run_guard=run_guard, execution_guard=execution_guard,
+        )
 
     async def run_with_lease(
         self,
@@ -173,6 +185,7 @@ class AsyncCodingRunWorker:
         execute: Callable[[CodingRunExecutionContext], Awaitable[T]],
         *,
         run_guard: Callable[[], None] | None = None,
+        execution_guard: Callable[[], None] | None = None,
     ) -> T:
         """Run one workflow operation under the same renewable run lease."""
         acquire_task = asyncio.create_task(
@@ -238,6 +251,7 @@ class AsyncCodingRunWorker:
             lambda: current_lease[0],
             lease_lock,
             ensure_lease,
+            execution_guard,
         )
         try:
             ensure_lease()

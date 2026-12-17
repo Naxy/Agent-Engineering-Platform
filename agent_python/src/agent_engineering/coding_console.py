@@ -9,7 +9,7 @@ import logging
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
@@ -26,9 +26,11 @@ from agent_engineering.coding_plan import (
     CodingTaskRequest,
     TaskWriteScope,
 )
+from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
 from agent_engineering.llm_patch_generator import LLMCodingPatchGenerator
 from agent_engineering.patch_application import ScopedPatchApplier
 from agent_engineering.provider import LLMProvider
+from agent_engineering.queue import QueueTaskStatus
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
 from agent_engineering.tracing import SpanKind, SpanStatus, TraceConflict, TraceSpan
 from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
@@ -119,9 +121,10 @@ class CodingTaskConsole:
         database.parent.mkdir(parents=True, exist_ok=True)
         self.host = CodingHostService(
             database, orchestrator, repository_id=config.repository_id, owner_id="agent-console",
+            execution_check=self._check_execution,
         )
-        self.history = CodingHistory(str(database), config.repository_id)
-        self._repository_state()
+        self.history = CodingHistory(str(database), config.repository_id, include_cancellation=True)
+        self._repository_state(require_clean=False)
 
     def _git(self, *args: str) -> str:
         result = subprocess.run(
@@ -131,11 +134,11 @@ class CodingTaskConsole:
         )
         return result.stdout
 
-    def _repository_state(self) -> dict[str, str]:
+    def _repository_state(self, *, require_clean: bool = True) -> dict[str, str]:
         top = Path(self._git("rev-parse", "--show-toplevel").strip()).resolve()
         if top != self.root:
             raise ValueError("Coding Agent repository must be the Git checkout root")
-        if self._git("status", "--porcelain", "--untracked-files=all"):
+        if require_clean and self._git("status", "--porcelain", "--untracked-files=all"):
             raise ValueError("Coding Agent requires a clean repository checkout")
         base_sha = self._git("rev-parse", "HEAD").strip()
         if len(base_sha) != 40 or any(char not in "0123456789abcdef" for char in base_sha):
@@ -152,6 +155,37 @@ class CodingTaskConsole:
             "repository_id": self.config.repository_id,
             "origin_fingerprint": hashlib.sha256(origin.encode("utf-8")).hexdigest(),
         }
+
+    def _execution_policy_fingerprint(self) -> str:
+        policy = {
+            "checkout": str(self.root),
+            "write_paths": sorted(self.config.write_paths),
+            "validation": asdict(self.profile),
+        }
+        encoded = json.dumps(policy, sort_keys=True).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _check_snapshot(self, request: CodingTaskRequest, *, require_clean: bool) -> None:
+        try:
+            captured = json.loads(request.repository_context)
+            repository = captured["repository"]
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ValueError("persisted repository snapshot is invalid") from exc
+        current = self._repository_state(require_clean=require_clean)
+        if current != repository:
+            raise ValueError(
+                "repository identity, branch or base revision changed; create a new run"
+            )
+        if captured.get("execution_policy_fingerprint") != self._execution_policy_fingerprint():
+            raise ValueError("execution policy changed or was not recorded; create a new run")
+
+    def _check_execution(self, run: CodingRunRecord) -> None:
+        try:
+            self._check_snapshot(
+                run.request, require_clean=run.status is CodingRunStatus.APPROVED,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError("could not recheck the approved checkout") from exc
 
     @staticmethod
     def _proposal(proposal) -> dict | None:
@@ -188,6 +222,7 @@ class CodingTaskConsole:
                 "coding_run_id": run_id,
                 "trace_started_at": trace_started_at,
                 "repository": state,
+                "execution_policy_fingerprint": self._execution_policy_fingerprint(),
                 "file_index": list(files[:150]),
                 "file_index_truncated": len(files) > 150,
                 "approved_path_previews_untrusted_data": previews,
@@ -237,15 +272,7 @@ class CodingTaskConsole:
         proposal = asyncio.run(self.host.load_proposal(run_id))
         if proposal is None:
             raise KeyError(run_id)
-        try:
-            captured = json.loads(proposal.request.repository_context)["repository"]
-        except (TypeError, ValueError, KeyError) as exc:
-            raise ValueError("persisted repository snapshot is invalid") from exc
-        current = self._repository_state()
-        if current != captured:
-            raise ValueError(
-                "repository identity, branch or base revision changed; create a new run"
-            )
+        self._check_snapshot(proposal.request, require_clean=True)
         if not isinstance(write_scopes, list) or not isinstance(validation_profiles, list):
             raise ValueError("approval scopes and validation profiles must be arrays")
         scopes = []
@@ -295,23 +322,50 @@ class CodingTaskConsole:
         asyncio.run(self.host.reject(run_id, expected_fingerprint=expected_fingerprint))
         return self.detail(run_id)
 
+    def human_review(
+        self, run_id: str, *, decision: str, comment: str = "",
+    ) -> dict:
+        asyncio.run(self.host.human_review(
+            run_id, decision=decision, actor="local-operator", comment=comment,
+        ))
+        return self.detail(run_id)
+
+    def accept(self, run_id: str, *, comment: str = "") -> dict:
+        return self.human_review(run_id, decision="accepted", comment=comment)
+
+    def reject_delivery(self, run_id: str, *, comment: str = "") -> dict:
+        return self.human_review(run_id, decision="rejected", comment=comment)
+
+    def request_rework(self, run_id: str, *, comment: str = "") -> dict:
+        return self.human_review(run_id, decision="rework_requested", comment=comment)
+
+    def cancel(self, run_id: str) -> dict:
+        asyncio.run(self.host.cancel(run_id))
+        return self.detail(run_id)
+
     def detail(self, run_id: str) -> dict:
         status = asyncio.run(self.host.load_status(run_id))
         proposal = asyncio.run(self.host.load_proposal(run_id))
         report = asyncio.run(self.host.load_report(run_id))
         request_context = json.loads(proposal.request.repository_context) if proposal else {}
         repository = request_context.get("repository", {})
+        state, phase = status.status.value, status.phase
+        cancellation = self.history.cancellation_state(run_id)
+        if cancellation and state not in {"succeeded", "failed", "rejected"}:
+            state = phase = cancellation
         self._append_terminal_trace(
-            run_id, status.status.value, status.phase, repository, report,
+            run_id, state, phase, repository, report,
             request_context.get("trace_started_at"),
         )
         return {
             "id": status.run_id,
             "type": "Coding Agent",
             "name": self.config.repository_id,
-            "status": status.status.value,
-            "phase": status.phase,
+            "status": state,
+            "phase": phase,
             "version": status.version,
+            "can_cancel": cancellation is None and state in {"approved", "executing", "validating"}
+            and status.queue_status in {QueueTaskStatus.PENDING, QueueTaskStatus.CLAIMED},
             "proposal": self._proposal(proposal),
             "base_sha": repository.get("base_sha"),
             "branch": repository.get("branch"),
@@ -343,7 +397,7 @@ class CodingTaskConsole:
         report: dict | None, trace_started_at: str | None,
     ) -> None:
         if self.trace_store is None or run_status not in {
-            "succeeded", "failed", "rejected", "interrupted", "needs_review",
+            "succeeded", "failed", "rejected", "interrupted", "needs_review", "cancelled",
         }:
             return
         now = datetime.now(UTC).isoformat()

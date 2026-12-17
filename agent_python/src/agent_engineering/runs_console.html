@@ -84,7 +84,7 @@ async function inspect(item){
  const current=++generation;byId("detail-status").textContent="Loading "+item.id+"…";byId("detail").textContent="";
  const path=item.type==="Coding Agent"?"/api/coding-runs/"+encodeURIComponent(item.id):item.type==="Agent"?"/api/agents/"+item.agent_id+"/runs/"+item.id:"/api/workflows/"+item.workflow_id+"/runs/"+item.id;
  const detail=await api(path);if(current!==generation)return;
- byId("detail-status").textContent=item.type+" · "+item.name+" · "+item.status+" · "+item.id;
+ byId("detail-status").textContent=item.type+" · "+item.name+" · "+(detail.status||item.status)+" · "+item.id;
  byId("detail").textContent=JSON.stringify(detail,null,2);
  renderCodingApproval(item,detail);
  const trace=byId("trace");
@@ -121,11 +121,45 @@ function renderCodingApproval(item,detail){
  const base=document.createElement("p");base.textContent="Base revision: "+(detail.base_sha||"unknown")+" · Branch: "+(detail.branch||"unknown");root.append(base);
  const list=document.createElement("ol");
  for(const task of (proposal.plan.tasks||[])){
-  const entry=document.createElement("li");entry.textContent=(task.title||task.task_id)+": "+(task.description||"");list.append(entry);
+  const entry=document.createElement("li");
+  const title=document.createElement("strong");
+  title.textContent=(task.title||task.task_id)+" ("+task.task_id+")";
+  entry.append(title,document.createTextNode(" "+(task.description||"")));
+  if(task.dependencies.length){
+   const dependencies=document.createElement("p");
+   dependencies.textContent="Depends on "+task.dependencies.join(", ");
+   entry.append(dependencies);
+  }
+  if(task.acceptance_criteria.length){
+   const criteria=document.createElement("ul");
+   for(const criterion of task.acceptance_criteria){
+    const check=document.createElement("li");check.textContent=criterion;criteria.append(check);
+   }
+   entry.append(criteria);
+  }
+  list.append(entry);
  }
  root.append(list);
  if(detail.status!=="awaiting_approval"){
-  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);return;
+  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);
+  if(detail.status==="cancelling"){
+   const pending=document.createElement("p");
+   pending.textContent="Cancellation requested. Work already in progress may finish before the run stops.";
+   root.append(pending);
+  }
+  if(detail.can_cancel){
+   const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel Coding Agent run";
+   cancel.addEventListener("click",async()=>{
+    cancel.disabled=true;
+    try{
+     await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/cancel",{method:"POST",body:"{}"});
+     await refresh();await inspect(item);
+    }catch(error){showError(error);cancel.disabled=false;}
+   });
+   root.append(cancel);
+  }
+  renderHumanReview(item,detail,root);
+  return;
  }
  const scopeTitle=document.createElement("h4");scopeTitle.textContent="Approved file scope";root.append(scopeTitle);
  const scopeInputs=[];
@@ -163,6 +197,53 @@ function renderCodingApproval(item,detail){
   }catch(error){showError(error);reject.disabled=false;approve.disabled=false;}
  });
  root.append(approve,reject);
+}
+
+function renderHumanReview(item,detail,root){
+ if(item.type!=="Coding Agent"||!detail.report)return;
+ const report=detail.report,review=report.review||{},disposition=report.human_review;
+ const heading=document.createElement("h3");heading.textContent="Delivery review and human decision";root.append(heading);
+ const verdict=document.createElement("p");
+ verdict.textContent="Evidence verdict: "+(review.verdict||"unavailable")+
+  " · Human acceptance required: "+(review.human_acceptance_required?"yes":"yes");
+ root.append(verdict);
+ for(const finding of (review.findings||[])){
+  const entry=document.createElement("p");
+  entry.textContent=(finding.severity||"finding")+" · "+(finding.code||"unknown")+": "+(finding.summary||"");
+  root.append(entry);
+ }
+ if(disposition){
+  const result=document.createElement("p");result.className="muted";
+  result.textContent="Decision: "+disposition.decision+" · "+disposition.actor+
+   " · "+disposition.decided_at+(disposition.comment?" · "+disposition.comment:"");
+  root.append(result);return;
+ }
+ if(!["succeeded","failed"].includes(detail.status))return;
+ const note=document.createElement("label");note.textContent="Review note";
+ const input=document.createElement("textarea");input.rows=2;input.maxLength=2000;
+ input.placeholder="Optional rationale or requested changes.";note.append(input);root.append(note);
+ const actions=document.createElement("div");actions.style.display="flex";
+ actions.style.gap="8px";actions.style.flexWrap="wrap";
+ const choices=[
+  ["accepted","Accept delivery"],
+  ["rejected","Reject delivery"],
+  ["rework_requested","Request rework"]
+ ];
+ for(const [decision,label] of choices){
+  const button=document.createElement("button");button.type="button";button.textContent=label;
+  if(decision==="accepted"&&review.verdict==="needs_attention")button.disabled=true;
+  button.addEventListener("click",async()=>{
+   button.disabled=true;
+   try{
+    await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/review",{
+     method:"POST",body:JSON.stringify({decision,comment:input.value})
+    });
+    await refresh();await inspect(item);
+   }catch(error){showError(error);button.disabled=false;}
+  });
+  actions.append(button);
+ }
+ root.append(actions);
 }
 byId("coding-form").addEventListener("submit",async event=>{
  event.preventDefault();const goal=byId("coding-goal").value.trim();
