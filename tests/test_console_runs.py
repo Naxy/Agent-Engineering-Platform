@@ -139,6 +139,10 @@ def test_coding_human_review_http_route_is_token_protected_and_validated(tmp_pat
             return {"enabled": True, "runs": []}
 
         def human_review(self, run_id, *, decision, comment=""):
+            from agent_engineering.coding_host import CodingHostConflict
+
+            if decision == "rejected":
+                raise CodingHostConflict("a different human disposition is already recorded")
             return {"run_id": run_id, "decision": decision, "comment": comment}
 
     console = AgentConsole(tmp_path, RunsProvider, profile="test")
@@ -182,6 +186,17 @@ def test_coding_human_review_http_route_is_token_protected_and_validated(tmp_pat
                 raise AssertionError("invalid decision must be rejected")
             except HTTPError as error:
                 assert error.code == 400
+            conflict = json.dumps({"decision": "rejected"}).encode()
+            request = Request(
+                address + "/api/coding-runs/run-1/review", data=conflict,
+                headers={"Content-Type": "application/json", "X-Console-Token": token},
+                method="POST",
+            )
+            try:
+                urlopen(request, timeout=5)
+                raise AssertionError("conflicting disposition must return conflict")
+            except HTTPError as error:
+                assert error.code == 409
         finally:
             server.shutdown()
             thread.join(timeout=5)
