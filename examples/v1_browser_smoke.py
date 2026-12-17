@@ -364,7 +364,11 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     if proposal["status"] != "awaiting_approval" or not proposal["base_sha"]:
         raise RuntimeError("Coding Agent task did not persist its immutable proposal")
     scopes = {item["task_id"]: item["paths"] for item in proposal["proposal"]["write_scopes"]}
-    if scopes != {"update_app": ["src/app.py"], "update_settings": ["src/settings.py"]}:
+    expected_scopes = {
+        "update_app": ["tests/fixtures/coding-agent-browser/app.py"],
+        "update_settings": ["tests/fixtures/coding-agent-browser/settings.py"],
+    }
+    if scopes != expected_scopes:
         raise RuntimeError("Coding Agent proposal did not retain the host write allowlist")
     page.locator("#coding-approval").get_by_text("Depends on update_app").wait_for()
     run_id = proposal["id"]
@@ -414,7 +418,9 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         "tests/fixtures/coding-agent-browser/settings.py",
     ]
     if detail["report"]["changed_paths"] != expected_paths:
-        raise RuntimeError("Coding Agent did not record both real-repository fixture edits in dependency order")
+        raise RuntimeError(
+            "Coding Agent did not record both real-repository fixture edits in dependency order"
+        )
     repairs = detail["report"].get("repair_attempts", [])
     if len(repairs) != 1 or repairs[0].get("status") != "passed":
         raise RuntimeError(f"Coding Agent bounded repair was not evidenced: {repairs!r}")
