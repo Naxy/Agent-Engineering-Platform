@@ -78,10 +78,14 @@ class BrowserSmokeProvider:
                 )
             if isinstance(payload, dict) and "task_untrusted_data" in payload:
                 path = payload["approved_paths"][0]
+                replacement = (
+                    "value = 3\\n" if "Structured failure evidence" in prompt_context
+                    else "value = 2\\n"
+                )
                 return Message(
                     role="assistant",
                     content=json.dumps({"patches": [{
-                        "path": path, "replacement_content": "value = 2\n",
+                        "path": path, "replacement_content": replacement,
                     }]}),
                     usage=TokenUsage(input_tokens=12, output_tokens=8),
                 )
@@ -372,7 +376,7 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         )
     changed = (repository / "src" / "app.py").read_text(encoding="utf-8")
     settings = (repository / "src" / "settings.py").read_text(encoding="utf-8")
-    if changed.strip() != "value = 2" or settings.strip() != "value = 2":
+    if changed.strip() != "value = 3" or settings.strip() != "value = 3":
         raise RuntimeError(
             f"Coding Agent patch mismatch: status={run_detail.get('status')!r}; "
             f"phase={run_detail.get('phase')!r}; file={changed!r}; "
@@ -391,7 +395,19 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     page.locator("#trace").get_by_text("coding_agent.run").wait_for(timeout=10_000)
     if detail["report"]["changed_paths"] != ["src/app.py", "src/settings.py"]:
         raise RuntimeError("Coding Agent did not record both edits in dependency order")
-    return {"run_id": run_id, "base_sha": proposal["base_sha"], "report": detail["report"]}
+    repairs = detail["report"].get("repair_attempts", [])
+    if len(repairs) != 1 or repairs[0].get("status") != "passed":
+        raise RuntimeError(f"Coding Agent bounded repair was not evidenced: {repairs!r}")
+    if detail["report"].get("review", {}).get("verdict") != "ready_for_human_acceptance":
+        raise RuntimeError("Coding Agent evidence review did not authorize human review")
+    page.get_by_role("button", name="Accept delivery").click()
+    page.locator("#detail-status").filter(has_text="accepted").wait_for(timeout=10_000)
+    accepted = json.loads(page.locator("#detail").inner_text())
+    if accepted["status"] != "accepted" or (
+        accepted.get("report") or {}
+    ).get("human_review", {}).get("decision") != "accepted":
+        raise RuntimeError("Coding Agent human acceptance was not persisted")
+    return {"run_id": run_id, "base_sha": proposal["base_sha"], "report": accepted["report"]}
 
 
 def _runs_journey(page: Page, base_url: str) -> str:
@@ -436,10 +452,11 @@ def main() -> int:
             "-c",
             (
                 "from pathlib import Path; "
-                "assert all(Path(path).read_text().strip() == 'value = 2' "
+                "assert all(Path(path).read_text().strip() == 'value = 3' "
                 "for path in ('src/app.py', 'src/settings.py'))"
             ),
         ),
+        validation_retry_safe=True,
         trusted_local=True,
     )
     console.coding_tasks = CodingTaskConsole(

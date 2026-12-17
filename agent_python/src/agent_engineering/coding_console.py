@@ -49,6 +49,7 @@ class CodingConsoleConfig:
     validation_executable: str
     validation_args: tuple[str, ...] = ()
     validation_profile: str = "project-check"
+    validation_retry_safe: bool = False
     trusted_local: bool = False
 
     def __post_init__(self) -> None:
@@ -100,6 +101,7 @@ class CodingTaskConsole:
             raise ValueError("Coding Agent validation executable is not available on PATH")
         self.profile = ValidationProfile(
             config.validation_profile, executable, config.validation_args,
+            retry_safe=config.validation_retry_safe,
         )
         policy = CodingPlanPolicy(
             allowed_write_paths=config.write_paths,
