@@ -56,7 +56,7 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-Continue M7.3 in [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184). Latest head `4136bf2` has passing Python Quality, Spring Host Quality and Windows Coding Agent Acceptance. Next, complete real-repository product acceptance for bounded validation-driven repair and human delivery disposition, inspect the final diff and evidence, and resolve any findings. Keep work within M7; do not start M8 in parallel. Main merges and production deployments require Jon's explicit authorization.
+Continue M7.3 in [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184). Core implementation head `4136bf2` passed Python Quality, Spring Host Quality and Windows Coding Agent Acceptance. The latest head `10902bc` adds a browser journey that forces a validation failure, verifies bounded repair, and accepts the delivery in Unified Runs; its CI must be rechecked before acceptance. Next, complete real-repository product acceptance, inspect the final diff and evidence, and resolve any findings. Keep work within M7; do not start M8 in parallel. Main merges and production deployments require Jon's explicit authorization.
 
 ## Autonomous execution rules
 

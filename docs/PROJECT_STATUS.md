@@ -5,7 +5,7 @@
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-17
 - 当前远端 main：`7d7287f`，已合入项目章程 V3.0、原始 180 天 M1–M6 路线和 V1.1–V1.5 顺序演进路线；V1.0 / M6 目标环境验收已由 Jon 确认完成。
-- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1 Windows/Chrome 验收通过；M7.2 任务依赖、受限执行、取消和中断恢复已通过本地验收；M7.3 有界修复与人工交付审查已在 PR #184 实现，最新 CI 三项全部通过，等待真实仓库产品验收。
+- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1 Windows/Chrome 验收通过；M7.2 任务依赖、受限执行、取消和中断恢复已通过本地验收；M7.3 有界修复与人工交付审查已在 PR #184 实现；代码 head `4136bf2` 的三项 CI 全部通过。随后增加了浏览器级失败修复与人工接受旅程（head `10902bc`），该新 head 尚待 CI 复验。
 
 ## 当前项目状态（权威快照）
 
@@ -39,8 +39,8 @@
 
 ## M7.3 验证驱动修复与人工交付审查（PR #184，CI 通过）
 
-- 当前实现：[Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)，受测 head `4136bf2d2584cd94ad831d9558380623f2413632`。
-- GitHub Actions 同一 head 的三个工作流全部成功：Python Quality、Spring Host Quality、Windows Coding Agent Acceptance（2026-12-17 核验）。
+- 当前实现：[Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)，核心实现受测 head `4136bf2d2584cd94ad831d9558380623f2413632`；当前 PR head `10902bc4e39ad83338383a85c364f03719903ef8`。
+- 核心实现 head `4136bf2` 的三个工作流全部成功：Python Quality、Spring Host Quality、Windows Coding Agent Acceptance（2026-12-17 核验）。随后增加浏览器级失败修复与人工接受旅程：首次补丁使验证失败，受限 repair 将双文件修正到目标值，再从 Unified Runs UI 执行并持久化人工接受。该扩展 head `10902bc` 尚未获得新的 Actions 结果，不能沿用旧 head 的 CI 结果冒充通过。
 - 有界自动修复：仅当所有已批准验证 profile 明确标记 `retry_safe` 时才允许；默认 1 次、host 可配置 0–2 次且硬上限为 2。模型仅接收原始验收标准、已批准路径的当前文件快照和结构化失败元数据，不接收任意 stdout/stderr；不允许扩大路径、命令、工具或权限。
 - 每次生成、补丁应用和重跑验证使用独立持久化操作记录；沿用原审批范围、租户预算、lease fencing、取消和 workspace mutation lock。最终报告保留每次修复的 diff 与验证证据；不宣称自动回滚。
 - 人工交付决定：追加式 HUMAN_REVIEW 记录 actor、decision、timestamp、evidence verdict 和 reviewer comment；支持 accepted / rejected / rework_requested。确定性证据审查存在阻断项时禁止 accepted；相同决定幂等，冲突决定拒绝。结果通过 Host、JSON adapter、认证 Console API 和 Unified Runs UI 暴露。
@@ -60,7 +60,7 @@
 
 ## 当前活动 PR 与下一步
 
-- [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.3 有界验证驱动修复与人工交付决定；最新 head `4136bf2d2584cd94ad831d9558380623f2413632` 的 Python Quality、Spring Host Quality、Windows Coding Agent Acceptance 全部通过。下一步为真实仓库产品验收和最终差异审查。
+- [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.3 有界验证驱动修复与人工交付决定；核心实现 head `4136bf2` 的三项 CI 全部通过；扩展浏览器验收后的 head `10902bc` 等待新一轮 CI。下一步为核对新 head 工作流结果、真实仓库产品验收和最终差异审查。
 - [PR #183](https://github.com/Naxy/Agent-Engineering-Platform/pull/183)：M7.3 证据审查早期切片；#184 已整合相应能力，避免重复合并，后续按整合状态处理。
 - [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：V1.1 / M7 Coding Agent 产品闭环总任务；M7 退出验收前不启动 M8。
 - [Issue #179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)：M7.1 任务入口与统一运行生命周期，首个纵向切片已完成并通过 Windows/Chrome 本地验收。
