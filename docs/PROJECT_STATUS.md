@@ -5,7 +5,7 @@
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-17
 - 当前远端 main：`7d7287f`，已合入项目章程 V3.0、原始 180 天 M1–M6 路线和 V1.1–V1.5 顺序演进路线；V1.0 / M6 目标环境验收已由 Jon 确认完成。
-- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1 Windows/Chrome 验收通过；M7.2 任务依赖、受限执行、取消和中断恢复已通过本地验收；M7.3 有界修复与人工交付审查已在 PR #184 实现。最新代码 head `dae94ba` 的 Python Quality、Spring Host Quality、Windows Coding Agent Acceptance 三项 CI 全部通过；Windows 浏览器旅程实际触发首次验证失败、一次受限修复、二次验证通过，并在 Unified Runs 中持久化人工接受。
+- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1 Windows/Chrome 验收通过；M7.2 任务依赖、受限执行、取消和中断恢复已通过本地验收；M7.3 有界修复与人工交付审查已在 PR #184 实现。最新代码 head `04e9c4b` 的 Python Quality、Spring Host Quality、Windows Coding Agent Acceptance 三项 CI 全部通过；Windows 浏览器旅程实际触发首次验证失败、一次受限修复、二次验证通过，并在 Unified Runs 中持久化人工接受。
 
 ## 当前项目状态（权威快照）
 
@@ -60,7 +60,7 @@
 
 ## 当前活动 PR 与下一步
 
-- [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.3 有界验证驱动修复与人工交付决定；最新受测代码 head `1fe5128` 的三项 CI 全部通过；Windows 浏览器产品旅程已在真实项目仓库隔离克隆中覆盖失败修复与人工接受。下一步为 Jon 的目标环境/目标仓库验收和最终差异审查。
+- [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.3 有界验证驱动修复与人工交付决定；最新受测代码 head `04e9c4b` 的三项 CI 全部通过；Windows 浏览器产品旅程已在真实项目仓库隔离克隆中覆盖失败修复与人工接受。下一步为 Jon 的目标环境/目标仓库验收和最终差异审查。
 - [PR #183](https://github.com/Naxy/Agent-Engineering-Platform/pull/183)：M7.3 证据审查早期切片；#184 已整合相应能力，避免重复合并，后续按整合状态处理。
 - [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：V1.1 / M7 Coding Agent 产品闭环总任务；M7 退出验收前不启动 M8。
 - [Issue #179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)：M7.1 任务入口与统一运行生命周期，首个纵向切片已完成并通过 Windows/Chrome 本地验收。
