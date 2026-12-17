@@ -66,6 +66,29 @@ def test_host_binds_approval_to_persisted_plan_and_recovers_publish_failure(tmp_
         assert (root / "src" / "app.py").read_text() == "value = 2\n"
         assert len(generator.calls) == 1
 
+        disposition = await restarted.human_review(
+            "run", decision="accepted", actor="release-manager",
+            comment="Reviewed evidence and accepted delivery.",
+        )
+        assert disposition["decision"] == "accepted"
+        assert disposition["actor"] == "release-manager"
+        assert (await restarted.load_status("run")).status is CodingRunStatus.ACCEPTED
+        assert (await restarted.load_report("run"))["human_review"] == disposition
+        assert await restarted.human_review(
+            "run", decision="accepted", actor="release-manager",
+            comment="Reviewed evidence and accepted delivery.",
+        ) == disposition
+        with pytest.raises(ValueError, match="different human disposition"):
+            await restarted.human_review(
+                "run", decision="rework_requested", actor="release-manager",
+                comment="Changed decision.",
+            )
+        recovered = CodingHostService(
+            database, agent, repository_id="repo-1", owner_id="recovered",
+        )
+        assert (await recovered.load_report("run"))["human_review"] == disposition
+        assert (await recovered.load_status("run")).status is CodingRunStatus.ACCEPTED
+
         other = CodingHostService(database, agent, repository_id="other", owner_id="other")
         with pytest.raises(KeyError):
             await other.load_status("run")
@@ -90,3 +113,27 @@ def test_evidence_review_blocks_incomplete_tasks_and_missing_validation():
         "task_incomplete", "validation_missing",
     }
     assert review["evidence_summary"]["completed_tasks"] == 0
+
+
+def test_human_review_can_request_rework_and_is_bound_to_completed_run(tmp_path):
+    _, proposal, _, _, _, agent = make_harness(tmp_path)
+    host = CodingHostService(
+        tmp_path / "review.sqlite", agent, repository_id="repo-1", owner_id="host",
+    )
+
+    async def scenario():
+        planned = await host.submit("rework-run", proposal.request)
+        await host.approve(
+            "rework-run", expected_fingerprint=planned.fingerprint, approved_by="operator",
+            write_scopes=planned.write_scopes, validation_profiles=("pytest",),
+        )
+        await host.dispatcher.run_once()
+        result = await host.human_review(
+            "rework-run", decision="rework_requested", actor="reviewer",
+            comment="Please address the remaining acceptance criteria.",
+        )
+        assert result["decision"] == "rework_requested"
+        assert (await host.load_status("rework-run")).status is CodingRunStatus.REWORK_REQUESTED
+        assert (await host.load_report("rework-run"))["human_review"] == result
+
+    asyncio.run(scenario())
