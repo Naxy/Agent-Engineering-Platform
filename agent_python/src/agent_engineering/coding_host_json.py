@@ -13,7 +13,7 @@ from agent_engineering.coding_run_store import CodingRunLeaseRejected, CodingRun
 from agent_engineering.queue import RunQueueConflict
 from agent_engineering.worker import WorkerLeaseLost, WorkerLeaseUnavailable
 
-_METHODS = frozenset({"submit", "proposal", "approve", "status", "report"})
+_METHODS = frozenset({"submit", "proposal", "approve", "status", "report", "human_review"})
 _MAX_REQUEST_BYTES = 64 * 1024
 
 
@@ -165,6 +165,16 @@ class CodingHostJsonAdapter:
             return _proposal(await self.service.load_proposal(run_id))
         if method == "status":
             return asdict(await self.service.load_status(run_id))
+        if method == "human_review":
+            review = _object(
+                value, {"run_id", "decision"}, frozenset({"comment"}),
+            )
+            return await self.service.human_review(
+                run_id,
+                decision=_string(review["decision"], limit=32),
+                actor=principal.actor,
+                comment=_string(review.get("comment", ""), limit=2000, allow_empty=True),
+            )
         return await self.service.load_report(run_id)
 
     async def serve_json_lines(
