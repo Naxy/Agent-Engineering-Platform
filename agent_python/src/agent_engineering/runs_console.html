@@ -158,6 +158,7 @@ function renderCodingApproval(item,detail){
    });
    root.append(cancel);
   }
+  renderHumanReview(item,detail,root);
   return;
  }
  const scopeTitle=document.createElement("h4");scopeTitle.textContent="Approved file scope";root.append(scopeTitle);
@@ -196,6 +197,53 @@ function renderCodingApproval(item,detail){
   }catch(error){showError(error);reject.disabled=false;approve.disabled=false;}
  });
  root.append(approve,reject);
+}
+
+function renderHumanReview(item,detail,root){
+ if(item.type!=="Coding Agent"||!detail.report)return;
+ const report=detail.report,review=report.review||{},disposition=report.human_review;
+ const heading=document.createElement("h3");heading.textContent="Delivery review and human decision";root.append(heading);
+ const verdict=document.createElement("p");
+ verdict.textContent="Evidence verdict: "+(review.verdict||"unavailable")+
+  " · Human acceptance required: "+(review.human_acceptance_required?"yes":"yes");
+ root.append(verdict);
+ for(const finding of (review.findings||[])){
+  const entry=document.createElement("p");
+  entry.textContent=(finding.severity||"finding")+" · "+(finding.code||"unknown")+": "+(finding.summary||"");
+  root.append(entry);
+ }
+ if(disposition){
+  const result=document.createElement("p");result.className="muted";
+  result.textContent="Decision: "+disposition.decision+" · "+disposition.actor+
+   " · "+disposition.decided_at+(disposition.comment?" · "+disposition.comment:"");
+  root.append(result);return;
+ }
+ if(!["succeeded","failed"].includes(detail.status))return;
+ const note=document.createElement("label");note.textContent="Review note";
+ const input=document.createElement("textarea");input.rows=2;input.maxLength=2000;
+ input.placeholder="Optional rationale or requested changes.";note.append(input);root.append(note);
+ const actions=document.createElement("div");actions.style.display="flex";
+ actions.style.gap="8px";actions.style.flexWrap="wrap";
+ const choices=[
+  ["accepted","Accept delivery"],
+  ["rejected","Reject delivery"],
+  ["rework_requested","Request rework"]
+ ];
+ for(const [decision,label] of choices){
+  const button=document.createElement("button");button.type="button";button.textContent=label;
+  if(decision==="accepted"&&review.verdict==="needs_attention")button.disabled=true;
+  button.addEventListener("click",async()=>{
+   button.disabled=true;
+   try{
+    await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/review",{
+     method:"POST",body:JSON.stringify({decision,comment:input.value})
+    });
+    await refresh();await inspect(item);
+   }catch(error){showError(error);button.disabled=false;}
+  });
+  actions.append(button);
+ }
+ root.append(actions);
 }
 byId("coding-form").addEventListener("submit",async event=>{
  event.preventDefault();const goal=byId("coding-goal").value.trim();
