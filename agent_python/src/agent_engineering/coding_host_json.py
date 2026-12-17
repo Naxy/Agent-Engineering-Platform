@@ -159,22 +159,22 @@ class CodingHostJsonAdapter:
                 ),
             )
             return asdict(status)
+        if method == "human_review":
+            review = _object(
+                value, {"run_id", "decision"}, frozenset({"comment"}),
+            )
+            return await self.service.human_review(
+                _string(review["run_id"], limit=128),
+                decision=_string(review["decision"], limit=32),
+                actor=principal.actor,
+                comment=_string(review.get("comment", ""), limit=2000, allow_empty=True),
+            )
         params = _object(value, {"run_id"})
         run_id = _string(params["run_id"], limit=128)
         if method == "proposal":
             return _proposal(await self.service.load_proposal(run_id))
         if method == "status":
             return asdict(await self.service.load_status(run_id))
-        if method == "human_review":
-            review = _object(
-                value, {"run_id", "decision"}, frozenset({"comment"}),
-            )
-            return await self.service.human_review(
-                run_id,
-                decision=_string(review["decision"], limit=32),
-                actor=principal.actor,
-                comment=_string(review.get("comment", ""), limit=2000, allow_empty=True),
-            )
         return await self.service.load_report(run_id)
 
     async def serve_json_lines(
