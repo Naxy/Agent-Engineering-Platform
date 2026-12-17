@@ -243,12 +243,20 @@ class CodingHostService:
                                   CodingRunStatus.ACCEPTED, CodingRunStatus.HUMAN_REJECTED,
                                   CodingRunStatus.REWORK_REQUESTED}:
                 raise CodingHostConflict("human review is available only after execution ends")
-            report = await self.dispatcher.load_report(run_id)
-            if report is None:
+            operations = await context.list_operations()
+            report_operation = next(
+                (
+                    item for item in reversed(operations)
+                    if item.kind is CodingOperationKind.FINAL_REPORT
+                    and item.status is CodingOperationStatus.SUCCEEDED
+                ),
+                None,
+            )
+            if report_operation is None:
                 raise CodingHostConflict("completed run has no persisted delivery report")
+            report = json.loads(report_operation.result_json or "{}")
             if decision == "accepted" and report.get("review", {}).get("verdict") == "needs_attention":
                 raise CodingHostConflict("evidence review has blocking findings; request rework instead")
-            operations = await context.list_operations()
             prior = next(
                 (item for item in operations
                  if item.kind is CodingOperationKind.HUMAN_REVIEW),
@@ -301,10 +309,18 @@ class CodingHostService:
 
     async def load_report(self, run_id: str) -> dict[str, Any] | None:
         await self._load_run(run_id)
-        report = await self.dispatcher.load_report(run_id)
-        if report is None:
-            return None
         operations = await asyncio.to_thread(self.dispatcher.store.list_operations, run_id)
+        report_operation = next(
+            (
+                item for item in reversed(operations)
+                if item.kind is CodingOperationKind.FINAL_REPORT
+                and item.status is CodingOperationStatus.SUCCEEDED
+            ),
+            None,
+        )
+        if report_operation is None:
+            return None
+        report = json.loads(report_operation.result_json or "{}")
         human_review = next(
             (
                 json.loads(item.result_json or "{}")
