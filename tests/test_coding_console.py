@@ -94,17 +94,16 @@ def test_console_wires_host_bounded_repair_attempts(tmp_path, attempts):
 def test_console_rejects_out_of_range_repair_attempts(tmp_path, attempts):
     repository = tmp_path / "repository"
     make_repository(repository)
-    config = CodingConsoleConfig(
-        repository=repository,
-        repository_id="example/project",
-        database=tmp_path / "runs" / "coding.sqlite",
-        write_paths=("src/app.py",),
-        validation_executable="python",
-        max_repair_attempts=attempts,
-        trusted_local=True,
-    )
     with pytest.raises(ValueError, match="max_repair_attempts"):
-        CodingTaskConsole(config, PlanningProvider())
+        CodingConsoleConfig(
+            repository=repository,
+            repository_id="example/project",
+            database=tmp_path / "runs" / "coding.sqlite",
+            write_paths=("src/app.py",),
+            validation_executable="python",
+            max_repair_attempts=attempts,
+            trusted_local=True,
+        )
 
 
 def test_submit_creates_durable_reviewable_run_and_captures_base_revision(tmp_path):
