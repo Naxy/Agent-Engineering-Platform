@@ -7,10 +7,9 @@
 
 ## 当前交付
 
-M3 已合并。用 [M3 用户指南](m3-coding-workflow.md) 运行 Coding Agent。
-M4 的多角色审查见 [场景与对照结果](m4-release-review.md)。M5 本地控制台已通过 PR #136 合并。
-当前验收点是 [M6 本地集成候选](v1-spring-runtime-smoke.md)。
-C1 和 C2 均已进入 main，C3/C4 与 D/E 暂停。
+V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 天 M1–M6 路线永久保留。
+当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.1_ROADMAP.md](V1.1_ROADMAP.md)。
+当前唯一开发主线为 V1.1 / M7 Autonomous Coding Agent；M7 总任务 #177，M7.1 任务 #179。M8–M11 是顺序长期路线，不并行启动。
 
 ## Mandatory startup
 
@@ -26,13 +25,14 @@ C1 和 C2 均已进入 main，C3/C4 与 D/E 暂停。
    ```
 4. Verify active PR state, base/head SHAs, review threads, checks and mergeability.
 5. Preserve local changes, stashes, historical branches and tags. Never reset/clean/delete as a shortcut.
-6. Confirm the task traces to V1.0 and is within the approved roadmap scope before implementation.
+6. Confirm the task traces to the North Star V3.0 and current V1.1/M7 scope before implementation.
 7. Post one concise verified startup note, then execute authorized work without asking Jon to relay routine details.
 
 ## Governance source of truth
 
-- [Project Charter](PROJECT_CHARTER.md): North Star, V1.0 scope and architectural boundaries.
-- [Roadmap V2.0](ROADMAP_V2.md): M1–M6 mapping, Phase 11 closeout, productization and exit criteria.
+- [Project Charter V3.0](PROJECT_CHARTER.md): North Star, original 180-day M1–M6 strategy, long-term platform boundary and approval constraints.
+- [Overall Roadmap V3.0](ROADMAP_V2.md): original M1–M6 history and sequential V1.1–V1.5 evolution.
+- [V1.1 Execution Roadmap](V1.1_ROADMAP.md): current M7 scope, execution sequence and exit criteria.
 - [Project Governance](PROJECT_GOVERNANCE.md): task gates, P0/P1/P2, dual acceptance and anti-drift controls.
 - [AI Engineering Autonomy](AI_ENGINEERING_AUTONOMY.md): roles, execution loop and approval boundaries.
 - [Project Status](PROJECT_STATUS.md): sole dynamic status snapshot.
@@ -56,7 +56,7 @@ C1 和 C2 均已进入 main，C3/C4 与 D/E 暂停。
 
 ## Next authorized engineering action
 
-Follow the next action in [Project Status](PROJECT_STATUS.md) and keep work within the approved scope in [the Phase 11.3 task brief](phase-11/11.3-trusted-identity.md).
+Continue the active M7.3 Coding Agent product slice in [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184): verify the latest Python Quality, Spring Host Quality and Windows Coding Agent Acceptance checks after the lint-fix commits; resolve any failures; then complete the bounded-repair and human-delivery-review product acceptance. Preserve the approved M7 scope and do not start M8 in parallel. Main merges and production deployments require Jon's explicit authorization. Keep all work aligned with [V1.1_ROADMAP.md](V1.1_ROADMAP.md).
 
 ## Autonomous execution rules
 
