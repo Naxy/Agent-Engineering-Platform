@@ -322,6 +322,23 @@ class CodingTaskConsole:
         asyncio.run(self.host.reject(run_id, expected_fingerprint=expected_fingerprint))
         return self.detail(run_id)
 
+    def human_review(
+        self, run_id: str, *, decision: str, comment: str = "",
+    ) -> dict:
+        asyncio.run(self.host.human_review(
+            run_id, decision=decision, actor="local-operator", comment=comment,
+        ))
+        return self.detail(run_id)
+
+    def accept(self, run_id: str, *, comment: str = "") -> dict:
+        return self.human_review(run_id, decision="accepted", comment=comment)
+
+    def reject_delivery(self, run_id: str, *, comment: str = "") -> dict:
+        return self.human_review(run_id, decision="rejected", comment=comment)
+
+    def request_rework(self, run_id: str, *, comment: str = "") -> dict:
+        return self.human_review(run_id, decision="rework_requested", comment=comment)
+
     def cancel(self, run_id: str) -> dict:
         asyncio.run(self.host.cancel(run_id))
         return self.detail(run_id)
