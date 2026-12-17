@@ -22,8 +22,11 @@ from agent_engineering.coding_plan import (
 from agent_engineering.coding_run_handler import create_sqlite_coding_dispatcher
 from agent_engineering.coding_run_worker import CodingRunExecutionContext
 from agent_engineering.durable_coding import (
-    CodingOperationKind, CodingOperationRecord, CodingOperationStatus,
-    CodingRunRecord, CodingRunStatus,
+    CodingOperationKind,
+    CodingOperationRecord,
+    CodingOperationStatus,
+    CodingRunRecord,
+    CodingRunStatus,
 )
 from agent_engineering.queue import InterventionConflict, QueueTaskStatus
 from agent_engineering.task_planning import TaskStatus
@@ -255,8 +258,13 @@ class CodingHostService:
             if report_operation is None:
                 raise CodingHostConflict("completed run has no persisted delivery report")
             report = json.loads(report_operation.result_json or "{}")
-            if decision == "accepted" and report.get("review", {}).get("verdict") == "needs_attention":
-                raise CodingHostConflict("evidence review has blocking findings; request rework instead")
+            if (
+                decision == "accepted"
+                and report.get("review", {}).get("verdict") == "needs_attention"
+            ):
+                raise CodingHostConflict(
+                    "evidence review has blocking findings; request rework instead"
+                )
             prior = next(
                 (item for item in operations
                  if item.kind is CodingOperationKind.HUMAN_REVIEW),
@@ -272,7 +280,10 @@ class CodingHostService:
                             run.transition(decision_status), expected_version=run.version,
                         )
                     return recorded
-                if prior.status not in {CodingOperationStatus.INTENT, CodingOperationStatus.STARTED}:
+                if prior.status not in {
+                    CodingOperationStatus.INTENT,
+                    CodingOperationStatus.STARTED,
+                }:
                     raise CodingHostConflict("human disposition journal requires manual recovery")
                 operation = prior
             else:
@@ -294,7 +305,11 @@ class CodingHostService:
                     operation.transition(CodingOperationStatus.STARTED),
                     expected_version=operation.version,
                 )
-            recorded = {**payload, "run_id": run_id, "evidence_verdict": report.get("review", {}).get("verdict")}
+            recorded = {
+                **payload,
+                "run_id": run_id,
+                "evidence_verdict": report.get("review", {}).get("verdict"),
+            }
             operation = await context.save_operation(
                 operation.transition(CodingOperationStatus.SUCCEEDED, result=recorded),
                 expected_version=operation.version,
