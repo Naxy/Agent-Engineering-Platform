@@ -39,8 +39,8 @@
 
 ## M7.3 验证驱动修复与人工交付审查（PR #184，CI 通过）
 
-- 当前实现：[Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)，核心实现 head `4136bf2d2584cd94ad831d9558380623f2413632`；最新受测代码 head `1fe51287f65daed6281b76c45443a0f9ada61b68`。
-- 最新 head `1fe5128` 的三个工作流全部成功（2026-12-17）：Python Quality 为 972 passed / 15 skipped，Ruff 全部通过；Spring Host Quality 为 8 项测试通过、BUILD SUCCESS，安装包/预算/备份恢复/Chromium 旅程均通过；Windows Coding Agent Acceptance 通过。Windows 浏览器旅程使用当前 Agent Engineering Platform checkout 的隔离克隆，并在其中新增已跟踪的测试夹具文件；报告确认首次验证 exit code 1，单次 bounded repair 应用 2 个已批准补丁，第二次验证 exit code 0，证据 verdict 为 `ready_for_human_acceptance`，随后 UI 人工决定 `accepted` 已持久化。此前浏览器夹具的换行转义和路径断言问题均已定位修复，当前 head 复验通过。
+- 当前实现：[Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)，核心实现 head `4136bf2d2584cd94ad831d9558380623f2413632`；最新受测代码 head `04e9c4bb0fb43bec3a191a0fb94de3ebab64b011`。
+- 最新 head `04e9c4b` 的三个工作流全部成功（2026-12-17）：Python Quality 为 978 passed / 15 skipped，Ruff 全部通过；Spring Host Quality 为 8 项测试通过、BUILD SUCCESS，安装包/预算/备份恢复/Chromium 旅程均通过；Windows Coding Agent Acceptance 通过。Windows 浏览器旅程使用当前 Agent Engineering Platform checkout 的隔离克隆，并在其中新增已跟踪的测试夹具文件；报告确认首次验证 exit code 1，单次 bounded repair 应用 2 个已批准补丁，第二次验证 exit code 0，证据 verdict 为 `ready_for_human_acceptance`，随后 UI 人工决定 `accepted` 已持久化。此前浏览器夹具的换行转义和路径断言问题均已定位修复，当前 head 复验通过。Console host 配置已正式暴露 `validation_retry_safe` 与 `max_repair_attempts`（0–2，默认 1），并增加边界/传递测试。
 - 有界自动修复：仅当所有已批准验证 profile 明确标记 `retry_safe` 时才允许；默认 1 次、host 可配置 0–2 次且硬上限为 2。模型仅接收原始验收标准、已批准路径的当前文件快照和结构化失败元数据，不接收任意 stdout/stderr；不允许扩大路径、命令、工具或权限。
 - 每次生成、补丁应用和重跑验证使用独立持久化操作记录；沿用原审批范围、租户预算、lease fencing、取消和 workspace mutation lock。最终报告保留每次修复的 diff 与验证证据；不宣称自动回滚。
 - 人工交付决定：追加式 HUMAN_REVIEW 记录 actor、decision、timestamp、evidence verdict 和 reviewer comment；支持 accepted / rejected / rework_requested。确定性证据审查存在阻断项时禁止 accepted；相同决定幂等，冲突决定拒绝。结果通过 Host、JSON adapter、认证 Console API 和 Unified Runs UI 暴露。
