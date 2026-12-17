@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,7 +21,10 @@ from agent_engineering.coding_plan import (
 )
 from agent_engineering.coding_run_handler import create_sqlite_coding_dispatcher
 from agent_engineering.coding_run_worker import CodingRunExecutionContext
-from agent_engineering.durable_coding import CodingRunRecord, CodingRunStatus
+from agent_engineering.durable_coding import (
+    CodingOperationKind, CodingOperationRecord, CodingOperationStatus,
+    CodingRunRecord, CodingRunStatus,
+)
 from agent_engineering.queue import InterventionConflict, QueueTaskStatus
 from agent_engineering.task_planning import TaskStatus
 
@@ -193,9 +198,124 @@ class CodingHostService:
             queued.status if queued is not None else None,
         )
 
+    async def human_review(
+        self,
+        run_id: str,
+        *,
+        decision: str,
+        actor: str,
+        comment: str = "",
+    ) -> dict[str, Any]:
+        """Persist one immutable human disposition for a completed coding run."""
+        if decision not in {"accepted", "rejected", "rework_requested"}:
+            raise ValueError("decision must be accepted, rejected, or rework_requested")
+        if not isinstance(actor, str) or not actor.strip() or len(actor.encode("utf-8")) > 128:
+            raise ValueError("actor must be non-empty and at most 128 bytes")
+        if not isinstance(comment, str) or len(comment.encode("utf-8")) > 2000:
+            raise ValueError("comment must be text of at most 2000 bytes")
+        actor = actor.strip()
+        now = datetime.now(UTC)
+        decision_status = {
+            "accepted": CodingRunStatus.ACCEPTED,
+            "rejected": CodingRunStatus.HUMAN_REJECTED,
+            "rework_requested": CodingRunStatus.REWORK_REQUESTED,
+        }[decision]
+        payload = {
+            "decision": decision,
+            "actor": actor,
+            "comment": comment.strip(),
+            "decided_at": now.isoformat(),
+        }
+        fingerprint_payload = {key: value for key, value in payload.items() if key != "decided_at"}
+        fingerprint = hashlib.sha256(
+            json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        operation_id = (
+            "coding-workflow:human-review:"
+            + hashlib.sha256(run_id.encode("utf-8")).hexdigest()
+        )
+
+        async def persist(context: CodingRunExecutionContext) -> dict[str, Any]:
+            run = await context.load_run()
+            if run is None or run.repository_id != self.repository_id:
+                raise KeyError(run_id)
+            if run.status not in {CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED,
+                                  CodingRunStatus.ACCEPTED, CodingRunStatus.HUMAN_REJECTED,
+                                  CodingRunStatus.REWORK_REQUESTED}:
+                raise CodingHostConflict("human review is available only after execution ends")
+            report = await self.dispatcher.load_report(run_id)
+            if report is None:
+                raise CodingHostConflict("completed run has no persisted delivery report")
+            if decision == "accepted" and report.get("review", {}).get("verdict") == "needs_attention":
+                raise CodingHostConflict("evidence review has blocking findings; request rework instead")
+            operations = await context.list_operations()
+            prior = next(
+                (item for item in operations
+                 if item.kind is CodingOperationKind.HUMAN_REVIEW),
+                None,
+            )
+            if prior is not None:
+                if prior.input_fingerprint != fingerprint:
+                    raise CodingHostConflict("a different human disposition is already recorded")
+                if prior.status is CodingOperationStatus.SUCCEEDED:
+                    recorded = json.loads(prior.result_json or "{}")
+                    if run.status in {CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED}:
+                        await context.save_run(
+                            run.transition(decision_status), expected_version=run.version,
+                        )
+                    return recorded
+                if prior.status not in {CodingOperationStatus.INTENT, CodingOperationStatus.STARTED}:
+                    raise CodingHostConflict("human disposition journal requires manual recovery")
+                operation = prior
+            else:
+                operation = await context.create_operation(CodingOperationRecord(
+                    operation_id=operation_id,
+                    run_id=run_id,
+                    task_id=None,
+                    kind=CodingOperationKind.HUMAN_REVIEW,
+                    sequence=max((item.sequence for item in operations), default=-1) + 1,
+                    status=CodingOperationStatus.INTENT,
+                    input_fingerprint=fingerprint,
+                    result_json=None,
+                    version=0,
+                    created_at=now,
+                    updated_at=now,
+                ))
+            if operation.status is CodingOperationStatus.INTENT:
+                operation = await context.save_operation(
+                    operation.transition(CodingOperationStatus.STARTED),
+                    expected_version=operation.version,
+                )
+            recorded = {**payload, "run_id": run_id, "evidence_verdict": report.get("review", {}).get("verdict")}
+            operation = await context.save_operation(
+                operation.transition(CodingOperationStatus.SUCCEEDED, result=recorded),
+                expected_version=operation.version,
+            )
+            if run.status in {CodingRunStatus.SUCCEEDED, CodingRunStatus.FAILED}:
+                await context.save_run(
+                    run.transition(decision_status), expected_version=run.version,
+                )
+            return recorded
+
+        return await self.dispatcher.worker.run_with_lease(run_id, persist)
+
     async def load_report(self, run_id: str) -> dict[str, Any] | None:
         await self._load_run(run_id)
-        return await self.dispatcher.load_report(run_id)
+        report = await self.dispatcher.load_report(run_id)
+        if report is None:
+            return None
+        operations = await asyncio.to_thread(self.dispatcher.store.list_operations, run_id)
+        human_review = next(
+            (
+                json.loads(item.result_json or "{}")
+                for item in operations
+                if item.kind is CodingOperationKind.HUMAN_REVIEW
+                and item.status is CodingOperationStatus.SUCCEEDED
+            ),
+            None,
+        )
+        report["human_review"] = human_review
+        return report
 
     async def _load_run(self, run_id: str) -> CodingRunRecord:
         run = await asyncio.to_thread(self.dispatcher.store.load_run, run_id)
