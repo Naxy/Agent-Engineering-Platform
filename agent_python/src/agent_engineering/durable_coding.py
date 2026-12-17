@@ -97,7 +97,10 @@ _RUN_TRANSITIONS = {
         CodingRunStatus.EXECUTING, CodingRunStatus.VALIDATING,
         CodingRunStatus.FAILED,
     },
-    CodingRunStatus.SUCCEEDED: set(),
+    CodingRunStatus.SUCCEEDED: {
+        CodingRunStatus.ACCEPTED, CodingRunStatus.HUMAN_REJECTED,
+        CodingRunStatus.REWORK_REQUESTED,
+    },
     CodingRunStatus.REJECTED: set(),
     CodingRunStatus.FAILED: {
         CodingRunStatus.ACCEPTED, CodingRunStatus.HUMAN_REJECTED,
