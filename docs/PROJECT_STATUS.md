@@ -1,11 +1,11 @@
 # Agent Engineering Platform 项目状态
 
-> 唯一动态状态入口。目标与边界见 [项目章程](PROJECT_CHARTER.md)，阶段规划见 [路线图 V2.0](ROADMAP_V2.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
+> 唯一动态状态入口。北极星见 [项目章程 V3.0](PROJECT_CHARTER.md)，长期路线见 [总体路线图 V3.0](ROADMAP_V2.md)，当前执行计划见 [V1.1_ROADMAP.md](V1.1_ROADMAP.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-16
-- 本次核对的远端 main：`0f79216`。V1.0 本机 Windows/Chrome 验收和部署回滚已记录；战略路线更新见 [Draft PR #178](https://github.com/Naxy/Agent-Engineering-Platform/pull/178)。
-- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1（[#179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)）Windows/Chrome 本地验收通过，进入 M7.2 计划、审批与受限执行的开发。
+- 本次战略基线修订合入后，main 将包含原始 2026-11-23 180 天路线及 V1.1–V1.5 顺序演进定义；V1.0 / M6 目标环境验收已由 Jon 确认完成。
+- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1 已通过 Windows/Chrome 本地验收；当前 M7.2/M7.3 聚焦受限执行、验证驱动修复、证据审查与人工交付决定。
 
 ## 当前项目状态（权威快照）
 
@@ -40,8 +40,11 @@
 
 ## 当前活动 PR 与下一步
 
-- [PR #180](https://github.com/Naxy/Agent-Engineering-Platform/pull/180) 的 M7.1 产品代码 `7a33343` 通过 Windows/Chrome 本地验收。Jon 已批准合入 `main`，实际合并状态以 PR 为准。M7.2 继续在 [Draft PR #181](https://github.com/Naxy/Agent-Engineering-Platform/pull/181) 开发，战略路线更新见 [Draft PR #178](https://github.com/Naxy/Agent-Engineering-Platform/pull/178)。
-- M6-E #169–#176 已合并。统一 RC 的 CI、Windows/Chrome 和本地部署/回滚证据见 [M6 验收记录](m6-product-acceptance.md)。
+- [PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.2/M7.3 受限自主修复、证据审查和人工交付决定；当前主开发 PR，最新代码已推送，等待最新 CI 复验及产品验收。
+- [PR #183](https://github.com/Naxy/Agent-Engineering-Platform/pull/183)：M7.3 证据审查早期切片；后续以 #184 的整合版本为准，避免重复合并。
+- [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：V1.1 / M7 Coding Agent 产品闭环总任务；M7 完成前不启动 M8。
+- [Issue #179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)：M7.1 任务入口与统一运行生命周期，首个纵向切片已完成并通过 Windows/Chrome 本地验收。
+- M6-E #169–#176 已合并；V1.0 / M6 目标环境验收已由 Jon 确认完成，历史证据见 [M6 验收记录](m6-product-acceptance.md)。
 
 - [PR #134：M3 Workflow / Coding Agent](https://github.com/Naxy/Agent-Engineering-Platform/pull/134) 已合并，提交为 `ffa5d8b`。
 - [PR #135：M4 多角色交付审查](https://github.com/Naxy/Agent-Engineering-Platform/pull/135) 已合入 main，合并提交为 `1711b3f`。
