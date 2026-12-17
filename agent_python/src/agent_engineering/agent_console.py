@@ -28,6 +28,7 @@ from agent_engineering.async_dispatcher import AsyncRunDispatcher
 from agent_engineering.budget_host import BudgetHostConfig
 from agent_engineering.checkpoint import RunStatus, SQLiteFencedCheckpointStore
 from agent_engineering.coding_console import CodingConsoleConfig, CodingTaskConsole
+from agent_engineering.coding_host import CodingHostConflict
 from agent_engineering.coding_history import CodingHistory
 from agent_engineering.console_budget import AgentConsoleBudgetBindings
 from agent_engineering.console_tools import build_console_tool_registry, list_console_tools
@@ -1052,6 +1053,8 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         except InterventionConflict as exc:
             self._json(409, {"error": str(exc)})
         except WorkflowConflict as exc:
+            self._json(409, {"error": str(exc)})
+        except CodingHostConflict as exc:
             self._json(409, {"error": str(exc)})
         except sqlite3.Error:
             self._json(503, {"error": "The local database is unavailable."})
