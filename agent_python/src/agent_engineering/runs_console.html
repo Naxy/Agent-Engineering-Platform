@@ -205,7 +205,7 @@ function renderHumanReview(item,detail,root){
  const heading=document.createElement("h3");heading.textContent="Delivery review and human decision";root.append(heading);
  const verdict=document.createElement("p");
  verdict.textContent="Evidence verdict: "+(review.verdict||"unavailable")+
-  " · Human acceptance required: "+(review.human_acceptance_required?"yes":"yes");
+  " · Human acceptance required: "+(review.human_acceptance_required?"yes":"no");
  root.append(verdict);
  for(const finding of (review.findings||[])){
   const entry=document.createElement("p");

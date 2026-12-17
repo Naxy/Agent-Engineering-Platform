@@ -57,12 +57,14 @@ class CodingHostService:
         repository_id: str,
         owner_id: str,
         execution_check: Callable[[CodingRunRecord], None] | None = None,
+        max_repair_attempts: int = 1,
     ) -> None:
         self.repository_id = repository_id
         self.orchestrator = orchestrator
         self.dispatcher = create_sqlite_coding_dispatcher(
             database, orchestrator, repository_id=repository_id, owner_id=owner_id,
             execution_check=execution_check,
+            max_repair_attempts=max_repair_attempts,
         )
 
     async def submit(self, run_id: str, request: CodingTaskRequest) -> CodingPlanProposal:

@@ -50,6 +50,7 @@ class CodingConsoleConfig:
     validation_args: tuple[str, ...] = ()
     validation_profile: str = "project-check"
     validation_retry_safe: bool = False
+    max_repair_attempts: int = 1
     trusted_local: bool = False
 
     def __post_init__(self) -> None:
@@ -63,6 +64,14 @@ class CodingConsoleConfig:
             raise ValueError("coding write paths must be unique")
         if not self.validation_executable or not self.validation_profile:
             raise ValueError("a host-owned validation executable and profile are required")
+        if type(self.validation_retry_safe) is not bool:
+            raise ValueError("validation_retry_safe must be a boolean")
+        if (
+            not isinstance(self.max_repair_attempts, int)
+            or isinstance(self.max_repair_attempts, bool)
+            or not 0 <= self.max_repair_attempts <= 2
+        ):
+            raise ValueError("max_repair_attempts must be an integer from 0 to 2")
         if self.trusted_local is not True:
             raise ValueError("local validation requires explicit trusted-local opt-in")
         if any(not isinstance(item, str) or "\x00" in item for item in self.validation_args):
@@ -124,6 +133,7 @@ class CodingTaskConsole:
         self.host = CodingHostService(
             database, orchestrator, repository_id=config.repository_id, owner_id="agent-console",
             execution_check=self._check_execution,
+            max_repair_attempts=config.max_repair_attempts,
         )
         self.history = CodingHistory(str(database), config.repository_id, include_cancellation=True)
         self._repository_state(require_clean=False)

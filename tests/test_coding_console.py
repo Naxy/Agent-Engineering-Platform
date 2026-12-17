@@ -72,6 +72,41 @@ def make_console(tmp_path):
     return repository, CodingTaskConsole(config, PlanningProvider())
 
 
+@pytest.mark.parametrize("attempts", [0, 1, 2])
+def test_console_wires_host_bounded_repair_attempts(tmp_path, attempts):
+    repository = tmp_path / "repository"
+    make_repository(repository)
+    config = CodingConsoleConfig(
+        repository=repository,
+        repository_id="example/project",
+        database=tmp_path / "runs" / f"coding-{attempts}.sqlite",
+        write_paths=("src/app.py",),
+        validation_executable="python",
+        validation_args=("-m", "pytest", "-q"),
+        max_repair_attempts=attempts,
+        trusted_local=True,
+    )
+    console = CodingTaskConsole(config, PlanningProvider())
+    assert console.host.dispatcher.worker.handler.max_repair_attempts == attempts
+
+
+@pytest.mark.parametrize("attempts", [-1, 3, True])
+def test_console_rejects_out_of_range_repair_attempts(tmp_path, attempts):
+    repository = tmp_path / "repository"
+    make_repository(repository)
+    config = CodingConsoleConfig(
+        repository=repository,
+        repository_id="example/project",
+        database=tmp_path / "runs" / "coding.sqlite",
+        write_paths=("src/app.py",),
+        validation_executable="python",
+        max_repair_attempts=attempts,
+        trusted_local=True,
+    )
+    with pytest.raises(ValueError, match="max_repair_attempts"):
+        CodingTaskConsole(config, PlanningProvider())
+
+
 def test_submit_creates_durable_reviewable_run_and_captures_base_revision(tmp_path):
     _, console = make_console(tmp_path)
     created = console.submit("Change the application value to 2.")
