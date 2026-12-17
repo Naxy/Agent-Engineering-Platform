@@ -189,23 +189,38 @@ def _write_budget_config(output: Path) -> Path:
 
 
 def _create_coding_repository(output: Path) -> Path:
+    """Clone the actual project checkout, then add disposable tracked test fixtures."""
+    source = Path(__file__).resolve().parents[1]
+    source_sha = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "HEAD"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
     repository = output / "coding-repository"
-    (repository / "src").mkdir(parents=True)
-    (repository / "src" / "app.py").write_text("value = 1\n", encoding="utf-8")
-    (repository / "src" / "settings.py").write_text("value = 1\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(repository)], check=True)
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.name", "Browser Smoke"], check=True,
-    )
-    subprocess.run(
-        ["git", "-C", str(repository), "config", "user.email", "browser@example.invalid"],
-        check=True,
-    )
-    subprocess.run(["git", "-C", str(repository), "add", "."], check=True)
-    subprocess.run(["git", "-C", str(repository), "commit", "-qm", "initial"], check=True)
     subprocess.run([
-        "git", "-C", str(repository), "remote", "add", "origin",
-        "https://github.com/example/coding-browser-smoke.git",
+        "git", "clone", "--local", "--no-hardlinks", str(source), str(repository),
+    ], check=True, capture_output=True, text=True)
+    subprocess.run([
+        "git", "-C", str(repository), "checkout", "-B", "m7-browser-acceptance", source_sha,
+    ], check=True, capture_output=True, text=True)
+    subprocess.run([
+        "git", "-C", str(repository), "config", "user.name", "Browser Smoke",
+    ], check=True)
+    subprocess.run([
+        "git", "-C", str(repository), "config", "user.email", "browser@example.invalid",
+    ], check=True)
+    fixture = repository / "tests" / "fixtures" / "coding-agent-browser"
+    fixture.mkdir(parents=True)
+    (fixture / "app.py").write_text("value = 1\n", encoding="utf-8")
+    (fixture / "settings.py").write_text("value = 1\n", encoding="utf-8")
+    subprocess.run([
+        "git", "-C", str(repository), "remote", "set-url", "origin",
+        "https://github.com/Naxy/Agent-Engineering-Platform.git",
+    ], check=True)
+    subprocess.run([
+        "git", "-C", str(repository), "add", "tests/fixtures/coding-agent-browser",
+    ], check=True)
+    subprocess.run([
+        "git", "-C", str(repository), "commit", "-qm", "test: add isolated Coding Agent fixtures",
     ], check=True)
     return repository
 
@@ -374,8 +389,9 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
             f"phase={(run_detail or {}).get('phase')!r}; "
             f"report={(run_detail or {}).get('report')!r}"
         )
-    changed = (repository / "src" / "app.py").read_text(encoding="utf-8")
-    settings = (repository / "src" / "settings.py").read_text(encoding="utf-8")
+    fixture = repository / "tests" / "fixtures" / "coding-agent-browser"
+    changed = (fixture / "app.py").read_text(encoding="utf-8")
+    settings = (fixture / "settings.py").read_text(encoding="utf-8")
     if changed.strip() != "value = 3" or settings.strip() != "value = 3":
         raise RuntimeError(
             f"Coding Agent patch mismatch: status={run_detail.get('status')!r}; "
@@ -393,8 +409,12 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     if detail["status"] != "succeeded" or not detail.get("report"):
         raise RuntimeError("Coding Agent terminal report was not available in Unified Runs")
     page.locator("#trace").get_by_text("coding_agent.run").wait_for(timeout=10_000)
-    if detail["report"]["changed_paths"] != ["src/app.py", "src/settings.py"]:
-        raise RuntimeError("Coding Agent did not record both edits in dependency order")
+    expected_paths = [
+        "tests/fixtures/coding-agent-browser/app.py",
+        "tests/fixtures/coding-agent-browser/settings.py",
+    ]
+    if detail["report"]["changed_paths"] != expected_paths:
+        raise RuntimeError("Coding Agent did not record both real-repository fixture edits in dependency order")
     repairs = detail["report"].get("repair_attempts", [])
     if len(repairs) != 1 or repairs[0].get("status") != "passed":
         raise RuntimeError(f"Coding Agent bounded repair was not evidenced: {repairs!r}")
@@ -446,14 +466,18 @@ def main() -> int:
         repository=coding_repository,
         repository_id="browser-smoke/coding-repository",
         database=data / "coding-runs.sqlite",
-        write_paths=("src/app.py", "src/settings.py"),
+        write_paths=(
+            "tests/fixtures/coding-agent-browser/app.py",
+            "tests/fixtures/coding-agent-browser/settings.py",
+        ),
         validation_executable=sys.executable,
         validation_args=(
             "-c",
             (
                 "from pathlib import Path; "
                 "assert all(Path(path).read_text().strip() == 'value = 3' "
-                "for path in ('src/app.py', 'src/settings.py'))"
+                "for path in ('tests/fixtures/coding-agent-browser/app.py', "
+                "'tests/fixtures/coding-agent-browser/settings.py'))"
             ),
         ),
         validation_retry_safe=True,
