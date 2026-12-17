@@ -137,3 +137,35 @@ def test_human_review_can_request_rework_and_is_bound_to_completed_run(tmp_path)
         assert (await host.load_report("rework-run"))["human_review"] == result
 
     asyncio.run(scenario())
+
+
+def test_blocking_evidence_cannot_be_accepted_but_can_request_rework(tmp_path):
+    _, proposal, _, _, _, agent = make_harness(
+        tmp_path, validation_args=("-c", "raise SystemExit(1)"),
+    )
+    host = CodingHostService(
+        tmp_path / "blocked-review.sqlite", agent, repository_id="repo-1", owner_id="host",
+    )
+
+    async def scenario():
+        planned = await host.submit("blocked-run", proposal.request)
+        await host.approve(
+            "blocked-run", expected_fingerprint=planned.fingerprint, approved_by="operator",
+            write_scopes=planned.write_scopes, validation_profiles=("pytest",),
+        )
+        result = await host.dispatcher.run_once()
+        assert result.result["status"] == "failed"
+        report = await host.load_report("blocked-run")
+        assert report["review"]["verdict"] == "needs_attention"
+        with pytest.raises(ValueError, match="blocking findings"):
+            await host.human_review(
+                "blocked-run", decision="accepted", actor="reviewer",
+            )
+        disposition = await host.human_review(
+            "blocked-run", decision="rework_requested", actor="reviewer",
+            comment="Validation must pass before acceptance.",
+        )
+        assert disposition["decision"] == "rework_requested"
+        assert (await host.load_status("blocked-run")).status is CodingRunStatus.REWORK_REQUESTED
+
+    asyncio.run(scenario())
