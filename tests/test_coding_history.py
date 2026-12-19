@@ -43,10 +43,14 @@ def test_history_preserves_delivery_report_after_human_disposition(tmp_path):
     import json
 
     from agent_engineering.coding_plan import (
-        CodingPlanProposal, PlanApproval, TaskWriteScope,
+        CodingPlanProposal,
+        PlanApproval,
+        TaskWriteScope,
     )
     from agent_engineering.durable_coding import (
-        CodingOperationKind, CodingOperationRecord, CodingOperationStatus,
+        CodingOperationKind,
+        CodingOperationRecord,
+        CodingOperationStatus,
     )
     from agent_engineering.task_planning import Task, TaskPlan
 
