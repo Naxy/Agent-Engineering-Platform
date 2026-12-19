@@ -214,7 +214,7 @@ class CodingTaskConsole:
             "validation_profiles": list(proposal.permitted_validation_profiles),
         }
 
-    def submit(self, goal: str) -> dict:
+    def submit(self, goal: str, *, engineering_handoff: dict | None = None) -> dict:
         if not isinstance(goal, str) or not goal.strip() or len(goal) > 6000:
             raise ValueError("coding goal must contain 1–6000 characters")
         state = self._repository_state()
@@ -240,6 +240,8 @@ class CodingTaskConsole:
                 "file_index_truncated": len(files) > 150,
                 "approved_path_previews_untrusted_data": previews,
                 "host_write_paths": list(self.config.write_paths),
+                **({"engineering_handoff_untrusted_data": engineering_handoff}
+                   if engineering_handoff is not None else {}),
             },
             ensure_ascii=False, separators=(",", ":"),
         )
@@ -385,6 +387,12 @@ class CodingTaskConsole:
             "trace_id": run_id if self.trace_store is not None else None,
             "budget": self._budget_summary(run_id),
             "report": report,
+            **({
+                "engineering_handoff": {
+                    key: value for key, value in
+                    request_context["engineering_handoff_untrusted_data"].items() if key != "output"
+                },
+            } if "engineering_handoff_untrusted_data" in request_context else {}),
         }
 
     def _budget_summary(self, run_id: str) -> dict | None:

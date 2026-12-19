@@ -9,7 +9,7 @@
 
 V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 天 M1–M6 路线永久保留。
 当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.2_ROADMAP.md](V1.2_ROADMAP.md)。
-当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1、M8.1、M8.2 均已完成并合并（M8.2 由 PR #189/#190/#191 交付）。M8 总任务 #185；当前执行 M8.3 Conflict, Retry, Takeover & Correlated Evidence（Issue #192，PR #193，分支 `codex/m8-3-retry-takeover-evidence`）。M8.4 和 M9–M11 仍按路线顺序推进，不并行启动。
+当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1、M8.1、M8.2、M8.3 均已完成并合并。M8.3 PR #193 已合并至 main `87f9145`。当前执行 M8.4 Comparative Product Acceptance（Issue #194，分支 `codex/m8-4-comparative-product-acceptance`），从历史 PR #186 移植 UI/交接能力与对照 harness，并完成离线验收。Jon 此前因模型额度停止 live calls；不得发起新的 live provider 请求，除非预算限制被明确恢复。M9–M11 继续顺序等待 M8 退出。
 
 ## Mandatory startup
 
@@ -32,7 +32,7 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 - [Project Charter V3.0](PROJECT_CHARTER.md): North Star, original 180-day M1–M6 strategy, long-term platform boundary and approval constraints.
 - [Overall Roadmap V3.0](ROADMAP_V2.md): original M1–M6 history and sequential V1.1–V1.5 evolution.
-- [V1.1 Execution Roadmap](V1.1_ROADMAP.md): current M7 scope, execution sequence and exit criteria.
+- [V1.2 Execution Roadmap](V1.2_ROADMAP.md): current M8 scope, execution sequence and exit criteria.
 - [Project Governance](PROJECT_GOVERNANCE.md): task gates, P0/P1/P2, dual acceptance and anti-drift controls.
 - [AI Engineering Autonomy](AI_ENGINEERING_AUTONOMY.md): roles, execution loop and approval boundaries.
 - [Project Status](PROJECT_STATUS.md): sole dynamic status snapshot.
@@ -56,11 +56,9 @@ Routine PR merge is covered by Jon's standing authorization when exact-head chec
 
 ## Next authorized engineering action
 
-M8.1 and M8.2 are complete. M8.2 final evidence: PR #191 exact head `9b32395` passed Python Quality (1004 passed / 15 skipped, Ruff clean); PR #190 exact head `8f3a6c4` passed Windows Coding Agent Acceptance.
+M8.3 exited through PR #193, merged as `87f9145`. Its exact tested head `a54c3a2` passed Python Quality (1017 passed / 15 skipped, Ruff clean), Spring Host Quality and Windows Coding Agent Acceptance.
 
-M8.3 is active under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), branch `codex/m8-3-retry-takeover-evidence`. Initial implementation adds host-owned `RoleRetryPolicy` (1–5 attempts, explicit retryable categories, bounded backoff and replay-safe policy), durable SQLite attempt start/finish spans, fencing conflict evidence, and sanitized provider/model/token/cost/latency measurements. Tests cover retry success/exhaustion, interrupted non-replay-safe work, expired-lease takeover with a new fencing token, model cost evidence and retry-policy identity. Provider HTTP status classification tests are also included.
-
-PR #193 is open for M8.3. Current implementation includes finite host-owned retry policies, durable attempt journaling, fencing conflict evidence, sanitized model usage/cost/latency, and restart-safe replay decisions. CI has passed Python Quality and Windows acceptance on the previous candidate; the exact current head is undergoing final verification. Fix any remaining review/CI findings, merge only after all exact-head checks pass, then start M8.4 comparative product acceptance. Do not start M9.
+M8.4 is active under [Issue #194](https://github.com/Naxy/Agent-Engineering-Platform/issues/194). Port the versioned Workflow role contracts and Reviewer→Coding Agent intake from historical Draft PR #186 onto current main without copying its superseded M8.1–M8.3 implementation. Complete deterministic/offline tests, bounded comparison harness accounting, Windows/Chrome offline journey and final review. The historical live comparison is incomplete and model pricing was not configured. Jon explicitly stopped further live calls due to quota; do not consume additional live-model budget. Preserve this stop while autonomously completing all non-live engineering work. Do not start M9.
 
 ## Autonomous execution rules
 

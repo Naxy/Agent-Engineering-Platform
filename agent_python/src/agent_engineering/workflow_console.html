@@ -33,6 +33,17 @@
   <section>
     <h2>Workflow definition</h2>
     <label for="saved">Saved workflows</label><select id="saved"></select>
+    <details>
+      <summary>Generate engineering plan</summary>
+      <form id="engineering-plan">
+        <label>Engineering goal<textarea id="engineering-goal" maxlength="4000" required></textarea></label>
+        <label>Planner Agent<select id="plan-planner" required></select></label>
+        <label>Engineer Agent<select id="plan-engineer" required></select></label>
+        <label>Reviewer Agent<select id="plan-reviewer" required></select></label>
+        <button id="generate-plan" type="submit">Generate editable plan</button>
+        <output id="plan-error" role="alert"></output>
+      </form>
+    </details>
     <form id="definition">
       <label for="name">Workflow name</label><input id="name" maxlength="80" required>
       <div id="steps"></div>
@@ -63,7 +74,21 @@
     <legend></legend>
     <label>Step title<input class="title" required maxlength="80"></label>
     <label>Agent version<select class="agent" required></select></label>
+    <label>Engineering role (optional)
+      <select class="engineering-role">
+        <option value="">General workflow step</option>
+        <option value="planner">Planner</option>
+        <option value="engineer">Engineer</option>
+        <option value="tester">Tester</option>
+        <option value="reviewer">Reviewer</option>
+      </select>
+    </label>
+    <label>Step instructions (optional)<textarea class="instructions" maxlength="1500"></textarea></label>
+    <label>Acceptance criteria (optional, one per line)<textarea class="criteria"></textarea></label>
     <label>Depends on (comma-separated step IDs)<input class="dependencies"></label>
+    <label>Required handoff fields (optional, comma-separated)
+      <input class="result-fields" placeholder="summary, evidence, risks">
+    </label>
     <button type="button" class="remove">Remove step</button>
   </fieldset>
 </template>
@@ -97,6 +122,10 @@
     field.querySelector("legend").textContent = field.dataset.id;
     field.querySelector(".title").value = data.title || "";
     field.querySelector(".dependencies").value = (data.dependencies || []).join(", ");
+    field.querySelector(".result-fields").value = (data.result_fields || []).join(", ");
+    field.querySelector(".engineering-role").value = data.engineering_role || "";
+    field.querySelector(".instructions").value = data.instructions || "";
+    field.querySelector(".criteria").value = (data.acceptance_criteria || []).join("\n");
     const select = field.querySelector(".agent");
     select.replaceChildren(new Option("Select an Agent", ""), ...agents.map(agent =>
       new Option(agent.name + " · v" + agent.version, agent.id + ":" + agent.version)));
@@ -189,10 +218,56 @@
       const group = document.createElement("div");
       const title = document.createElement("strong");
       title.textContent = step.title + " · " + step.agent + " v" + step.agent_version +
-        " · " + step.status;
+        (step.engineering_role ? " · " + step.engineering_role : "") + " · " + step.status;
+      group.append(title);
       const result = document.createElement("pre");
       result.textContent = step.output || step.failure || "";
-      group.append(title, result);
+      if (step.result_fields?.length) {
+        const fields = document.createElement("p");
+        fields.textContent = "Required handoff: " + step.result_fields.join(", ");
+        group.append(fields);
+      }
+      group.append(result);
+      if (step.review_disposition) {
+        const disposition = document.createElement("p");
+        disposition.textContent = "Engineering review: " + step.review_disposition;
+        group.append(disposition);
+      }
+      if (run.status === "succeeded" && step.status === "completed" &&
+        step.engineering_role === "reviewer" && step.review_disposition === "ready" &&
+        Object.hasOwn(run.results, step.id)) {
+        const label = document.createElement("label");
+        label.textContent = "Coding Agent goal";
+        const goal = document.createElement("textarea");
+        goal.maxLength = 6000;
+        goal.value = run.goal;
+        label.append(goal);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Create Coding Agent plan from review";
+        const feedback = document.createElement("p");
+        feedback.setAttribute("role", "status");
+        button.onclick = async () => {
+          if (!goal.value.trim()) return;
+          button.disabled = true;
+          try {
+            const created = await api("/api/coding-runs", {
+              goal: goal.value.trim(), workflow_id: workflow,
+              workflow_run_id: run.id, workflow_step_id: step.id
+            });
+            const link = document.createElement("a");
+            link.href = "/runs";
+            link.textContent = "Open Runs";
+            feedback.replaceChildren(
+              "Plan created: " + created.id.slice(0, 8) + ". Review and approve it in ", link
+            );
+          } catch (error) {
+            feedback.textContent = String(error.message);
+            button.disabled = false;
+          }
+        };
+        group.append(label, button, feedback);
+      }
       return group;
     }));
     byId("final-result").textContent = Object.entries(run.results)
@@ -207,6 +282,35 @@
     }
   }
 
+  byId("engineering-plan").onsubmit = async event => {
+    event.preventDefault();
+    const expected = ++generation;
+    byId("generate-plan").disabled = true;
+    byId("plan-error").textContent = "";
+    try {
+      const roles = Object.fromEntries(["planner", "engineer", "reviewer"].map(role => {
+        const [agent_id, version] = byId("plan-" + role).value.split(":");
+        return [role, {agent_id, agent_version: Number(version)}];
+      }));
+      const draft = await api("/api/workflows/plan", {
+        name: "Engineering collaboration", goal: byId("engineering-goal").value, roles
+      });
+      if (generation !== expected) return;
+      byId("saved").value = "";
+      await selectWorkflow();
+      byId("name").value = draft.name;
+      byId("steps").replaceChildren();
+      nextStep = 1;
+      draft.steps.forEach(step => addStep(step));
+      byId("goal").value = draft.goal;
+      byId("plan-error").textContent = "Review the generated steps, then save the workflow.";
+    } catch (error) {
+      byId("plan-error").textContent = error.message;
+    } finally {
+      byId("generate-plan").disabled = false;
+    }
+  };
+
   byId("saved").onchange = () => selectWorkflow().catch(definitionError);
   byId("add-step").onclick = () => addStep();
   byId("definition").onsubmit = async event => {
@@ -219,6 +323,14 @@
         return {id: field.dataset.id, title: field.querySelector(".title").value,
           agent_id: agent, agent_version: Number(revision),
           dependencies: field.querySelector(".dependencies").value.split(",")
+            .map(value => value.trim()).filter(Boolean),
+          result_fields: field.querySelector(".result-fields").value.split(",")
+            .map(value => value.trim()).filter(Boolean),
+          ...(field.querySelector(".engineering-role").value ?
+            {engineering_role: field.querySelector(".engineering-role").value} : {}),
+          ...(field.querySelector(".instructions").value.trim() ?
+            {instructions: field.querySelector(".instructions").value.trim()} : {}),
+          acceptance_criteria: field.querySelector(".criteria").value.split("\n")
             .map(value => value.trim()).filter(Boolean)};
       });
       const body = {name: byId("name").value, steps};
@@ -256,6 +368,10 @@
     const registered = await api("/api/agents");
     agents = (await Promise.all(registered.map(agent =>
       api("/api/agents/" + agent.id + "/versions")))).flat();
+    for (const role of ["planner", "engineer", "reviewer"]) {
+      byId("plan-" + role).replaceChildren(new Option("Select an Agent", ""), ...agents.map(agent =>
+        new Option(agent.name + " · v" + agent.version, agent.id + ":" + agent.version)));
+    }
     await refresh();
   }
   initialize().catch(definitionError);

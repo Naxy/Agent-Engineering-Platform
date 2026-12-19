@@ -38,12 +38,27 @@ class BrowserSmokeProvider:
                 (item.content or "" for item in reversed(messages) if item.role == "user"),
                 "",
             )
+            content = "Browser smoke verified tool result: " + tool_results[-1]
+            if "Required handoff:" in prompt_context:
+                content = (
+                    "Malformed handoff" if "Exercise malformed handoff" in prompt_context
+                    else json.dumps({
+                        "summary": content + " Context: " + prompt_context,
+                        "evidence": tool_results[-1],
+                        **({"risks": "No additional evidence supplied."}
+                           if "risks" in prompt_context else {}),
+                        **((
+                            {"verdict": "needs_rework",
+                             "conflicts": "Inventory and policy evidence disagree."}
+                            if "Exercise conflicting engineering evidence" in prompt_context
+                            else {"verdict": "ready", "conflicts": "none"}
+                        ) if "Reviewer verdict must" in prompt_context else {}),
+                    })
+                )
+            else:
+                content += " Context: " + prompt_context
             return Message(
-                role="assistant",
-                content=(
-                    "Browser smoke verified tool result: " + tool_results[-1]
-                    + " Context: " + prompt_context
-                ),
+                role="assistant", content=content,
                 usage=TokenUsage(input_tokens=12, output_tokens=8),
             )
         if not tools:
@@ -55,6 +70,21 @@ class BrowserSmokeProvider:
                 payload = json.loads(prompt_context)
             except (TypeError, ValueError):
                 payload = {}
+            if isinstance(payload, dict) and "engineering_goal_untrusted_data" in payload:
+                roles = ("planner", "engineer", "reviewer")
+                tasks = [
+                    {
+                        "id": role, "title": role.title() + " release evidence",
+                        "description": "Inspect the assigned evidence for the release.",
+                        "role": role, "dependencies": [roles[index-1]] if index else [],
+                        "acceptance_criteria": ["Return a bounded evidence handoff."],
+                    }
+                    for index, role in enumerate(roles)
+                ]
+                return Message(
+                    role="assistant", content=json.dumps({"tasks": tasks}),
+                    usage=TokenUsage(input_tokens=12, output_tokens=8),
+                )
             if isinstance(payload, dict) and "goal_untrusted_data" in payload:
                 paths = payload["allowed_write_path_roots"]
                 if "delivery note" in payload["goal_untrusted_data"].lower():
@@ -331,10 +361,18 @@ def _workflow_journey(
     page.locator(".agent").nth(0).select_option(f"{inventory_agent}:2")
     page.locator(".title").nth(0).fill("Inspect inventory")
     page.locator(".dependencies").nth(0).fill("")
+    page.locator(".result-fields").nth(0).fill("summary, evidence")
+    page.locator(".engineering-role").nth(0).select_option("engineer")
+    page.locator(".instructions").nth(0).fill("Check inventory for the release evidence.")
+    page.locator(".criteria").nth(0).fill("Record SKU availability.")
     page.locator("#add-step").click()
     page.locator(".agent").nth(1).select_option(f"{knowledge_agent}:1")
     page.locator(".title").nth(1).fill("Verify release policy")
     page.locator(".dependencies").nth(1).fill("step1")
+    page.locator(".engineering-role").nth(1).select_option("reviewer")
+    page.locator(".instructions").nth(1).fill("Review inventory and release policy evidence.")
+    page.locator(".criteria").nth(1).fill("Include the release policy and upstream availability.")
+    page.locator(".result-fields").nth(1).fill("summary, evidence, verdict, conflicts")
     page.locator("#save").click()
     page.locator("#saved option").filter(
         has_text="M6-E Cross-Agent Release Workflow",
@@ -352,7 +390,87 @@ def _workflow_journey(
     trace = page.locator("#trace-spans").inner_text()
     if not trace.strip() or "No trace spans" in trace:
         raise RuntimeError("Workflow trace was not rendered in the browser")
+    page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").first.wait_for()
+    success_history = page.locator("#history button").filter(has_text="succeeded")
+    success_history.wait_for()
+    success_label = success_history.inner_text()
+    page.locator("#outcomes").get_by_text("Engineering review: ready").wait_for()
+
+    page.locator("#goal").fill("Exercise malformed handoff")
+    page.locator("#start").click()
+    page.wait_for_function(
+        "() => document.querySelector('#run-status').textContent.includes('failed')",
+        timeout=45_000,
+    )
+    page.locator("#outcomes").get_by_text("role result must be valid JSON").wait_for()
+    page.locator("#outcomes").get_by_text("Verify release policy").filter(
+        has_text="blocked",
+    ).wait_for()
+    page.locator("#history button").filter(has_text="failed").wait_for()
+    page.locator("#goal").fill("Exercise conflicting engineering evidence")
+    page.locator("#start").click()
+    page.locator("#outcomes").get_by_text("Engineering review: needs_rework").wait_for(
+        timeout=45_000,
+    )
+    if page.get_by_role("button", name="Create Coding Agent plan from review").count():
+        raise RuntimeError("Unresolved reviewer conflicts exposed a Coding Agent intake button")
+    page.get_by_role("button", name=success_label, exact=True).click()
+    page.locator("#run-status").filter(has_text="succeeded").wait_for()
+    page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").first.wait_for()
+    page.get_by_label("Coding Agent goal").fill(
+        "Update the application and settings based on the reviewed engineering evidence."
+    )
+    page.get_by_role("button", name="Create Coding Agent plan from review").click()
+    page.get_by_text("Plan created:").wait_for(timeout=15_000)
+    page.get_by_role("link", name="Open Runs").click()
+    page.locator("#runs tr[data-run]").filter(has_text="awaiting_approval").first.wait_for()
+    page.locator("#runs tr[data-run]").filter(has_text="awaiting_approval").first.click()
+    page.locator("#coding-approval").get_by_text("Engineering handoff:").wait_for()
+    handoff_detail = json.loads(page.locator("#detail").inner_text())
+    source = handoff_detail.get("engineering_handoff", {})
+    if (
+        handoff_detail["status"] != "awaiting_approval"
+        or source.get("step_id") != "step2"
+        or source.get("workflow_version") != 1
+        or not source.get("output_sha256")
+    ):
+        raise RuntimeError("Coding plan did not retain the explicit Reviewer handoff")
+    page.get_by_role("button", name="Reject plan").click()
+    page.locator("#detail-status").filter(has_text="rejected").wait_for()
     return final
+
+
+def _engineering_plan_journey(
+    page: Page, base_url: str, planner: str, engineer: str, reviewer: str,
+) -> None:
+    page.goto(base_url + "/workflows")
+    page.get_by_text("Generate engineering plan", exact=True).click()
+    page.locator(f'#plan-planner option[value="{planner}:1"]').wait_for(state="attached")
+    page.locator("#engineering-goal").fill("Decompose a release evidence inspection.")
+    page.locator("#plan-planner").select_option(f"{planner}:1")
+    page.locator("#plan-engineer").select_option(f"{engineer}:2")
+    page.locator("#plan-reviewer").select_option(f"{reviewer}:1")
+    page.get_by_role("button", name="Generate editable plan").click()
+    page.get_by_text("Review the generated steps, then save the workflow.").wait_for()
+    roles = [page.locator(".engineering-role").nth(index).input_value() for index in range(3)]
+    if roles != ["planner", "engineer", "reviewer"] or page.locator("#start").is_enabled():
+        raise RuntimeError("Engineering planner did not return an unexecuted role-bound draft")
+    if page.locator("#saved option").filter(has_text="Engineering collaboration").count():
+        raise RuntimeError("Engineering draft was persisted before user review")
+    page.locator("#save").click()
+    page.locator("#saved option").filter(has_text="Engineering collaboration").wait_for(
+        state="attached",
+    )
+    page.locator("#goal").fill("Decompose a release evidence inspection.")
+    page.locator("#start").click()
+    page.locator("#run-status").filter(has_text="succeeded").wait_for(timeout=45_000)
+    page.locator("#outcomes").get_by_text(
+        "Required handoff: summary, evidence, risks",
+    ).first.wait_for()
+    page.locator("#outcomes").get_by_text("Reviewer release evidence").filter(
+        has_text="completed",
+    ).wait_for()
+    page.locator("#outcomes").get_by_text("Engineering review: ready").wait_for()
 
 
 def _coding_cancellation_journey(page: Page, base_url: str) -> None:
@@ -687,7 +805,14 @@ def main() -> int:
                     page, base_url, inventory_agent, knowledge_agent,
                 )
                 report["checks"]["multi_agent_workflow_and_trace"] = True
+                report["checks"]["structured_handoff_and_dependency_blocking"] = True
+                report["checks"]["reviewer_to_coding_approval"] = True
+                report["checks"]["reviewer_conflicts_block_coding"] = True
                 report["workflow_result"] = workflow_result
+                _engineering_plan_journey(
+                    page, base_url, memory_agent, inventory_agent, knowledge_agent,
+                )
+                report["checks"]["engineering_plan_role_bindings_and_approval"] = True
 
                 _coding_cancellation_journey(page, base_url)
                 report["checks"]["coding_agent_queued_cancellation"] = True
