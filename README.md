@@ -24,7 +24,7 @@
 
 ## 当前状态
 
-项目目标、V1.0 范围和阶段退出条件见 [项目章程](docs/PROJECT_CHARTER.md) 与 [路线图 V2.0](docs/ROADMAP_V2.md)；开发门禁和防偏离规则见 [项目治理规范](docs/PROJECT_GOVERNANCE.md)。实时阶段、活动 PR、技术债和下一步只维护在 [项目状态](docs/PROJECT_STATUS.md)。当前 V1.2 / M8 顺序实施路线见 [V1.2 路线图](docs/V1.2_ROADMAP.md)。 M6 验收进度见 [V1.0 产品验收记录](docs/m6-product-acceptance.md)，Agent Console 预算配置、备份恢复与回滚边界见 [预算运行手册](docs/agent-console-budget.md)。
+项目目标、V1.0 范围和阶段退出条件见 [项目章程](docs/PROJECT_CHARTER.md) 与 [路线图 V2.0](docs/ROADMAP_V2.md)；开发门禁和防偏离规则见 [项目治理规范](docs/PROJECT_GOVERNANCE.md)。实时阶段、活动 PR、技术债和下一步只维护在 [项目状态](docs/PROJECT_STATUS.md)。当前 V1.2 / M8 顺序实施路线见 [V1.2 路线图](docs/V1.2_ROADMAP.md)；M8.4 对照验收协议见 [M8.4 比较验收](docs/phase-8/m8-4-comparison.md)。 M6 验收进度见 [V1.0 产品验收记录](docs/m6-product-acceptance.md)，Agent Console 预算配置、备份恢复与回滚边界见 [预算运行手册](docs/agent-console-budget.md)。
 
 [Phase 11 路线](docs/phase-11/README.md) · [本地验收基线](docs/phase-11/acceptance-baseline.md)
 ## 已实现能力

@@ -4,8 +4,8 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
-- 当前远端 main：`e40413e`；PR #184（M7）、#187（M8.1）、#189/#190（M8.2 实现）和 #191（M8.2 真实集成验收）均已合并。M7、M8.1、M8.2 均已退出。
-- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M8.2 已完成，真实 M7 CodingAgentOrchestrator/ScopedPatchApplier/ValidationRunner 集成验收通过；PR #191 精确提交 `9b32395` 的 Python Quality 为 1004 passed / 15 skipped、Ruff 全通过，PR #190 精确提交 `8f3a6c4` 的 Windows Coding Agent Acceptance 通过。当前 M8.3 Conflict, Retry, Takeover & Correlated Evidence（[Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192)）正在实现，分支 `codex/m8-3-retry-takeover-evidence`；PR #193 已创建，当前 head `3a7f22e`；实现包括宿主有界重试策略、SQLite 持久化 attempt spans、fencing 冲突证据和模型 Token/成本/延迟记录。Python Quality（1015 passed / 15 skipped、Ruff clean）与 Windows Coding Agent Acceptance 已通过该 head；Spring Host Quality 正在执行。
+- 当前远端 main：`87f9145`；PR #193（M8.3）已合并。M7、M8.1、M8.2、M8.3 均已退出。
+- 当前目标：V1.2 / M8.4 Comparative Product Acceptance（[Issue #194](https://github.com/Naxy/Agent-Engineering-Platform/issues/194)），父任务 [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)。当前分支 `codex/m8-4-comparative-product-acceptance` 从最新 main 建立。历史 PR #186 保存了两项真实仓库任务的部分 live 对照证据，但 Jon 曾因模型额度明确停止后续 live calls；当前只推进 UI/交接集成、对照 harness、成本计量、离线回归和浏览器验收，不消耗额外 live-model 额度。
 
 ## 当前项目状态（权威快照）
 
@@ -23,6 +23,13 @@
 | M7 / V1.1 Coding Agent | 已完成并合并 | PR #184 于 2026-12-19 合并，merge commit `4aaeadd`；Windows 目标环境 pytest 994 passed / 8 skipped，Ruff 和两任务 Chrome 产品验收通过。 |
 | M8 / V1.2 Multi-Agent Engineering | M8.3 实现中 | M8.1 / M8.2 已完成。M8.2 由 PR #189/#190/#191 合并；真实 M7 集成验收通过，1004 passed / 15 skipped、Ruff clean，Windows Coding Agent Acceptance 通过。当前 M8.3 由 Issue #192 跟踪，分支 `codex/m8-3-retry-takeover-evidence`。初版已实现 RoleRetryPolicy、持久化 SQLiteTraceStore attempt spans、非 replay-safe 中断保护、fencing conflict 证据、模型 usage/cost/latency 记录；新增 retry/takeover/model evidence 与 provider retry classification 回归测试；PR #193 完成最终 CI 后合并。 |
 
+
+## M8.3 阶段退出与 M8.4 基线（2026-12-19）
+
+- PR #193 已合并为 main `87f9145`。精确受测 head `a54c3a2`：Python Quality 1017 passed / 15 skipped，Ruff clean；Spring Host Quality 和 Windows Coding Agent Acceptance 均通过。
+- M8.3 包含 host-owned bounded retry policy、持久化 attempt start/finish 证据、stale-result fencing/conflict 记录、provider/model/token/cost/latency 关联，以及 finish-evidence 写入失败时不提交角色结果的 fail-closed 门禁。
+- M8.4 历史真实模型对照证据保存在 Draft PR #186：共 15 个已完成 provider 请求及 1 个开始后未完成请求。两个 Single-Agent 任务均在 bounded repair 后未通过；Multi-Agent 任务一 Reviewer 为 `needs_rework`，另一 Reviewer 为 `ready` 且 Coding Agent plan 已批准，但在 patch generation 期间因 quota stop 中止。价格未配置，成本未知；这些结果不满足两项完整对照验收。
+- Jon 此前明确要求因模型额度停止后续 live calls。当前仅进行离线/确定性验证、代码与 UI 集成、报告整理和 harness 改进；不得启动新的 live provider 请求。
 
 ## M7.4 统一交付体验（2026-12-19，已合并至 main）
 

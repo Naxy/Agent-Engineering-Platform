@@ -119,6 +119,14 @@ function renderCodingApproval(item,detail){
  const proposal=detail.proposal;
  const heading=document.createElement("h3");heading.textContent="Plan and approval";root.append(heading);
  const base=document.createElement("p");base.textContent="Base revision: "+(detail.base_sha||"unknown")+" · Branch: "+(detail.branch||"unknown");root.append(base);
+ if(detail.engineering_handoff){
+  const source=detail.engineering_handoff;
+  const handoff=document.createElement("p");
+  handoff.textContent="Engineering handoff: Workflow v"+source.workflow_version+
+   " · Run "+source.workflow_run_id+" · Reviewer step "+source.step_id+
+   " · Evidence SHA-256 "+source.output_sha256;
+  root.append(handoff);
+ }
  const list=document.createElement("ol");
  for(const task of (proposal.plan.tasks||[])){
   const entry=document.createElement("li");
