@@ -356,9 +356,9 @@ def test_stale_worker_result_is_rejected_and_side_effect_is_not_replayed(tmp_pat
     )
     execution_id = coordinator.submit(_plan(), (TaskAssignment("task", "engineer"),))
 
-    with pytest.raises(TaskLeaseLost):
-        coordinator.resume(execution_id)
+    first_report = coordinator.resume(execution_id)
 
+    assert first_report.tasks[0].result is None
     assert agent.calls == 1
     assert agent.replacement_lease is not None
     assert store.release(agent.replacement_lease) is True

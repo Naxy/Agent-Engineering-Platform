@@ -21,8 +21,8 @@ _SENSITIVE_KEY_PARTS = (
     "email", "phone", "cookie", "credential", "private_key",
 )
 _SAFE_NUMERIC_METRIC_KEYS = frozenset({
-    "input_count", "output_count", "total_count", "cached_input_count",
-    "reasoning_count",
+    "prompt_units", "completion_units", "total_units", "cached_prompt_units",
+    "reasoning_units",
 })
 
 

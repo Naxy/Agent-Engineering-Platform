@@ -97,11 +97,11 @@ def test_safe_numeric_model_usage_metrics_are_retained_but_payloads_remain_redac
         trace_id="trace-usage",
         name="multi_agent.role.attempt.finish",
         attributes={
-            "input_count": 100,
-            "output_count": 20,
-            "total_count": 120,
-            "cached_input_count": 10,
-            "reasoning_count": 5,
+            "prompt_units": 100,
+            "completion_units": 20,
+            "total_units": 120,
+            "cached_prompt_units": 10,
+            "reasoning_units": 5,
             "input": "private prompt",
             "output": "private completion",
             "api_token": "private credential",
@@ -109,11 +109,11 @@ def test_safe_numeric_model_usage_metrics_are_retained_but_payloads_remain_redac
     )
 
     attributes = dict(span.attributes)
-    assert attributes["input_count"] == 100
-    assert attributes["output_count"] == 20
-    assert attributes["total_count"] == 120
-    assert attributes["cached_input_count"] == 10
-    assert attributes["reasoning_count"] == 5
+    assert attributes["prompt_units"] == 100
+    assert attributes["completion_units"] == 20
+    assert attributes["total_units"] == 120
+    assert attributes["cached_prompt_units"] == 10
+    assert attributes["reasoning_units"] == 5
     assert attributes["input"] == "[REDACTED]"
     assert attributes["output"] == "[REDACTED]"
     assert attributes["api_token"] == "[REDACTED]"
@@ -123,9 +123,9 @@ def test_safe_numeric_model_usage_metrics_reject_non_integer_values():
     span = TraceSpan.create(
         trace_id="trace-usage-invalid",
         name="multi_agent.role.attempt.finish",
-        attributes={"input_count": "do not persist", "output_count": -1},
+        attributes={"prompt_units": "do not persist", "completion_units": -1},
     )
     assert dict(span.attributes) == {
-        "input_count": "[REDACTED]",
-        "output_count": "[REDACTED]",
+        "prompt_units": "[REDACTED]",
+        "completion_units": "[REDACTED]",
     }
