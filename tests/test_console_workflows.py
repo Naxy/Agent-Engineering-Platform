@@ -174,7 +174,7 @@ def test_workflow_structured_handoff_uses_saved_version_and_gates_dependency(tmp
     else:
         assert result["status"] == "failed"
         assert [step["status"] for step in result["steps"]] == ["failed", "blocked"]
-        assert "required text fields" in result["steps"][0]["failure"]
+        assert "missing required fields" in result["steps"][0]["failure"]
         assert result["steps"][0]["output"] is None
         assert len(calls) == 1
 
