@@ -27,6 +27,7 @@ from agent_engineering.task_execution import (
     TaskExecutionDeferred,
     TaskExecutionEngine,
     TaskExecutionResult,
+    TaskLeaseLost,
 )
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan, TaskPlanConflict, TaskStatus
@@ -448,6 +449,8 @@ class _RoleExecutor:
     trace_store: TraceStore | None = None
     parent_span_id: str | None = None
     contracts: Mapping[str, RoleResultContract] = field(default_factory=dict)
+    retry_policies: Mapping[str, RoleRetryPolicy] = field(default_factory=dict)
+    worker_id: str = "multi-agent-worker"
 
     def _record_attempt(
         self,
@@ -485,8 +488,178 @@ class _RoleExecutor:
                 )
             )
         except Exception:
-            # Tracing is diagnostic only; it must never change task outcomes.
             return
+
+    def _attempt_history(self, execution_id: str, task_id: str):
+        if not isinstance(self.trace_store, SQLiteTraceStore):
+            return ()
+        starts = {}
+        finishes = {}
+        for span in self.trace_store.get_trace(execution_id):
+            attributes = dict(span.attributes)
+            if attributes.get("task_id") != task_id:
+                continue
+            attempt = attributes.get("attempt")
+            if type(attempt) is not int:
+                continue
+            if span.name == "multi_agent.role.attempt.start":
+                starts[attempt] = span
+            elif span.name == "multi_agent.role.attempt.finish":
+                finishes[attempt] = (span, attributes)
+        return tuple(
+            (number, starts.get(number), finishes.get(number))
+            for number in sorted(set(starts) | set(finishes))
+        )
+
+    def _append_role_event(
+        self,
+        *,
+        execution_id: str,
+        task_id: str,
+        role: str,
+        attempt: int,
+        fencing_token: int,
+        name: str,
+        status: SpanStatus,
+        attributes: Mapping[str, str | int | float | bool | None],
+        started_at: str | None = None,
+        parent_span_id: str | None = None,
+    ) -> TraceSpan | None:
+        if self.trace_store is None:
+            return None
+        values: dict[str, str | int | float | bool | None] = {
+            "execution_id": execution_id,
+            "task_id": task_id,
+            "role": role,
+            "attempt": attempt,
+            "worker_id": self.worker_id,
+            "fencing_token": fencing_token,
+            **dict(attributes),
+        }
+        try:
+            span = TraceSpan.create(
+                trace_id=execution_id,
+                name=name,
+                kind=SpanKind.TASK,
+                parent_span_id=parent_span_id or self.parent_span_id,
+                status=status,
+                started_at=started_at or datetime.now(UTC).isoformat(),
+                ended_at=(
+                    datetime.now(UTC).isoformat()
+                    if name.endswith(".finish") or name.endswith(".conflict") else None
+                ),
+                attributes=values,
+            )
+            self.trace_store.append(span)
+            return span
+        except Exception:
+            return None
+
+    def _record_conflict(
+        self, execution_id: str, task_id: str, role: str, attempt: int,
+        fencing_token: int, reason: str,
+    ) -> None:
+        self._append_role_event(
+            execution_id=execution_id,
+            task_id=task_id,
+            role=role,
+            attempt=attempt,
+            fencing_token=fencing_token,
+            name="multi_agent.role.conflict",
+            status=SpanStatus.ERROR,
+            attributes={"decision": "reject_stale_result", "reason": reason},
+        )
+
+    @staticmethod
+    def _failure_category(error: Exception) -> str:
+        if isinstance(error, RetryableRoleError):
+            return error.category
+        if isinstance(error, ProviderError) and error.retryable:
+            return error.failure_category or "provider_unavailable"
+        if isinstance(error, TaskLeaseLost):
+            return "lease_lost"
+        if isinstance(error, _RoleExecutionError):
+            return "contract_violation"
+        return "non_retryable"
+
+    @staticmethod
+    def _observation_attributes(
+        observation: RoleModelObservation | None,
+    ) -> dict[str, str | int | float | bool | None]:
+        if observation is None:
+            return {
+                "provider": None,
+                "model": None,
+                "usage_status": "missing",
+                "input_count": None,
+                "output_count": None,
+                "total_count": None,
+                "cached_input_count": None,
+                "reasoning_count": None,
+                "cost_usd": None,
+                "cost_estimated": None,
+            }
+        usage = observation.usage
+        return {
+            "provider": observation.provider[:100],
+            "model": observation.model[:128] if observation.model else None,
+            "usage_status": usage.status if usage is not None else "missing",
+            "input_count": usage.input_tokens if usage is not None else None,
+            "output_count": usage.output_tokens if usage is not None else None,
+            "total_count": usage.total_tokens if usage is not None else None,
+            "cached_input_count": (
+                usage.cached_input_tokens if usage is not None else None
+            ),
+            "reasoning_count": usage.reasoning_tokens if usage is not None else None,
+            "cost_usd": (
+                float(observation.cost_usd)
+                if observation.cost_usd is not None else None
+            ),
+            "cost_estimated": observation.cost_estimated,
+        }
+
+    def _execute_role_once(
+        self,
+        task: Task,
+        dependencies: Mapping[str, str],
+        context: TaskExecutionContext,
+        role: str,
+        attempt: int,
+    ) -> tuple[str, RoleModelObservation | None]:
+        agent = self.agents[role]
+        contract = self.contracts.get(role)
+        observation = None
+        execute_with_context = getattr(agent, "execute_with_context", None)
+        if callable(execute_with_context):
+            result = execute_with_context(task, dependencies, context)
+        elif isinstance(agent, ModelRoleAgent):
+            if agent.persistent_budget is not None:
+                with task_budget_lease(self.store.database, context.ensure_current):
+                    observation = agent._execute_model_observed(
+                        task, dependencies, context=context,
+                        result_contract=contract, attempt=attempt,
+                    )
+            else:
+                observation = agent._execute_model_observed(
+                    task, dependencies, result_contract=contract, attempt=attempt,
+                )
+            result = observation.content
+        else:
+            result = agent.execute(task, dependencies)
+        if not isinstance(result, str) or not result.strip():
+            raise _RoleExecutionError("role result must be non-empty text")
+        try:
+            size = len(result.encode("utf-8"))
+        except UnicodeEncodeError as exc:
+            raise _RoleExecutionError("role result is not valid UTF-8 text") from exc
+        if size > _MAX_RESULT_BYTES:
+            raise _RoleExecutionError("role result exceeds the byte limit")
+        if contract is not None:
+            try:
+                result = contract.validate_output(result)
+            except ValueError as exc:
+                raise _RoleExecutionError(str(exc)) from exc
+        return result, observation
 
     def execute(self, task: Task, context: TaskExecutionContext) -> str:
         try:
@@ -510,60 +683,176 @@ class _RoleExecutor:
 
         context.ensure_current()
         role = self.roles[task.task_id]
+        policy = self.retry_policies.get(role)
         started_at = datetime.now(UTC).isoformat()
         started_clock = time.perf_counter()
-        try:
-            agent = self.agents[role]
-            inputs = MappingProxyType(dependencies)
-            execute_with_context = getattr(agent, "execute_with_context", None)
-            contract = self.contracts.get(role)
-            if callable(execute_with_context):
-                result = execute_with_context(task, inputs, context)
-            elif isinstance(agent, ModelRoleAgent) and agent.persistent_budget is not None:
-                with task_budget_lease(self.store.database, context.ensure_current):
-                    result = agent._execute_model(
-                        task, inputs, context=context, result_contract=contract,
-                    )
-            elif isinstance(agent, ModelRoleAgent):
-                result = agent._execute_model(task, inputs, result_contract=contract)
-            else:
-                result = agent.execute(task, inputs)
-            if not isinstance(result, str) or not result.strip():
-                raise _RoleExecutionError("role result must be non-empty text")
+        if policy is None:
             try:
-                size = len(result.encode("utf-8"))
-            except UnicodeEncodeError as exc:
-                raise _RoleExecutionError("role result is not valid UTF-8 text") from exc
-            if size > _MAX_RESULT_BYTES:
-                raise _RoleExecutionError("role result exceeds the byte limit")
-            if contract is not None:
-                try:
-                    result = contract.validate_output(result)
-                except ValueError as exc:
-                    raise _RoleExecutionError(str(exc)) from exc
-        except Exception as exc:
+                result, _ = self._execute_role_once(
+                    task, MappingProxyType(dependencies), context, role, 1,
+                )
+            except (TaskExecutionDeferred, TaskLeaseLost):
+                raise
+            except Exception as exc:
+                self._record_attempt(
+                    execution_id=context.plan_id, task_id=task.task_id, role=role,
+                    started_at=started_at, started_clock=started_clock,
+                    status=SpanStatus.ERROR, error_type=type(exc).__name__,
+                )
+                if isinstance(exc, _RoleExecutionError):
+                    raise
+                raise _RoleExecutionError(
+                    f"role raised {type(exc).__name__[:100]}"
+                ) from exc
+            context.ensure_current()
             self._record_attempt(
+                execution_id=context.plan_id, task_id=task.task_id, role=role,
+                started_at=started_at, started_clock=started_clock, status=SpanStatus.OK,
+            )
+            return result
+
+        if not isinstance(self.trace_store, SQLiteTraceStore):
+            raise _RoleExecutionError("durable role retry policy requires SQLite trace storage")
+        history = self._attempt_history(context.plan_id, task.task_id)
+        attempt_number = max((item[0] for item in history), default=0) + 1
+        if history:
+            previous_number, previous_start, previous_finish = history[-1]
+            if previous_start is not None and previous_finish is None:
+                if not policy.replay_safe:
+                    self._record_conflict(
+                        context.plan_id, task.task_id, role, previous_number,
+                        context.fencing_token, "interrupted_attempt_replay_disabled",
+                    )
+                    raise _RoleExecutionError(
+                        "role attempt was interrupted; host policy blocks replay of side effects"
+                    )
+            elif previous_finish is not None:
+                _, previous_attributes = previous_finish
+                outcome = previous_attributes.get("outcome")
+                category = previous_attributes.get("failure_category")
+                if outcome == "succeeded" and not policy.replay_safe:
+                    self._record_conflict(
+                        context.plan_id, task.task_id, role, previous_number,
+                        context.fencing_token, "result_generated_before_commit_replay_disabled",
+                    )
+                    raise _RoleExecutionError(
+                        "role result was generated before a crash; host policy blocks replay"
+                    )
+                if outcome == "failed" and category not in policy.retryable_categories:
+                    raise _RoleExecutionError(
+                        "previous role attempt failed with a non-retryable category"
+                    )
+                if outcome == "fenced" and not policy.replay_safe:
+                    raise _RoleExecutionError(
+                        "fenced role attempt requires host reconciliation before replay"
+                    )
+        if attempt_number > policy.max_attempts:
+            raise _RoleExecutionError("role retry budget exhausted")
+
+        while attempt_number <= policy.max_attempts:
+            context.ensure_current()
+            attempt_started_at = datetime.now(UTC).isoformat()
+            attempt_clock = time.perf_counter()
+            start_span = self._append_role_event(
                 execution_id=context.plan_id,
                 task_id=task.task_id,
                 role=role,
-                started_at=started_at,
-                started_clock=started_clock,
-                status=SpanStatus.ERROR,
-                error_type=type(exc).__name__,
+                attempt=attempt_number,
+                fencing_token=context.fencing_token,
+                name="multi_agent.role.attempt.start",
+                status=SpanStatus.UNSET,
+                attributes={"attempt_state": "started"},
+                started_at=attempt_started_at,
             )
-            if isinstance(exc, _RoleExecutionError):
+            try:
+                result, observation = self._execute_role_once(
+                    task, MappingProxyType(dependencies), context, role, attempt_number,
+                )
+                context.ensure_current()
+            except (TaskExecutionDeferred, TaskLeaseLost) as exc:
+                category = "lease_lost" if isinstance(exc, TaskLeaseLost) else "deferred"
+                self._append_role_event(
+                    execution_id=context.plan_id, task_id=task.task_id, role=role,
+                    attempt=attempt_number, fencing_token=context.fencing_token,
+                    name="multi_agent.role.attempt.finish", status=SpanStatus.ERROR,
+                    attributes={
+                        "outcome": "fenced" if category == "lease_lost" else "deferred",
+                        "failure_category": category,
+                        "duration_ms": max(0.0, (time.perf_counter() - attempt_clock) * 1000),
+                    },
+                    started_at=attempt_started_at,
+                    parent_span_id=start_span.span_id if start_span else None,
+                )
+                if isinstance(exc, TaskLeaseLost):
+                    self._record_conflict(
+                        context.plan_id, task.task_id, role, attempt_number,
+                        context.fencing_token, "lease_fencing_rejected_stale_result",
+                    )
                 raise
-            raise _RoleExecutionError(f"role raised {type(exc).__name__[:100]}") from exc
-        context.ensure_current()
-        self._record_attempt(
-            execution_id=context.plan_id,
-            task_id=task.task_id,
-            role=role,
-            started_at=started_at,
-            started_clock=started_clock,
-            status=SpanStatus.OK,
-        )
-        return result
+            except Exception as exc:
+                category = self._failure_category(exc)
+                self._append_role_event(
+                    execution_id=context.plan_id, task_id=task.task_id, role=role,
+                    attempt=attempt_number, fencing_token=context.fencing_token,
+                    name="multi_agent.role.attempt.finish", status=SpanStatus.ERROR,
+                    attributes={
+                        "outcome": "failed",
+                        "failure_category": category,
+                        "duration_ms": max(0.0, (time.perf_counter() - attempt_clock) * 1000),
+                        **self._observation_attributes(
+                            None if not isinstance(exc, ProviderError) else RoleModelObservation(
+                                content="",
+                                provider="provider",
+                                model=None,
+                                usage=exc.usage,
+                                cost_usd=None,
+                                cost_estimated=None,
+                            )
+                        ),
+                    },
+                    started_at=attempt_started_at,
+                    parent_span_id=start_span.span_id if start_span else None,
+                )
+                if category in policy.retryable_categories and attempt_number < policy.max_attempts:
+                    delay = min(
+                        policy.base_delay_seconds * (2 ** (attempt_number - 1)),
+                        policy.max_delay_seconds,
+                    )
+                    if delay:
+                        context.ensure_current()
+                        time.sleep(delay)
+                        context.ensure_current()
+                    attempt_number += 1
+                    continue
+                self._record_attempt(
+                    execution_id=context.plan_id, task_id=task.task_id, role=role,
+                    started_at=started_at, started_clock=started_clock,
+                    status=SpanStatus.ERROR, error_type=type(exc).__name__,
+                )
+                if isinstance(exc, _RoleExecutionError):
+                    raise
+                raise _RoleExecutionError(
+                    f"role failed after {attempt_number} attempt(s): {category}"
+                ) from exc
+            self._append_role_event(
+                execution_id=context.plan_id, task_id=task.task_id, role=role,
+                attempt=attempt_number, fencing_token=context.fencing_token,
+                name="multi_agent.role.attempt.finish", status=SpanStatus.OK,
+                attributes={
+                    "outcome": "succeeded",
+                    "failure_category": None,
+                    "duration_ms": max(0.0, (time.perf_counter() - attempt_clock) * 1000),
+                    **self._observation_attributes(observation),
+                },
+                started_at=attempt_started_at,
+                parent_span_id=start_span.span_id if start_span else None,
+            )
+            self._record_attempt(
+                execution_id=context.plan_id, task_id=task.task_id, role=role,
+                started_at=started_at, started_clock=started_clock, status=SpanStatus.OK,
+            )
+            return result
+        raise _RoleExecutionError("role retry budget exhausted")
 
 
 @dataclass(frozen=True, slots=True)
