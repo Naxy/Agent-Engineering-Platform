@@ -64,11 +64,15 @@ def test_history_preserves_delivery_report_after_human_disposition(tmp_path):
         plan.plan_id, plan.version, proposal.fingerprint, "operator", now,
         (TaskWriteScope("edit", ("src/app.py",)),), ("pytest",),
     )
+    queued = CodingRunRecord(
+        "accepted-run", "repo", request, None, None,
+        CodingRunStatus.QUEUED, "queued", 0, now, now,
+    )
+    store.create_run(queued)
     accepted = CodingRunRecord(
         "accepted-run", "repo", request, proposal, approval,
         CodingRunStatus.ACCEPTED, "accepted", 1, now, now,
     )
-    store.create_run(accepted)
     report = {
         "status": "succeeded", "plan_fingerprint": "f" * 64,
         "task_outcomes": [{"task_id": "edit", "summary": "private model output"}],
