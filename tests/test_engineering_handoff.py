@@ -303,3 +303,32 @@ def test_changed_host_policy_version_cannot_resume_an_existing_handoff(
     with pytest.raises(EngineeringHandoffError, match="execution ID"):
         changed_policy.resume(original_id, proposal, approval)
     assert coding.calls == []
+
+
+def test_approved_write_scopes_and_validation_profiles_are_bound_to_execution_id(tmp_path):
+    proposal = _proposal()
+    approval = _approval(proposal)
+    coding = _CodingOrchestrator()
+    coordinator = EngineeringHandoffCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "handoff.sqlite"),
+        coding,
+        _Reviewer(),
+        owner_id="worker",
+    )
+    provisional_id = coordinator.submit(proposal)
+    report = coordinator.resume(provisional_id, proposal, approval)
+
+    narrowed = PlanApproval(
+        plan_id=approval.plan_id,
+        plan_version=approval.plan_version,
+        plan_fingerprint=approval.plan_fingerprint,
+        approved_by=approval.approved_by,
+        approved_at=approval.approved_at,
+        approved_write_scopes=(approval.approved_write_scopes[0],),
+        approved_validation_profiles=(),
+    )
+    with pytest.raises(EngineeringHandoffError, match="approval and host policy"):
+        coordinator.resume(report.execution_id, proposal, narrowed)
+
+    assert len(coding.calls) == 2
+    assert len(coding.validation_runner.calls) == 1
