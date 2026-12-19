@@ -10,8 +10,8 @@ import time
 from collections.abc import Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
 from datetime import UTC, datetime
+from decimal import Decimal
 from types import MappingProxyType
 from typing import Literal, Protocol
 from uuid import uuid4
@@ -238,7 +238,11 @@ class ModelRoleAgent:
                 assert context is not None
                 response = self.persistent_budget.complete(
                     self.provider, messages, (), run_id=context.plan_id, route="role",
-                    turn=f"{context.task_id}:attempt:{attempt}", guard=context.ensure_current,
+                    turn=(
+                        context.task_id if attempt == 1
+                        else f"{context.task_id}:attempt:{attempt}"
+                    ),
+                    guard=context.ensure_current,
                 )
         except ProviderError as exc:
             if exc.retryable and exc.failure_category is not None:
