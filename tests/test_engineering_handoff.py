@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ from agent_engineering.coding_agent import CodingAgentOrchestrator, CodingRunRep
 from agent_engineering.coding_plan import (
     CodingPlanProposal,
     CodingTaskRequest,
+    InMemoryPlanApprovalStore,
     PlanApproval,
     PlanApprovalService,
     TaskWriteScope,
