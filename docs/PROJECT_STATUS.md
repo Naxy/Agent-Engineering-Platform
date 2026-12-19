@@ -5,7 +5,7 @@
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
 - 当前远端 main：`4aaeadd6b0f3735dbc3fbccaaa212a13845dff25`，PR #184 已按 Jon 授权合并，文件树与验收后 HEAD `f89d628` 一致。
-- 当前目标：V1.2 / M8 Multi-Agent Engineering（[#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M7 已完成本机最终验收和合并，Issue #177、#179 已关闭。M8.1 结构化角色和 Workflow 交接已实现并通过本机验收，继续 M8.2 复杂研发任务分解与工程角色。
+- 当前目标：V1.2 / M8 Multi-Agent Engineering（[#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M7 已完成本机最终验收和合并，Issue #177、#179 已关闭。M8.1–M8.3 已实现并通过 Windows 本机验收；M8.4 同模型真实仓库任务对照正在执行。
 
 ## 当前项目状态（权威快照）
 
@@ -21,7 +21,7 @@
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
 | M6 / V1.0 产品基线 | 已完成（用户确认目标环境验收） | #169–#176 已合并，统一 RC `28e1559` 已通过 CI；Windows/Chrome 与本机部署回滚已完成，M6 总验收和 #168 已关闭。证据见 [M6 验收记录](m6-product-acceptance.md)。 |
 | M7 / V1.1 Coding Agent | 已验收并合并 | PR #184 合并到 `4aaeadd`；最终 Windows 验收代码 `98beab2`，994 项全量通过，额外 5 项 MCP 专项通过，Chrome 14 项通过。 |
-| M8 / V1.2 Multi-Agent Engineering | M8.1 本机验收通过；M8.2 下一切片 | [#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)，复用现有 DAG、角色执行、Workflow 和 M7 审批边界。 |
+| M8 / V1.2 Multi-Agent Engineering | M8.1–M8.3 本机验收通过；M8.4 对照中 | [#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)，复用现有 DAG、角色执行、Workflow 和 M7 审批边界。 |
 
 
 ## M8.1 结构化角色交接（2026-12-19）
@@ -31,6 +31,17 @@
 - Windows 10 19045 / Python 3.14.10 / SQLite 3.50.4 / Chrome 159.0.8154.58 / Playwright 1.66.1 / MCP 1.30.0。专项 Multi-Agent、Host、Trace、Workflow、恢复 39 passed，Ruff 与差异检查通过。安装并补齐 MCP、OpenTelemetry 测试依赖后，JBR 25.0.4.1 的常规全量 998 passed / 13 skipped / 0 failed（262.06 s）；跳过为预加载镜像未配置 10 项及符号链接权限 3 项。真实 Docker 29.9.3 + Alpine 3.20 的全量 1007 passed / 3 skipped / 1 failed，既有容器创建超时用例独立复测 1.93 s 通过，无残留容器；未改动容器实现。
 - 独立安装 wheel SHA-256 `3b7b116c399ea642fa58a909614162968f718aa18ea867d4f5b64fad214938ad` 后执行 `-I examples/v1_browser_smoke.py --browser-channel chrome --output <output>`，报告 `status=passed`、15 项检查通过。合法结构化交接传给后继 Agent，非法输出导致第一步失败、第二步明确 blocked，历史重开显示原契约和结果；M7 两条交付旅程仍通过，9 库备份恢复、20 次已结算模型请求、0 预留。报告 SHA-256 `c040fc6434f666f7574fabfcb475079046631529e3ea52a9d6163a52d7b60344`。使用确定性离线 Provider，不主张已获得实时模型质量优势。
 - M8.1 功能切片已完成本机验收；M8.2、M8.3、M8.4 尚待完成，整体 M8 仍在进行中。
+
+## M8.2 任务分解、工程角色与 Coding Agent 交接（2026-12-19）
+
+- 代码 `01e961d762af392303233696c012c186745eba9a`：Workflow 支持可版本化 Planner/Engineer/Tester/Reviewer 角色、独立步骤指令和验收标准。只有已成功运行的终点 Reviewer 结构化结果才可由操作者显式创建新 Coding Agent 计划。取自只读已提交结果并绑定 Workflow ID、运行、版本、步骤、Agent 版本和证据 SHA-256；模型接收不可信证据，既有仓库、验证命令和写入白名单不变，创建后等待 M7 人工审批。认证 API 测试证明伪造来源、缺参数和未认证调用被拒绝，代码未被改写。
+- 集成代码 `6b9593c12ee653e9e00bdf067ddad244aab6684c`：自然语言生成可编辑 DAG 草案；限定用户选定 Agent 版本和角色，校验唯一任务、依赖、终点 Reviewer、验收标准等；拒绝模型工具调用、越权角色、断开依赖和无效 JSON。生成不执行或保存，须用户保存并启动。复用现有预算和 Trace。
+- Windows 专项 34 项通过，自动计划专项 12 项通过。全量分别 1000 passed / 13 skipped 和 1007 passed / 13 skipped（271.55 s）；Ruff、差异检查通过。安装 wheel 的 Chrome 16 项与 17 项检查全部通过；最终 M8.2 wheel SHA-256 `e8e133a59bbf53cf8bcdafe934337811eb7d90d7252cedd6b37aa4aa5da07043`，浏览器报告 SHA-256 `171084630e1e64df22d539614c738dbb0e522b9adb56c1d31d8532b0392979f5`，记录三角色草案生成、审批、持久化 Reviewer 交接及旧 M7 旅程。确定性离线 Provider。
+
+## M8.3 冲突阻断与接管（2026-12-19）
+
+- 代码 `f0e2ec6e9428c688329ac9ebb74824e293d57276`。Reviewer 结构化结果增加 verdict/conflicts 字段，只有明确 ready 且 conflicts=none 的已提交终点审查才可创建 Coding Agent 计划。未解决分歧、矛盾的输入、缺失或不合法的审查结论阻断交接；保留已完成步骤、冲突证据和历史。旧无 verdict 的 Reviewer 历史仍可读，需重新评审后再交接。租约过期重启接管复用已提交结构化交接，测试验证旧 fencing token 无法覆盖结果。
+- Windows 专项 35 项通过，最终常规全量 pytest 1012 passed / 13 skipped / 0 failed（276.83 s），Ruff 通过。跳过为未配置真实 Docker 10 项及 Windows 符号链接 3 项，M8.1 已独立验证 Docker。候选 wheel SHA-256 `ec0f3e4822a27b4d594bd539db0c22b82df5254f02a82e188c0adcde01e7786a`，Chrome 18 项检查全部通过，包括真实 UI 冲突阻断与正常交接；报告 SHA-256 `66761d5d6c00b72ccdfd55716c2428fc78d4c2bbaf72267bdac2a9f3e59f14b0`。M8.4 尚需实际模型与单 Agent 对照，整体阶段未退出。
 
 ## M7.4 统一交付体验（2026-12-19，代码与 CI 验收完成）
 
@@ -98,7 +109,7 @@
 ## 当前活动 PR 与下一步
 
 - [PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184) 已合并（`4aaeadd`）；实际远端 main 文件树与已验收的 PR Head `f89d628` 相同。
-- [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)：M8 当前开发入口。M8.1 结构化角色结果和 Workflow 交接索引见 [V1.2 路线](V1.2_ROADMAP.md)。
+- [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185) / [Draft PR #186](https://github.com/Naxy/Agent-Engineering-Platform/pull/186)：M8.1–M8.3 本机验收通过，M8.4 实时模型对照中。
 - [PR #183](https://github.com/Naxy/Agent-Engineering-Platform/pull/183)：已关闭（superseded by #184）；#184 分支包含其完整提交历史与代码，避免重复合并。
 - [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：M7 总任务已关闭。
 - [Issue #179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)：M7.1 已关闭。
