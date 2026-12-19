@@ -303,6 +303,10 @@ from agent_engineering.worker import (
     WorkerLeaseStore,
     WorkerLeaseUnavailable,
 )
+from agent_engineering.engineering_handoff import (
+    EngineeringHandoffCoordinator,
+    EngineeringHandoffError,
+)
 from agent_engineering.workspace_mutation import WorkspaceMutationBusy
 
 __all__ = [
@@ -315,6 +319,8 @@ __all__ = [
     "MultiAgentTaskOutcome",
     "RoleResultContract",
     "RoleResultField",
+    "EngineeringHandoffCoordinator",
+    "EngineeringHandoffError",
     "TaskAssignment",
     "MultiAgentHostJsonAdapter",
     "MultiAgentHostPrincipal",
