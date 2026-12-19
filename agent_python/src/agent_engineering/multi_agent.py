@@ -742,10 +742,6 @@ class _RoleExecutor:
                     raise _RoleExecutionError(
                         "previous role attempt failed with a non-retryable category"
                     )
-                if outcome in {"fenced", "deferred"} and not policy.replay_safe:
-                    raise _RoleExecutionError(
-                        "interrupted role attempt requires host reconciliation before replay"
-                    )
         if attempt_number > policy.max_attempts:
             raise _RoleExecutionError("role retry budget exhausted")
 
@@ -917,12 +913,15 @@ class MultiAgentCoordinator:
             for item in configured_retry_policies.values()
         ):
             raise TypeError("role retry policies must be host-owned RoleRetryPolicy values")
-        if configured_retry_policies and not isinstance(trace_store, SQLiteTraceStore):
-            raise ValueError("role retry policies require a durable SQLiteTraceStore")
         if role_conflict_policy is not None and not isinstance(
             role_conflict_policy, RoleConflictPolicy,
         ):
             raise TypeError("role_conflict_policy must be a host-owned RoleConflictPolicy")
+        if (
+            (configured_retry_policies or role_conflict_policy is not None)
+            and not isinstance(trace_store, SQLiteTraceStore)
+        ):
+            raise ValueError("role retry/conflict policies require a durable SQLiteTraceStore")
         self.role_retry_policies = MappingProxyType(configured_retry_policies)
         self.role_conflict_policy = role_conflict_policy
         self.owner_id = owner_id
@@ -954,6 +953,7 @@ class MultiAgentCoordinator:
         retry_payload = self._retry_policies_for_roles(roles)
         if retry_payload:
             inputs["retry_policies"] = retry_payload
+        if retry_payload or self.role_conflict_policy is not None:
             policy = self.role_conflict_policy or RoleConflictPolicy()
             inputs["conflict_policy"] = policy.to_dict()
         if scope is not None:
@@ -980,6 +980,27 @@ class MultiAgentCoordinator:
         """Inspect persisted progress without acquiring leases or calling agents."""
         registered = self._load_registered(execution_id, scope)
         return None if registered is None else self._report(*registered)
+
+    def load_role_evidence(
+        self,
+        execution_id: str,
+        *,
+        task_id: str | None = None,
+        scope: MultiAgentExecutionScope | None = None,
+    ) -> tuple[TraceSpan, ...]:
+        """Return sanitized role-attempt/conflict evidence without executing work."""
+        if self._load_registered(execution_id, scope) is None:
+            raise KeyError(f"unknown multi-agent execution: {execution_id}")
+        if self.trace_store is None:
+            return ()
+        return tuple(
+            span for span in self.trace_store.get_trace(execution_id)
+            if span.name.startswith("multi_agent.role.")
+            and (
+                task_id is None
+                or dict(span.attributes).get("task_id") == task_id
+            )
+        )
 
     def load_status(
         self, execution_id: str, *, scope: MultiAgentExecutionScope | None = None
@@ -1214,7 +1235,7 @@ class MultiAgentCoordinator:
     def _runtime_retry_policies_for_roles(
         self, roles: Mapping[str, str],
     ) -> dict[str, RoleRetryPolicy]:
-        if not self.role_retry_policies:
+        if not self.role_retry_policies and self.role_conflict_policy is None:
             return {}
         return {
             role: self.role_retry_policies.get(role, RoleRetryPolicy())
@@ -1256,7 +1277,9 @@ class MultiAgentCoordinator:
         stored_conflict_policy = inputs.get("conflict_policy")
         expected_conflict_policy = (
             role_conflict_policy or RoleConflictPolicy()
-        ).to_dict() if expected_retry_policies else None
+        ).to_dict() if (
+            expected_retry_policies or role_conflict_policy is not None
+        ) else None
         if stored_conflict_policy != expected_conflict_policy:
             raise TaskPlanConflict("host role conflict policy differs from registered inputs")
         if scope is None:
