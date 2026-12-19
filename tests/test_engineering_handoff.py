@@ -166,7 +166,8 @@ def test_resume_requires_exact_human_approval_then_runs_planner_engineer_reviewe
     report = coordinator.resume(execution_id, proposal, approval)
 
     assert isinstance(report, MultiAgentReport)
-    assert report.status == "succeeded"
+    assert report.status == "succeeded", report.tasks[1].error
+    assert report.tasks[1].error is None, report.tasks[1].error
     assert coding.calls == [
         ("prepare", "human-reviewer"),
         ("verify", "human-reviewer"),
@@ -235,6 +236,7 @@ def test_invalid_reviewer_handoff_fails_closed_after_engineering_evidence(tmp_pa
     report = coordinator.resume(execution_id, proposal, _approval(proposal))
 
     assert report.status == "failed"
+    assert report.tasks[1].error is None, report.tasks[1].error
     assert report.tasks[1].status.value == "completed"
     assert report.tasks[2].status.value == "completed"
     assert report.tasks[-1].status.value == "failed"
@@ -289,7 +291,7 @@ def test_changed_host_policy_version_cannot_resume_an_existing_handoff(
     original_id = original.submit(proposal)
 
     monkeypatch.setattr(
-        handoff_module, "_ENGINEERING_HANDOFF_POLICY_VERSION", 2,
+        handoff_module, "_ENGINEERING_HANDOFF_POLICY_VERSION", 3,
     )
     changed_policy = EngineeringHandoffCoordinator(
         SQLiteTaskExecutionStore(database),
