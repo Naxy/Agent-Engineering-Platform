@@ -228,7 +228,9 @@ def _create_coding_repository(output: Path) -> Path:
     fixture.mkdir(parents=True)
     (fixture / "app.py").write_text("value = 1\n", encoding="utf-8")
     (fixture / "settings.py").write_text("value = 1\n", encoding="utf-8")
-    (fixture / "README.md").write_text("Coding Agent browser acceptance fixture.\n", encoding="utf-8")
+    (fixture / "README.md").write_text(
+        "Coding Agent browser acceptance fixture.\n", encoding="utf-8",
+    )
     subprocess.run([
         "git", "-C", str(repository), "remote", "set-url", "origin",
         "https://github.com/Naxy/Agent-Engineering-Platform.git",
@@ -466,7 +468,8 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         "git", "-C", str(repository), "add", *expected_paths,
     ], check=True)
     subprocess.run([
-        "git", "-C", str(repository), "commit", "-qm", "test: checkpoint accepted multi-file delivery",
+        "git", "-C", str(repository), "commit", "-qm",
+        "test: checkpoint accepted multi-file delivery",
     ], check=True)
 
     page.goto(base_url + "/runs")
@@ -487,7 +490,9 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         or second_proposal["base_sha"] == proposal["base_sha"]
         or second_scopes != [{"task_id": "add_delivery_note", "paths": [second_path]}]
     ):
-        raise RuntimeError("Second real-repository task did not capture a new clean base and narrow scope")
+        raise RuntimeError(
+            "Second real-repository task did not capture a new clean base and narrow scope"
+        )
     page.get_by_role("button", name="Approve scope and start execution").click()
     deadline = time.monotonic() + 45
     second_detail = None
