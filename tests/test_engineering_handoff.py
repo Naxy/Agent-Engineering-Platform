@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+import agent_engineering.engineering_handoff as handoff_module
 from agent_engineering.coding_agent import CodingRunReport
 from agent_engineering.coding_plan import (
     CodingPlanProposal,
@@ -151,6 +152,9 @@ def test_resume_requires_exact_human_approval_then_runs_planner_engineer_reviewe
     assert reviewer.calls == [
         ("engineering_review", ("engineering_execution", "plan_handoff"))
     ]
+    planner = json.loads(report.tasks[0].result)
+    assert planner["tasks"][1]["dependencies"] == ["prepare"]
+    assert planner["write_scopes"][0]["paths"] == ["src/feature.py"]
     review = json.loads(report.tasks[-1].result)
     assert review["decision"] == "recommend_acceptance"
     assert review["proposal_fingerprint"] == proposal.fingerprint
@@ -200,3 +204,64 @@ def test_invalid_reviewer_handoff_fails_closed_after_engineering_evidence(tmp_pa
     assert report.tasks[1].status.value == "completed"
     assert report.tasks[2].status.value == "failed"
     assert coding.calls == [(proposal.fingerprint, "human-reviewer")]
+
+
+def test_restart_with_same_proposal_policy_and_approval_reuses_completed_handoffs(tmp_path):
+    proposal = _proposal()
+    approval = _approval(proposal)
+    database = tmp_path / "handoff.sqlite"
+    first_coding = _CodingOrchestrator()
+    first = EngineeringHandoffCoordinator(
+        SQLiteTaskExecutionStore(database),
+        first_coding,
+        _Reviewer(),
+        owner_id="first-worker",
+    )
+    execution_id = first.submit(proposal)
+    first_report = first.resume(execution_id, proposal, approval)
+    assert first_report.status == "succeeded"
+    assert len(first_coding.calls) == 1
+
+    restarted_coding = _CodingOrchestrator()
+    restarted = EngineeringHandoffCoordinator(
+        SQLiteTaskExecutionStore(database),
+        restarted_coding,
+        _Reviewer(),
+        owner_id="replacement-worker",
+    )
+    resumed = restarted.resume(execution_id, proposal, approval)
+
+    assert resumed == first_report
+    assert restarted_coding.calls == []
+
+
+def test_changed_host_policy_version_cannot_resume_an_existing_handoff(
+    tmp_path, monkeypatch,
+):
+    proposal = _proposal()
+    approval = _approval(proposal)
+    database = tmp_path / "handoff.sqlite"
+    coding = _CodingOrchestrator()
+    original = EngineeringHandoffCoordinator(
+        SQLiteTaskExecutionStore(database),
+        coding,
+        _Reviewer(),
+        owner_id="worker",
+    )
+    original_id = original.submit(proposal)
+
+    monkeypatch.setattr(
+        handoff_module, "_ENGINEERING_HANDOFF_POLICY_VERSION", 2,
+    )
+    changed_policy = EngineeringHandoffCoordinator(
+        SQLiteTaskExecutionStore(database),
+        coding,
+        _Reviewer(),
+        owner_id="worker",
+    )
+    replacement_id = changed_policy.submit(proposal)
+
+    assert replacement_id != original_id
+    with pytest.raises(EngineeringHandoffError, match="execution ID"):
+        changed_policy.resume(original_id, proposal, approval)
+    assert coding.calls == []
