@@ -1307,7 +1307,12 @@ class MultiAgentCoordinator:
     def _retry_policies_for_roles(
         self, roles: Mapping[str, str],
     ) -> dict[str, dict[str, object]]:
-        return self._serialize_retry_policies(roles, self.role_retry_policies)
+        if not self.role_retry_policies and self.role_conflict_policy is None:
+            return {}
+        return {
+            role: self.role_retry_policies.get(role, RoleRetryPolicy()).to_dict()
+            for role in sorted(set(roles.values()))
+        }
 
     def _runtime_retry_policies_for_roles(
         self, roles: Mapping[str, str],
@@ -1346,8 +1351,12 @@ class MultiAgentCoordinator:
         ):
             raise TaskPlanConflict("host role result contracts differ from registered inputs")
         stored_retry_policies = inputs.get("retry_policies", {})
-        expected_retry_policies = MultiAgentCoordinator._serialize_retry_policies(
-            roles, role_retry_policies,
+        expected_retry_policies = (
+            {
+                role: role_retry_policies.get(role, RoleRetryPolicy()).to_dict()
+                for role in sorted(set(roles.values()))
+            }
+            if role_retry_policies or role_conflict_policy is not None else {}
         )
         if stored_retry_policies != expected_retry_policies:
             raise TaskPlanConflict("host role retry policies differ from registered inputs")
