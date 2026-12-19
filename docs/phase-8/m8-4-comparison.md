@@ -3,7 +3,7 @@
 Status: active under [Issue #194](https://github.com/Naxy/Agent-Engineering-Platform/issues/194).
 Parent: [Issue #185 — V1.2 Multi-Agent Engineering](https://github.com/Naxy/Agent-Engineering-Platform/issues/185).
 Offline product integration: merged in [PR #195](https://github.com/Naxy/Agent-Engineering-Platform/pull/195), main baseline `a409a19`.
-Current offline hardening branch: `codex/m8-4-evidence-accounting-hardening`.
+Current offline hardening branch: `codex/m8-4-resume-safe-harness` (based on main `6aec9e9`).
 
 ## Goal
 
@@ -38,8 +38,10 @@ Important boundaries:
 1. Preserve known per-call token and USD usage when another call is interrupted; report complete totals as null while exposing known partial totals separately.
 2. Include staged, unstaged and untracked non-ignored files in changed-path checks so new files cannot evade the approved-path oracle.
 3. Record explicit role tool scopes, Coding Agent write paths, approval mode, repair limit and a hash of the fixed validation oracle in each arm result.
-4. Add deterministic offline tests for partial usage, interrupted calls, exact changed-path detection and permission evidence.
-5. Keep Windows/Chrome product journey and installed-package acceptance green.
+4. Add deterministic offline tests for partial usage, interrupted calls, exact changed-path detection, permission evidence and resume decisions.
+5. Resume only terminal arm artifacts that match the original base SHA, goal hash, model/provider and permission profile. Existing incomplete/started requests are marked interrupted and never automatically retried; missing artifacts are not silently rerun when the report already references them.
+6. Live provider calls are disabled by default. The harness requires `--allow-live-provider-calls` explicitly, and `--resume` must match the original report's model, base SHA, task/arm selection, request limits and pricing.
+7. Keep Windows/Chrome product journey and installed-package acceptance green.
 
 ## Comparison protocol
 
