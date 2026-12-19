@@ -7,11 +7,12 @@ from types import SimpleNamespace
 import pytest
 
 import agent_engineering.engineering_handoff as handoff_module
-from agent_engineering.coding_agent import CodingRunReport
+from agent_engineering.coding_agent import CodingAgentOrchestrator, CodingRunReport
 from agent_engineering.coding_plan import (
     CodingPlanProposal,
     CodingTaskRequest,
     PlanApproval,
+    PlanApprovalService,
     TaskWriteScope,
 )
 from agent_engineering.engineering_handoff import (
@@ -19,6 +20,13 @@ from agent_engineering.engineering_handoff import (
     EngineeringHandoffError,
 )
 from agent_engineering.multi_agent import MultiAgentReport
+from agent_engineering.patch_application import (
+    FilePatch,
+    PatchApplicationPolicy,
+    ScopedPatchApplier,
+)
+from agent_engineering.repository_workspace import LocalRepositoryWorkspace
+from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan
 
@@ -334,3 +342,122 @@ def test_approved_write_scopes_and_validation_profiles_are_bound_to_execution_id
 
     assert len(coding.calls) == 2
     assert len(coding.validation_runner.calls) == 1
+
+
+class _RealPatchGenerator:
+    def __init__(self):
+        self.calls = []
+
+    def generate(self, task, *, approved_paths, file_contents):
+        self.calls.append(task.task_id)
+        if task.task_id == "implement":
+            return (FilePatch(
+                "src/app.py",
+                "value = 1\\n",
+                "value = 2\\n",
+            ),)
+        return ()
+
+
+def test_handoff_executes_each_subtask_through_real_m7_scoped_patch_pipeline(tmp_path):
+    root = tmp_path / "repository"
+    (root / "src").mkdir(parents=True)
+    app_file = root / "src" / "app.py"
+    app_file.write_text("value = 1\\n", encoding="utf-8")
+    workspace = LocalRepositoryWorkspace(root)
+    proposal = CodingPlanProposal(
+        request=CodingTaskRequest("repo-real", "Implement a safe application change"),
+        plan=TaskPlan(
+            "real-coding-plan",
+            "Implement a safe application change",
+            (
+                Task(
+                    "inspect",
+                    "Inspect application",
+                    "Inspect the existing application.",
+                    acceptance_criteria=("Existing application is understood.",),
+                ),
+                Task(
+                    "implement",
+                    "Implement application change",
+                    "Change the existing application value.",
+                    dependencies=("inspect",),
+                    acceptance_criteria=("The application value is updated.",),
+                ),
+            ),
+        ),
+        write_scopes=(TaskWriteScope("implement", ("src/app.py",)),),
+        permitted_validation_profiles=("python-quality",),
+    )
+    approval = PlanApprovalService(InMemoryPlanApprovalStore()).approve(
+        proposal,
+        approved_by="human-operator",
+        approved_write_scopes=proposal.write_scopes,
+        approved_validation_profiles=proposal.permitted_validation_profiles,
+    )
+    generator = _RealPatchGenerator()
+    profile = ValidationProfile(
+        "python-quality",
+        sys.executable,
+        args=("-c", "print('validation passed')"),
+        timeout_seconds=5,
+    )
+    validation_runner = ValidationRunner(
+        workspace,
+        ValidationPolicy((profile,)),
+    )
+    coding = CodingAgentOrchestrator(
+        workspace=workspace,
+        planner=object(),
+        patch_generator=generator,
+        patch_applier=ScopedPatchApplier(
+            workspace,
+            PatchApplicationPolicy(max_changed_files=2, max_total_written_bytes=4096),
+        ),
+        validation_runner=validation_runner,
+    )
+
+    class Reviewer:
+        def execute(self, task, dependencies):
+            validation = json.loads(dependencies["validation_handoff"])
+            return json.dumps({
+                "proposal_fingerprint": validation["proposal_fingerprint"],
+                "decision": "recommend_acceptance" if validation["status"] == "succeeded"
+                else "needs_changes",
+                "findings": ["M7 scoped patch pipeline and approved validation executed."],
+                "residual_risks": [],
+            })
+
+    coordinator = EngineeringHandoffCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "engineering-handoff.sqlite"),
+        coding,
+        Reviewer(),
+        owner_id="real-integration-test",
+    )
+    execution_id = coordinator.submit(proposal)
+
+    assert app_file.read_text(encoding="utf-8") == "value = 1\\n"
+    assert generator.calls == []
+
+    report = coordinator.resume(execution_id, proposal, approval)
+
+    assert report.status == "succeeded"
+    assert [item.task_id for item in report.tasks] == [
+        "plan_handoff",
+        "engineer__inspect",
+        "engineer__implement",
+        "validation_handoff",
+        "engineering_review",
+    ]
+    assert [item.role for item in report.tasks] == [
+        "planner", "engineer", "engineer", "engineer", "reviewer",
+    ]
+    assert generator.calls == ["implement"]
+    assert app_file.read_text(encoding="utf-8") == "value = 2\\n"
+    validation = json.loads(report.tasks[3].result)
+    assert validation["status"] == "succeeded"
+    assert validation["validation_results"] == [
+        {"profile": "python-quality", "status": "passed"}
+    ]
+    review = json.loads(report.tasks[4].result)
+    assert review["decision"] == "recommend_acceptance"
