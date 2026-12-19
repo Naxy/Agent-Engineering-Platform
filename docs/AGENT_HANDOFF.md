@@ -56,12 +56,15 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-M8.1 completed through PR #187 (main commit `59a7c09`). M8.2 completed through:
-- PR #189: persistent Planner → Engineer → Reviewer handoff foundation (`bfb790c`).
-- PR #190: per-coding-task Engineer DAG nodes, post-task Validation, narrowed per-task approvals and approval-payload-bound execution identity (`c8512ad`). Exact head passed Python Quality (1003 passed / 15 skipped, Ruff clean) and Windows Coding Agent Acceptance.
-- PR #191: real integration acceptance through the actual M7 `CodingAgentOrchestrator`, `ScopedPatchApplier`, `LocalRepositoryWorkspace` and `ValidationRunner`; exact head `9b32395` passed Python Quality (1004 passed / 15 skipped, Ruff clean).
+M8.1 and M8.2 are complete. M8.2 final evidence: PR #191 exact head `9b32395` passed Python Quality (1004 passed / 15 skipped, Ruff clean); PR #190 exact head `8f3a6c4` passed Windows Coding Agent Acceptance.
 
-M8.3 is now active under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), branch `codex/m8-3-retry-takeover-evidence`. Focus on deterministic host-owned role conflict policy, finite persisted retry budgets, lease/fencing takeover, duplicate-side-effect prevention, restart recovery and correlated per-role trace/token/cost/latency evidence. M8.4 and M9 remain deferred.
+M8.3 is active under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), branch `codex/m8-3-retry-takeover-evidence`. Initial implementation adds:
+- Host-owned `RoleRetryPolicy` with finite attempts (1–5), bounded exponential backoff, explicit retryable categories and replay-safe declaration; policy and conflict rules are bound into immutable registration inputs.
+- Durable attempt-start/finish spans in `SQLiteTraceStore`. An interrupted non-replay-safe role is blocked from re-execution; replay-safe roles may take over under a new fencing token within the persisted budget.
+- Explicit stale-result conflict events. Existing TaskExecutionEngine fencing and immutable task commits remain the final commit authority.
+- Model provider/model identity, input/output/total/cache/reasoning counts, known/estimated USD cost and latency in sanitized role evidence. Unknown values remain null.
+
+New retry/takeover, model evidence and provider classification tests are being prepared for CI. Next: finish tests, review edge cases, open PR, fix failures and merge. M8.4 remains deferred.
 
 ## Autonomous execution rules
 

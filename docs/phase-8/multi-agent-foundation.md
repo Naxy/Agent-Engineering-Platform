@@ -114,11 +114,13 @@ M8.2 adds `EngineeringHandoffCoordinator` over the M8.1 contracts and existing M
 Implementation and acceptance are tracked in [Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188) and [M8.2 design](engineering-task-handoff.md).
 
 
-## M8.2 completion — per-task engineering handoffs
+## M8.3 initial implementation — durable attempts and evidence
 
-M8.2 completed in PRs #189, #190 and #191:
-- PR #189 (`bfb790c`) established the durable Planner → Engineer → Reviewer host coordinator.
-- PR #190 (`c8512ad`) assigned each M7 coding subtask to its own Engineer DAG node, preserved original dependencies, added a post-task Validation node, narrowed each derived M7 approval to the original task scope, and bound exact approval actor/time/scopes/profiles into the approved execution identity. Exact PR head `8f3a6c4`: Python Quality 1003 passed / 15 skipped, Ruff clean, Windows Coding Agent Acceptance passed.
-- PR #191 (`e40413e`) added a real integration test using M7's actual `CodingAgentOrchestrator`, `ScopedPatchApplier`, `LocalRepositoryWorkspace` and `ValidationRunner`. It verified submit-without-write, two dependent Engineer tasks, exact human approval, a real scoped file update, approved validation and advisory Reviewer output. Exact PR head `9b32395`: Python Quality 1004 passed / 15 skipped, Ruff clean.
+M8.3 is tracked by [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192). The active branch is `codex/m8-3-retry-takeover-evidence`.
 
-M8.3 begins under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), focusing on host-owned conflict resolution, bounded retry, lease/fencing takeover and correlated role evidence.
+- `RoleRetryPolicy` is host-owned and immutable: max attempts 1–5, explicit retryable categories, bounded exponential backoff and `replay_safe`. Policies and the deterministic conflict policy participate in immutable task registration and execution identity.
+- Retry policies require `SQLiteTraceStore`; attempt-start spans are persisted before role invocation. Finish spans record outcome, category, fencing token, worker, duration and model evidence. A crash after a start event consumes an attempt.
+- If an unfinished/successful-but-uncommitted attempt belongs to a non-replay-safe role, takeover fails closed and records `reject_stale_result`; this prevents replaying possible file/network side effects. Replay-safe roles can resume under the newer fencing token within the same persisted budget.
+- `TaskExecutionEngine` lease/fencing and `SQLiteTaskExecutionStore` immutable commits remain authoritative. Stale workers cannot overwrite committed task results.
+- Model attempts record provider/model, input/output/total/cached/reasoning counts, USD cost when price and usage are available, estimated-vs-exact status and latency. Unknown usage/cost is represented as null; prompts and credentials are not exposed.
+- `MultiAgentCoordinator.load_role_evidence` exposes sanitized role attempt/conflict spans without executing work.
