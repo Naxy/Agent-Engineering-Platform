@@ -5,7 +5,7 @@
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
 - 当前远端 main：`4aaeadd`；PR #184 已合并，M7 / V1.1 Coding Agent 退出。项目章程 V3.0、原始 180 天 M1–M6 与 V1.1–V1.5 顺序路线均已生效。
-- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M7 / V1.1 已由 PR #184 合并退出。M8.1 正在独立分支 `codex/m8-1-role-result-contracts` 实现 host-owned structured role result contracts；当前分支 HEAD `678f200`（核心实现提交 `684c9e3`），已增加核心实现、回归测试和阶段文档，尚未执行本地测试。按 Issue #185 约定，GitHub Actions 暂不触发，等待本地测试/授权。
+- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M7 / V1.1 已由 PR #184 合并退出。M8.1 正在独立分支 `codex/m8-1-role-result-contracts` 实现 host-owned structured role result contracts；核心实现提交 `684c9e3`，最新回归测试提交 `678f200`，已增加核心实现、回归测试和阶段文档，尚未执行本地测试。按 Issue #185 约定，GitHub Actions 暂不触发，等待本地测试/授权。
 
 ## 当前项目状态（权威快照）
 
