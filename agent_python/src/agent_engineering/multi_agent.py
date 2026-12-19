@@ -63,7 +63,7 @@ def role_result_instruction(fields: tuple[str, ...]) -> str:
         return "Return text only."
     return (
         "Return a JSON object with exactly these keys, each containing non-empty text: "
-        + json.dumps(fields) + ". No additional keys."
+        + json.dumps(fields) + ". No additional keys, Markdown fences or surrounding text."
     )
 
 

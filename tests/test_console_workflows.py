@@ -129,10 +129,12 @@ def test_workflow_structured_handoff_uses_saved_version_and_gates_dependency(tmp
     def lookup(_agent_id, _version):
         return {"name": "Engineering reviewer"}
 
-    def execute(_agent, goal, dependencies):
+    def execute(agent, goal, dependencies):
         calls.append((goal, dict(dependencies)))
         if not dependencies:
             assert 'Required handoff:' in goal
+            assert "Host output contract:" in agent["instructions"]
+            assert "Markdown fences" in agent["instructions"]
             return (
                 '{"summary":"ready","evidence":"source"}' if valid
                 else '{"summary":"ready","unexpected":"untrusted"}'
