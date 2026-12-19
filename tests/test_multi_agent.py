@@ -513,6 +513,7 @@ def test_role_contract_rejects_duplicate_keys_extra_fields_and_wrong_types():
         '{"finding":"a","confidence":true}',
         '{"finding":"a","confidence":0.9,"untrusted":"extra"}',
         '{"finding":"a","confidence":NaN}',
+        '{"finding":"a","confidence":0.9',
         '["not","an","object"]',
     )
     for output in invalid:
@@ -543,6 +544,17 @@ def test_role_contract_is_bound_to_execution_and_must_match_after_restart(tmp_pa
         (TaskAssignment("a", "researcher"),),
     )
     assert replacement_id != execution_id
+
+
+def test_role_result_contract_enforces_its_own_byte_limit():
+    contract = RoleResultContract(
+        "small-result",
+        1,
+        (RoleResultField("finding", "string"),),
+        max_bytes=24,
+    )
+    with pytest.raises(ValueError, match="contract byte limit"):
+        contract.validate_output('{"finding":"this result is too long"}')
 
 
 def test_model_role_prompt_includes_host_owned_result_contract(tmp_path):

@@ -152,12 +152,18 @@ class RoleResultContract:
         names = [item.name for item in self.fields]
         if len(set(names)) != len(names):
             raise ValueError("role result contract field names must be unique")
+        if len(self.fields) > 64:
+            raise ValueError("role result contract may declare at most 64 fields")
         if type(self.allow_additional_fields) is not bool:
             raise TypeError("allow_additional_fields must be a boolean")
         if type(self.max_bytes) is not int or not 1 <= self.max_bytes <= _MAX_RESULT_BYTES:
             raise ValueError(
                 f"role result contract max_bytes must be between 1 and {_MAX_RESULT_BYTES}"
             )
+        if len(json.dumps(self.to_dict(), separators=(",", ":")).encode("utf-8")) > (
+            _MAX_ROLE_INSTRUCTION_BYTES
+        ):
+            raise ValueError("role result contract exceeds the role instruction byte limit")
 
     def to_dict(self) -> dict[str, object]:
         return {
