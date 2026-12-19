@@ -72,7 +72,7 @@
 
 ## 当前活动 PR 与下一步
 
-- [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.3 有界验证驱动修复与人工交付决定；最新受测代码 head `04e9c4b` 的三项 CI 全部通过；Windows 浏览器产品旅程已在真实项目仓库隔离克隆中覆盖失败修复与人工接受。下一步为 Jon 的目标环境/目标仓库验收和最终差异审查。
+- [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.2–M7.4 Coding Agent 产品闭环；最新受测代码 head `600f882` 的 Python Quality（980 passed / 15 skipped、Ruff）、Spring Host Quality、Windows Coding Agent Acceptance 三项全部通过。Windows Chrome 已在真实项目仓库隔离克隆中完成两项独立任务，含一次验证失败后的 bounded repair，均已人工接受。下一步为 Jon 的目标环境验收和最终差异/安全复核。
 - [PR #183](https://github.com/Naxy/Agent-Engineering-Platform/pull/183)：已关闭（superseded by #184）；#184 分支包含其完整提交历史与代码，避免重复合并。
 - [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：V1.1 / M7 Coding Agent 产品闭环总任务；M7 退出验收前不启动 M8。
 - [Issue #179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)：M7.1 任务入口与统一运行生命周期，首个纵向切片已完成并通过 Windows/Chrome 本地验收。
