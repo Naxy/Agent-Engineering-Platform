@@ -155,7 +155,9 @@ class RoleResultContract:
         if type(self.allow_additional_fields) is not bool:
             raise TypeError("allow_additional_fields must be a boolean")
         if type(self.max_bytes) is not int or not 1 <= self.max_bytes <= _MAX_RESULT_BYTES:
-            raise ValueError(f"role result contract max_bytes must be between 1 and {_MAX_RESULT_BYTES}")
+            raise ValueError(
+                f"role result contract max_bytes must be between 1 and {_MAX_RESULT_BYTES}"
+            )
 
     def to_dict(self) -> dict[str, object]:
         return {
