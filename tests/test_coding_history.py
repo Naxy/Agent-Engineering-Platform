@@ -114,9 +114,8 @@ def test_history_preserves_delivery_report_after_human_disposition(tmp_path):
     detail = CodingHistory(str(path), "repo").detail("accepted-run")
     assert detail["status"] == "accepted"
     assert detail["report"]["status"] == "succeeded"
-    assert detail["report"]["changed_paths"] == ["src/app.py"]
-    assert detail["report"]["validation_results"][0]["status"] == "passed"
-    assert detail["report"]["repair_attempts"][0]["status"] == "passed"
+    assert detail["report"]["changed_files"] == 1
+    assert detail["report"]["validations"] == 1
     assert detail["report"]["human_review"]["decision"] == "accepted"
     assert "private" not in str(detail)
 

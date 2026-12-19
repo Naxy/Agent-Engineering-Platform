@@ -171,31 +171,12 @@ class CodingHistory:
                             }
                         result["report"] = {
                             "status": report_status,
-                            "plan_fingerprint": report.get("plan_fingerprint"),
                             "tasks": len(report.get("task_outcomes", [])),
                             "changed_files": len(paths),
-                            "changed_paths": paths,
                             "validations": len(validations),
-                            "validation_results": [{
-                                key: item.get(key) for key in (
-                                    "profile_name", "status", "exit_code", "duration_ms",
-                                    "timed_out", "operation_id",
-                                )
-                            } for item in validations],
-                            "repair_attempts": [{
-                                key: item.get(key) for key in (
-                                    "attempt", "status", "patches_applied",
-                                )
-                            } for item in repairs],
-                            "review": {
-                                "verdict": review.get("verdict"),
-                                "findings": [{
-                                    key: item.get(key) for key in ("severity", "code", "summary")
-                                } for item in findings],
-                                "evidence_summary": review.get("evidence_summary", {}),
-                            },
-                            "human_review": human_review,
                         }
+                        if human_review is not None:
+                            result["report"]["human_review"] = human_review
                     except (ValueError, TypeError, KeyError):
                         raise sqlite3.DatabaseError("Invalid coding report") from None
             return result
