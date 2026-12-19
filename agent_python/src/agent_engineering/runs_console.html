@@ -84,7 +84,7 @@ async function inspect(item){
  const current=++generation;byId("detail-status").textContent="Loading "+item.id+"…";byId("detail").textContent="";
  const path=item.type==="Coding Agent"?"/api/coding-runs/"+encodeURIComponent(item.id):item.type==="Agent"?"/api/agents/"+item.agent_id+"/runs/"+item.id:"/api/workflows/"+item.workflow_id+"/runs/"+item.id;
  const detail=await api(path);if(current!==generation)return;
- byId("detail-status").textContent=item.type+" · "+item.name+" · "+item.status+" · "+item.id;
+ byId("detail-status").textContent=item.type+" · "+item.name+" · "+(detail.status||item.status)+" · "+item.id;
  byId("detail").textContent=JSON.stringify(detail,null,2);
  renderCodingApproval(item,detail);
  const trace=byId("trace");
@@ -121,11 +121,46 @@ function renderCodingApproval(item,detail){
  const base=document.createElement("p");base.textContent="Base revision: "+(detail.base_sha||"unknown")+" · Branch: "+(detail.branch||"unknown");root.append(base);
  const list=document.createElement("ol");
  for(const task of (proposal.plan.tasks||[])){
-  const entry=document.createElement("li");entry.textContent=(task.title||task.task_id)+": "+(task.description||"");list.append(entry);
+  const entry=document.createElement("li");
+  const title=document.createElement("strong");
+  title.textContent=(task.title||task.task_id)+" ("+task.task_id+")";
+  entry.append(title,document.createTextNode(" "+(task.description||"")));
+  if(task.dependencies.length){
+   const dependencies=document.createElement("p");
+   dependencies.textContent="Depends on "+task.dependencies.join(", ");
+   entry.append(dependencies);
+  }
+  if(task.acceptance_criteria.length){
+   const criteria=document.createElement("ul");
+   for(const criterion of task.acceptance_criteria){
+    const check=document.createElement("li");check.textContent=criterion;criteria.append(check);
+   }
+   entry.append(criteria);
+  }
+  list.append(entry);
  }
  root.append(list);
  if(detail.status!=="awaiting_approval"){
-  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);return;
+  const state=document.createElement("p");state.className="muted";state.textContent="Task state: "+detail.status+" · "+detail.phase;root.append(state);
+  if(detail.status==="cancelling"){
+   const pending=document.createElement("p");
+   pending.textContent="Cancellation requested. Work already in progress may finish before the run stops.";
+   root.append(pending);
+  }
+  if(detail.can_cancel){
+   const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel Coding Agent run";
+   cancel.addEventListener("click",async()=>{
+    cancel.disabled=true;
+    try{
+     await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/cancel",{method:"POST",body:"{}"});
+     await refresh();await inspect(item);
+    }catch(error){showError(error);cancel.disabled=false;}
+   });
+   root.append(cancel);
+  }
+  renderCodingDelivery(item,detail,root);
+  renderHumanReview(item,detail,root);
+  return;
  }
  const scopeTitle=document.createElement("h4");scopeTitle.textContent="Approved file scope";root.append(scopeTitle);
  const scopeInputs=[];
@@ -163,6 +198,144 @@ function renderCodingApproval(item,detail){
   }catch(error){showError(error);reject.disabled=false;approve.disabled=false;}
  });
  root.append(approve,reject);
+}
+
+function renderCodingDelivery(item,detail,root){
+ if(item.type!=="Coding Agent"||!detail.report)return;
+ const report=detail.report;
+ const section=document.createElement("section");
+ section.style.marginTop="14px";
+ const heading=document.createElement("h3");heading.textContent="Delivery report";section.append(heading);
+ const metadata=document.createElement("p");
+ metadata.textContent=[
+  "Repository: "+(detail.name||"unknown"),
+  "Branch: "+(detail.branch||"unknown"),
+  "Base SHA: "+(detail.base_sha||"unknown"),
+  "Plan fingerprint: "+(report.plan_fingerprint||"unknown"),
+  "Result: "+(report.status||detail.status),
+  "Tasks: "+(report.task_outcomes?.length??report.tasks??0),
+  "Changed files: "+(report.changed_paths?.length??report.changed_files??0)
+ ].join(" · ");
+ section.append(metadata);
+ const paths=document.createElement("div");
+ const pathsTitle=document.createElement("h4");pathsTitle.textContent="Changed files";paths.append(pathsTitle);
+ const pathList=document.createElement("ul");
+ for(const path of (report.changed_paths||[])){
+  const entry=document.createElement("li");entry.textContent=path;pathList.append(entry);
+ }
+ if(!pathList.childElementCount){const empty=document.createElement("p");empty.className="muted";empty.textContent="No file changes recorded.";paths.append(empty);}
+ else paths.append(pathList);
+ section.append(paths);
+ const validations=document.createElement("div");
+ const validationTitle=document.createElement("h4");validationTitle.textContent="Validation evidence";validations.append(validationTitle);
+ const validationList=document.createElement("ul");
+ for(const item of (report.validation_results||[])){
+  const entry=document.createElement("li");
+  entry.textContent=[item.profile_name||"profile",item.status||"unknown",
+   "exit "+(item.exit_code??"n/a"),
+   item.duration_ms==null?"":Math.round(item.duration_ms)+" ms",
+   item.timed_out?"timed out":""].filter(Boolean).join(" · ");
+  validationList.append(entry);
+ }
+ if(!validationList.childElementCount){const empty=document.createElement("p");empty.className="muted";empty.textContent="No validation results recorded.";validations.append(empty);}
+ else validations.append(validationList);
+ section.append(validations);
+ const repairs=document.createElement("div");
+ const repairTitle=document.createElement("h4");repairTitle.textContent="Bounded repair";repairs.append(repairTitle);
+ const repairList=document.createElement("ul");
+ for(const attempt of (report.repair_attempts||[])){
+  const entry=document.createElement("li");
+  entry.textContent="Attempt "+(attempt.attempt??"?")+" · "+(attempt.status||"unknown")+
+   " · patches applied: "+(attempt.patches_applied??0);
+  repairList.append(entry);
+ }
+ if(!repairList.childElementCount){const empty=document.createElement("p");empty.className="muted";empty.textContent="No automatic repair attempt recorded.";repairs.append(empty);}
+ else repairs.append(repairList);
+ section.append(repairs);
+ const budget=detail.budget;
+ if(budget){
+  const budgetSection=document.createElement("div");
+  const budgetTitle=document.createElement("h4");budgetTitle.textContent="Run budget usage";
+  budgetSection.append(budgetTitle);
+  const committed=budget.committed||{},reserved=budget.reserved||{};
+  const scale=budget.scale||1000000;
+  const cost=value=>"$"+((value||0)/scale).toFixed(6);
+  const usage=document.createElement("p");
+  usage.textContent="Committed: "+(committed.model_requests||0)+" requests · "+
+   (committed.input_tokens||0)+" input tokens · "+(committed.output_tokens||0)+
+   " output tokens · "+cost(committed.cost_units);
+  budgetSection.append(usage);
+  const pending=document.createElement("p");pending.className="muted";
+  pending.textContent="Reserved: "+(reserved.model_requests||0)+" requests · "+
+   (reserved.input_tokens||0)+" input tokens · "+(reserved.output_tokens||0)+
+   " output tokens · "+cost(reserved.cost_units);
+  budgetSection.append(pending);section.append(budgetSection);
+ }
+ const review=report.review||{};
+ const patches=review.patches||[];
+ if(patches.length){
+  const patchTitle=document.createElement("h4");patchTitle.textContent="Reviewed patch evidence";section.append(patchTitle);
+  for(const patch of patches){
+   const article=document.createElement("article");
+   const label=document.createElement("p");
+   label.textContent=(patch.path||"unknown path")+" · "+(patch.status||"unknown")+
+    (patch.action?" · "+patch.action:"");
+   article.append(label);
+   if(patch.diff){
+    const diff=document.createElement("pre");diff.textContent=patch.diff;article.append(diff);
+   }
+   section.append(article);
+  }
+ }
+ root.append(section);
+}
+
+function renderHumanReview(item,detail,root){
+ if(item.type!=="Coding Agent"||!detail.report)return;
+ const report=detail.report,review=report.review||{},disposition=report.human_review;
+ const heading=document.createElement("h3");heading.textContent="Delivery review and human decision";root.append(heading);
+ const verdict=document.createElement("p");
+ verdict.textContent="Evidence verdict: "+(review.verdict||"unavailable")+
+  " · Human acceptance required: "+(review.human_acceptance_required?"yes":"no");
+ root.append(verdict);
+ for(const finding of (review.findings||[])){
+  const entry=document.createElement("p");
+  entry.textContent=(finding.severity||"finding")+" · "+(finding.code||"unknown")+": "+(finding.summary||"");
+  root.append(entry);
+ }
+ if(disposition){
+  const result=document.createElement("p");result.className="muted";
+  result.textContent="Decision: "+disposition.decision+" · "+disposition.actor+
+   " · "+disposition.decided_at+(disposition.comment?" · "+disposition.comment:"");
+  root.append(result);return;
+ }
+ if(!["succeeded","failed"].includes(detail.status))return;
+ const note=document.createElement("label");note.textContent="Review note";
+ const input=document.createElement("textarea");input.rows=2;input.maxLength=2000;
+ input.placeholder="Optional rationale or requested changes.";note.append(input);root.append(note);
+ const actions=document.createElement("div");actions.style.display="flex";
+ actions.style.gap="8px";actions.style.flexWrap="wrap";
+ const choices=[
+  ["accepted","Accept delivery"],
+  ["rejected","Reject delivery"],
+  ["rework_requested","Request rework"]
+ ];
+ for(const [decision,label] of choices){
+  const button=document.createElement("button");button.type="button";button.textContent=label;
+  if(decision==="accepted"&&(report.status!=="succeeded"||
+   !["ready_for_human_acceptance","ready_with_warnings"].includes(review.verdict)))button.disabled=true;
+  button.addEventListener("click",async()=>{
+   button.disabled=true;
+   try{
+    await api("/api/coding-runs/"+encodeURIComponent(item.id)+"/review",{
+     method:"POST",body:JSON.stringify({decision,comment:input.value})
+    });
+    await refresh();await inspect(item);
+   }catch(error){showError(error);button.disabled=false;}
+  });
+  actions.append(button);
+ }
+ root.append(actions);
 }
 byId("coding-form").addEventListener("submit",async event=>{
  event.preventDefault();const goal=byId("coding-goal").value.trim();

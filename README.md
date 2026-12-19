@@ -157,12 +157,36 @@ python -m agent_engineering.agent_console `
   --coding-trusted-local
 ```
 
-Open `/runs`, submit a natural-language goal, inspect the generated plan, and
-explicitly approve only the proposed file scopes and configured validation
-profile. The base Git revision and branch are captured at submission; approval
-is rejected if the checkout becomes dirty or its identity, branch, or base
-revision changes. Approved runs are processed by the durable Coding Agent
-worker and remain visible after console restart.
+Open `/runs` and submit a natural-language goal. Review the proposed tasks,
+their dependencies and acceptance criteria, the writable paths, and the
+validation profile before approving the run.
+
+Submission captures the checkout identity, branch, base revision, write
+allowlist, and validation configuration. Approval and the worker both check
+this snapshot. The worker also requires a clean checkout before the first
+edit. If the checkout or policy changes, submit a fresh task for review after
+resolving the change. Pending runs created before policy snapshots were
+introduced also need a fresh task. Existing runs remain visible after a console
+restart.
+
+Use **Cancel Coding Agent run** in Unified Runs to cancel an execution after
+approval. Queued runs stop immediately. Active runs show `cancelling` until
+the worker reaches an execution boundary. Provider and validation calls
+already in progress can finish, and previously written changes remain on
+disk for review. Use **Reject plan** to decline a plan before approval.
+
+For host-reviewed, retry-safe validation commands, opt into automatic repair with
+`--coding-validation-retry-safe`. Use `--coding-max-repair-attempts` to set a bound
+of 0–2 (default 1). Configure these options before submitting and approving a
+task. Pending runs created before the repair-policy fingerprint was introduced
+must be submitted again; completed runs remain inspectable.
+
+After an interruption, reopen the console with the same checkout,
+configuration, and run database. The worker waits for its previous leases
+to expire and reconciles journaled edits before continuing. An interrupted
+validation whose outcome cannot be established may require manual review.
+An interrupted automatic repair requires manual review of the retained workspace
+and operation journal before another task can be submitted.
 
 The host owns the repository path, writable-path allowlist, validation
 executable/arguments, provider credentials, tenant budget binding, and database

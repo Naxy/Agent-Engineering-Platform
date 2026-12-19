@@ -21,7 +21,8 @@ def test_json_host_flow_enforces_permissions_and_uses_host_identity(tmp_path):
     adapter = CodingHostJsonAdapter(service)
     reader = CodingHostPrincipal("reader", frozenset({"status"}))
     operator = CodingHostPrincipal(
-        "trusted-operator", frozenset({"submit", "approve", "status", "proposal", "report"}),
+        "trusted-operator",
+        frozenset({"submit", "approve", "status", "proposal", "report", "human_review"}),
     )
 
     async def call(method, principal=operator, **params):
@@ -34,6 +35,7 @@ def test_json_host_flow_enforces_permissions_and_uses_host_identity(tmp_path):
         assert (await call("proposal"))["result"] == planned
         assert (await call("status", reader))["result"]["status"] == "awaiting_approval"
         assert (await call("report", reader))["error"] == "forbidden"
+        assert (await call("human_review", reader, decision="accepted"))["error"] == "forbidden"
         assert (await call("approve", expected_fingerprint="stale"))["error"] == "conflict"
         assert (await call(
             "approve", expected_fingerprint=planned["fingerprint"], approved_by="spoofed"
@@ -47,6 +49,13 @@ def test_json_host_flow_enforces_permissions_and_uses_host_identity(tmp_path):
         assert service.dispatcher.store.load_run("run").approval.approved_by == operator.actor
         assert (await service.dispatcher.run_once()).task.status.value == "completed"
         assert (await call("report"))["result"]["status"] == "succeeded"
+        disposition = await call(
+            "human_review", decision="accepted", comment="Reviewed by operator.",
+        )
+        assert disposition["result"]["actor"] == operator.actor
+        assert disposition["result"]["decision"] == "accepted"
+        assert (await call("status"))["result"]["status"] == "accepted"
+        assert (await call("report"))["result"]["human_review"] == disposition["result"]
         assert (await call("approve", **decision))["result"]["queue_status"] == "completed"
         assert len(generator.calls) == 1
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 
@@ -53,6 +54,7 @@ async def run_validation_durably(
     profile_name: str,
     *,
     operation_id: str,
+    execution_guard: Callable[[], None] | None = None,
 ) -> ValidationResult:
     """Run a journaled check, or return the previously recorded result for its ID."""
     run = await context.load_run()
@@ -112,6 +114,8 @@ async def run_validation_durably(
 
     def execute() -> ValidationResult:
         context.ensure_current()
+        if execution_guard is not None:
+            execution_guard()
         if sandbox_name is not None:
             return runner.run(
                 profile.name, proposal=proposal, approval=approval, sandbox_name=sandbox_name,

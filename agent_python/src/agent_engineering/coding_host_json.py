@@ -13,7 +13,7 @@ from agent_engineering.coding_run_store import CodingRunLeaseRejected, CodingRun
 from agent_engineering.queue import RunQueueConflict
 from agent_engineering.worker import WorkerLeaseLost, WorkerLeaseUnavailable
 
-_METHODS = frozenset({"submit", "proposal", "approve", "status", "report"})
+_METHODS = frozenset({"submit", "proposal", "approve", "status", "report", "human_review"})
 _MAX_REQUEST_BYTES = 64 * 1024
 
 
@@ -159,6 +159,16 @@ class CodingHostJsonAdapter:
                 ),
             )
             return asdict(status)
+        if method == "human_review":
+            review = _object(
+                value, {"run_id", "decision"}, frozenset({"comment"}),
+            )
+            return await self.service.human_review(
+                _string(review["run_id"], limit=128),
+                decision=_string(review["decision"], limit=32),
+                actor=principal.actor,
+                comment=_string(review.get("comment", ""), limit=2000, allow_empty=True),
+            )
         params = _object(value, {"run_id"})
         run_id = _string(params["run_id"], limit=128)
         if method == "proposal":

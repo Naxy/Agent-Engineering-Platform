@@ -39,6 +39,91 @@ def test_history_is_scoped_and_does_not_expose_request(tmp_path):
         history.detail("other")
 
 
+def test_history_preserves_delivery_report_after_human_disposition(tmp_path):
+    import json
+
+    from agent_engineering.coding_plan import (
+        CodingPlanProposal,
+        PlanApproval,
+        TaskWriteScope,
+    )
+    from agent_engineering.durable_coding import (
+        CodingOperationKind,
+        CodingOperationRecord,
+        CodingOperationStatus,
+    )
+    from agent_engineering.task_planning import Task, TaskPlan
+
+    path = tmp_path / "coding.sqlite"
+    store = SQLiteCodingRunStore(path)
+    now = datetime.now(UTC)
+    request = CodingTaskRequest("repo", "private goal")
+    plan = TaskPlan("plan", "private goal", (Task(
+        "edit", "Edit", "Change the application.", acceptance_criteria=("value changes",),
+    ),))
+    proposal = CodingPlanProposal(
+        request, plan, (TaskWriteScope("edit", ("src/app.py",)),), ("pytest",),
+    )
+    approval = PlanApproval(
+        plan.plan_id, plan.version, proposal.fingerprint, "operator", now,
+        (TaskWriteScope("edit", ("src/app.py",)),), ("pytest",),
+    )
+    queued = CodingRunRecord(
+        "accepted-run", "repo", request, None, None,
+        CodingRunStatus.QUEUED, "queued", 0, now, now,
+    )
+    store.create_run(queued)
+    accepted = CodingRunRecord(
+        "accepted-run", "repo", request, proposal, approval,
+        CodingRunStatus.ACCEPTED, "accepted", 1, now, now,
+    )
+    report = {
+        "status": "succeeded", "plan_fingerprint": "f" * 64,
+        "task_outcomes": [{"task_id": "edit", "summary": "private model output"}],
+        "changed_paths": ["src/app.py"], "validation_results": [{
+            "profile_name": "pytest", "status": "passed", "exit_code": 0,
+            "duration_ms": 12.5, "timed_out": False, "stdout": "private output",
+        }],
+        "repair_attempts": [{"attempt": 1, "status": "passed", "patches_applied": 1}],
+        "review": {
+            "verdict": "ready_for_human_acceptance",
+            "findings": [], "evidence_summary": {"completed_tasks": 1},
+        },
+    }
+    final = CodingOperationRecord(
+        "final", "accepted-run", None, CodingOperationKind.FINAL_REPORT, 1,
+        CodingOperationStatus.SUCCEEDED, "report-fingerprint",
+        json.dumps(report), 2, now, now,
+    )
+    human = CodingOperationRecord(
+        "human", "accepted-run", None, CodingOperationKind.HUMAN_REVIEW, 2,
+        CodingOperationStatus.SUCCEEDED, "human-fingerprint",
+        json.dumps({
+            "run_id": "accepted-run", "decision": "accepted", "actor": "reviewer",
+            "comment": "Looks good", "decided_at": now.isoformat(),
+            "evidence_verdict": "ready_for_human_acceptance",
+        }), 2, now, now,
+    )
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE coding_runs SET record_json = ?, version = ? WHERE run_id = ?",
+            (accepted.to_json(), accepted.version, "accepted-run"),
+        )
+        for operation in (final, human):
+            db.execute(
+                "INSERT INTO coding_operations VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (operation.operation_id, operation.run_id, operation.sequence,
+                 operation.version, operation.to_json(), now.isoformat(), now.isoformat()),
+            )
+    detail = CodingHistory(str(path), "repo").detail("accepted-run")
+    assert detail["status"] == "accepted"
+    assert detail["report"]["status"] == "succeeded"
+    assert detail["report"]["changed_files"] == 1
+    assert detail["report"]["validations"] == 1
+    assert detail["report"]["human_review"]["decision"] == "accepted"
+    assert "private" not in str(detail)
+
+
 def test_corrupt_record_fails_closed(tmp_path):
     path = tmp_path / "coding.sqlite"
     SQLiteCodingRunStore(path)

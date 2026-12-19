@@ -873,26 +873,35 @@ class SQLiteRunQueue:
 
     def retry(
         self, task: QueueTask, error: str, delay_seconds: float = 1.0,
-        *, now: float | None = None,
+        *, now: float | None = None, honor_cancellation: bool = False,
+        refund_attempt: bool = False,
     ) -> QueueTask:
         if not math.isfinite(delay_seconds) or delay_seconds < 0:
             raise ValueError("delay_seconds must be finite and not negative")
         timestamp = _resolve_timestamp(now)
-        if task.attempts >= task.max_attempts:
-            return self.dead_letter(task, error, now=timestamp)
+        if task.attempts >= task.max_attempts and not refund_attempt:
+            return self._finish_claim(
+                task, QueueTaskStatus.DEAD, error, timestamp, error,
+                honor_cancellation=honor_cancellation,
+            )
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._assert_claim(connection, task, timestamp)
+            if honor_cancellation:
+                intervention = self._intervention(connection, task.run_id)
+                if intervention is not None and intervention.kind == "cancel":
+                    return self._finalize_cancellation(connection, task.run_id, timestamp)
             connection.execute(
                 """
                 UPDATE agent_run_queue
                 SET status = ?, available_at = ?, updated_at = ?,
-                    lease_owner = NULL, lease_expires_at = NULL, last_error = ?
+                    lease_owner = NULL, lease_expires_at = NULL, last_error = ?,
+                    attempts = attempts - ?
                 WHERE run_id = ?
                 """,
                 (
                     QueueTaskStatus.PENDING.value, timestamp + delay_seconds,
-                    timestamp, error, task.run_id,
+                    timestamp, error, int(refund_attempt), task.run_id,
                 ),
             )
             row = connection.execute(
@@ -910,11 +919,15 @@ class SQLiteRunQueue:
 
     def _finish_claim(
         self, task: QueueTask, status: QueueTaskStatus, error: str | None,
-        timestamp: float, last_error: str | None,
+        timestamp: float, last_error: str | None, *, honor_cancellation: bool = False,
     ) -> QueueTask:
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._assert_claim(connection, task, timestamp)
+            if honor_cancellation:
+                intervention = self._intervention(connection, task.run_id)
+                if intervention is not None and intervention.kind == "cancel":
+                    return self._finalize_cancellation(connection, task.run_id, timestamp)
             connection.execute(
                 """
                 UPDATE agent_run_interventions
