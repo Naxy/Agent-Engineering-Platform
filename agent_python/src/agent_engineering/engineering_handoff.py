@@ -342,7 +342,7 @@ class EngineeringHandoffCoordinator:
             _VALIDATION_TASK_ID,
             "Validate completed engineering tasks",
             "Run only validation profiles explicitly approved for this exact coding proposal.",
-            dependencies=engineer_ids,
+            dependencies=(_PLANNER_TASK_ID, *engineer_ids),
             acceptance_criteria=(
                 "Validation results identify every approved profile and its outcome.",
             ),
