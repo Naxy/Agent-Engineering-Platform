@@ -228,8 +228,13 @@
         group.append(fields);
       }
       group.append(result);
+      if (step.review_disposition) {
+        const disposition = document.createElement("p");
+        disposition.textContent = "Engineering review: " + step.review_disposition;
+        group.append(disposition);
+      }
       if (run.status === "succeeded" && step.status === "completed" &&
-        step.engineering_role === "reviewer" && step.result_fields?.length &&
+        step.engineering_role === "reviewer" && step.review_disposition === "ready" &&
         Object.hasOwn(run.results, step.id)) {
         const label = document.createElement("label");
         label.textContent = "Coding Agent goal";

@@ -187,7 +187,10 @@ def test_engineering_reviewer_handoff_requires_successful_terminal_role(tmp_path
 
     def execute(_agent, goal, dependencies):
         calls.append((goal, dict(dependencies)))
-        return '{"summary":"reviewed","evidence":"source"}'
+        return (
+            '{"summary":"reviewed","evidence":"source","verdict":"ready","conflicts":"none"}'
+            if dependencies else '{"summary":"reviewed","evidence":"source"}'
+        )
 
     console = WorkflowConsole(tmp_path / "workflow.sqlite", lookup, execute)
     planner = {
@@ -198,6 +201,7 @@ def test_engineering_reviewer_handoff_requires_successful_terminal_role(tmp_path
     reviewer = {
         **planner, "id": "review", "title": "Review the plan", "dependencies": ["plan"],
         "engineering_role": "reviewer",
+        "result_fields": ["summary", "evidence", "verdict", "conflicts"],
     }
     saved = console.save({"name": "Engineering review", "steps": [planner, reviewer]})
     run_id = uuid4().hex
@@ -212,12 +216,14 @@ def test_engineering_reviewer_handoff_requires_successful_terminal_role(tmp_path
     assert source["workflow_run_id"] == run_id
     assert source["workflow_version"] == 1
     assert source["step_id"] == "review"
-    assert source["output"] == '{"evidence":"source","summary":"reviewed"}'
+    assert source["output"] == (
+        '{"conflicts":"none","evidence":"source","summary":"reviewed","verdict":"ready"}'
+    )
     assert len(source["output_sha256"]) == 64
     assert "Engineering role: planner" in calls[0][0]
     assert "Instructions: Inspect the change" in calls[0][0]
     assert "Identify the source" in calls[0][0]
-    assert calls[1][1] == {"plan": source["output"]}
+    assert calls[1][1] == {"plan": '{"evidence":"source","summary":"reviewed"}'}
 
 
 
@@ -283,3 +289,40 @@ def test_engineering_planner_returns_reviewable_draft_without_executing(tmp_path
         }
     assert console.definitions() == []
     assert not console.resume_next()
+
+
+
+@pytest.mark.parametrize(("verdict", "conflicts", "expected"), [
+    ("ready", "unresolved source disagreement", "needs_rework"),
+    ("needs_rework", "none", "needs_rework"),
+    ("unknown", "none", "incomplete"),
+    (None, None, "incomplete"),
+])
+def test_unresolved_or_incomplete_reviewer_evidence_blocks_coding_handoff(
+    tmp_path, verdict, conflicts, expected,
+):
+    agent_id = uuid4().hex
+    result = {"summary": "Review completed", "evidence": "source"}
+    if verdict is not None:
+        result.update(verdict=verdict, conflicts=conflicts)
+
+    console = WorkflowConsole(
+        tmp_path / "workflow.sqlite", lambda *_: {"name": "Reviewer"},
+        lambda *_: json.dumps(result),
+    )
+    saved = console.save({
+        "name": "Conflicting review",
+        "steps": [{
+            "id": "review", "title": "Review", "agent_id": agent_id, "agent_version": 1,
+            "dependencies": [], "engineering_role": "reviewer",
+            "result_fields": list(result),
+        }],
+    })
+    run_id = uuid4().hex
+    console.submit(saved["id"], {"goal": "Inspect", "version": 1, "run_id": run_id})
+    assert console.resume_next()
+    run = console.run(saved["id"], run_id)
+    assert run["status"] == "succeeded"
+    assert run["steps"][0]["review_disposition"] == expected
+    with pytest.raises(WorkflowConflict, match="resolve conflicts"):
+        console.coding_handoff(saved["id"], run_id, "review")

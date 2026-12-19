@@ -458,13 +458,15 @@ def test_workflow_handoff_coding_intake_is_explicit_and_retains_source(tmp_path)
         tmp_path / "console", PlanningProvider, profile="test", coding_tasks=coding,
     )
     agent = console.register(name="Reviewer", instructions="Review the evidence.")
-    console.workflows.execute_step = lambda *_: '{"summary":"reviewed","evidence":"source"}'
+    console.workflows.execute_step = lambda *_: (
+        '{"summary":"reviewed","evidence":"source","verdict":"ready","conflicts":"none"}'
+    )
     saved = console.workflows.save({
         "name": "Engineering review",
         "steps": [{
             "id": "review", "title": "Inspect code", "agent_id": agent.id,
             "agent_version": 1, "dependencies": [], "engineering_role": "reviewer",
-            "result_fields": ["summary", "evidence"],
+            "result_fields": ["summary", "evidence", "verdict", "conflicts"],
         }],
     })
     run_id = "a" * 32
@@ -512,7 +514,7 @@ def test_workflow_handoff_coding_intake_is_explicit_and_retains_source(tmp_path)
             proposal = asyncio.run(coding.host.load_proposal(created["id"]))
             context = json.loads(proposal.request.repository_context)
             assert context["engineering_handoff_untrusted_data"]["output"] == (
-                '{"evidence":"source","summary":"reviewed"}'
+                '{"conflicts":"none","evidence":"source","summary":"reviewed","verdict":"ready"}'
             )
             assert coding.host.dispatcher.queue.load(created["id"]) is None
             assert (repository / "src/app.py").read_text() == "value = 1\n"

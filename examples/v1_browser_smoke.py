@@ -47,6 +47,12 @@ class BrowserSmokeProvider:
                         "evidence": tool_results[-1],
                         **({"risks": "No additional evidence supplied."}
                            if "risks" in prompt_context else {}),
+                        **((
+                            {"verdict": "needs_rework",
+                             "conflicts": "Inventory and policy evidence disagree."}
+                            if "Exercise conflicting engineering evidence" in prompt_context
+                            else {"verdict": "ready", "conflicts": "none"}
+                        ) if "Reviewer verdict must" in prompt_context else {}),
                     })
                 )
             else:
@@ -366,7 +372,7 @@ def _workflow_journey(
     page.locator(".engineering-role").nth(1).select_option("reviewer")
     page.locator(".instructions").nth(1).fill("Review inventory and release policy evidence.")
     page.locator(".criteria").nth(1).fill("Include the release policy and upstream availability.")
-    page.locator(".result-fields").nth(1).fill("summary, evidence")
+    page.locator(".result-fields").nth(1).fill("summary, evidence, verdict, conflicts")
     page.locator("#save").click()
     page.locator("#saved option").filter(
         has_text="M6-E Cross-Agent Release Workflow",
@@ -385,7 +391,10 @@ def _workflow_journey(
     if not trace.strip() or "No trace spans" in trace:
         raise RuntimeError("Workflow trace was not rendered in the browser")
     page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").first.wait_for()
-    page.locator("#history button").filter(has_text="succeeded").wait_for()
+    success_history = page.locator("#history button").filter(has_text="succeeded")
+    success_history.wait_for()
+    success_label = success_history.inner_text()
+    page.locator("#outcomes").get_by_text("Engineering review: ready").wait_for()
 
     page.locator("#goal").fill("Exercise malformed handoff")
     page.locator("#start").click()
@@ -398,7 +407,14 @@ def _workflow_journey(
         has_text="blocked",
     ).wait_for()
     page.locator("#history button").filter(has_text="failed").wait_for()
-    page.locator("#history button").filter(has_text="succeeded").click()
+    page.locator("#goal").fill("Exercise conflicting engineering evidence")
+    page.locator("#start").click()
+    page.locator("#outcomes").get_by_text("Engineering review: needs_rework").wait_for(
+        timeout=45_000,
+    )
+    if page.get_by_role("button", name="Create Coding Agent plan from review").count():
+        raise RuntimeError("Unresolved reviewer conflicts exposed a Coding Agent intake button")
+    page.get_by_role("button", name=success_label, exact=True).click()
     page.locator("#run-status").filter(has_text="succeeded").wait_for()
     page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").first.wait_for()
     page.get_by_label("Coding Agent goal").fill(
@@ -454,6 +470,7 @@ def _engineering_plan_journey(
     page.locator("#outcomes").get_by_text("Reviewer release evidence").filter(
         has_text="completed",
     ).wait_for()
+    page.locator("#outcomes").get_by_text("Engineering review: ready").wait_for()
 
 
 def _coding_cancellation_journey(page: Page, base_url: str) -> None:
@@ -790,6 +807,7 @@ def main() -> int:
                 report["checks"]["multi_agent_workflow_and_trace"] = True
                 report["checks"]["structured_handoff_and_dependency_blocking"] = True
                 report["checks"]["reviewer_to_coding_approval"] = True
+                report["checks"]["reviewer_conflicts_block_coding"] = True
                 report["workflow_result"] = workflow_result
                 _engineering_plan_journey(
                     page, base_url, memory_agent, inventory_agent, knowledge_agent,

@@ -64,6 +64,14 @@ class _StepAgent:
             step_goal += "\nAcceptance criteria:\n" + "\n".join(task.acceptance_criteria)
         if self.result_fields:
             step_goal += "\n\nRequired handoff: " + role_result_instruction(self.result_fields)
+            if self.engineering_role == "reviewer" and {"verdict", "conflicts"} <= set(
+                self.result_fields
+            ):
+                step_goal += (
+                    "\nReviewer verdict must be ready or needs_rework. "
+                    "Use conflicts=none only if all material disagreements are resolved; "
+                    "otherwise describe the unresolved conflicts and set verdict=needs_rework."
+                )
         run_id = hashlib.sha256(
             f"{self.workflow_run_id}:{task.task_id}".encode()
         ).hexdigest()[:32]
@@ -293,7 +301,9 @@ class WorkflowConsole:
                 "engineering_role": role, **roles[role],
                 "dependencies": task["dependencies"],
                 "acceptance_criteria": task["acceptance_criteria"],
-                "result_fields": ["summary", "evidence", "risks"],
+                "result_fields": ["summary", "evidence", "risks"] + (
+                    ["verdict", "conflicts"] if role == "reviewer" else []
+                ),
             })
         steps = self._normalize_steps(raw_steps)
         plan = self._plan("draft", goal, steps)
@@ -350,6 +360,25 @@ class WorkflowConsole:
             ) for step in steps
         ))
 
+    @staticmethod
+    def _review_disposition(step: dict) -> str:
+        """Block coding intake unless a completed Reviewer explicitly resolves conflicts."""
+        if step["status"] != "completed" or not {"verdict", "conflicts"} <= set(
+            step.get("result_fields", ())
+        ):
+            return "incomplete"
+        try:
+            result = json.loads(validate_role_result(
+                step["output"], tuple(step["result_fields"]),
+            ))
+        except (ValueError, TypeError, AttributeError):
+            return "incomplete"
+        if result["verdict"] == "ready" and result["conflicts"] == "none":
+            return "ready"
+        if result["verdict"] in {"ready", "needs_rework"}:
+            return "needs_rework"
+        return "incomplete"
+
     def _view(self, row: sqlite3.Row, *, detail: bool = True) -> dict:
         execution = row["execution_id"]
         report = self.reader.load_report(execution) if execution else None
@@ -377,6 +406,8 @@ class WorkflowConsole:
             for key in ("result_fields", "engineering_role", "instructions", "acceptance_criteria"):
                 if step.get(key):
                     steps[-1][key] = step[key]
+            if step.get("engineering_role") == "reviewer":
+                steps[-1]["review_disposition"] = self._review_disposition(steps[-1])
         prerequisites = {item for step in steps for item in step["dependencies"]}
         return {
             **summary, "goal": row["goal"], "steps": steps,
@@ -404,6 +435,8 @@ class WorkflowConsole:
             or step_id not in run["results"]
         ):
             raise WorkflowConflict("Coding intake requires a completed terminal Reviewer handoff.")
+        if step.get("review_disposition") != "ready":
+            raise WorkflowConflict("Reviewer must resolve conflicts and return a ready verdict.")
         output = step["output"]
         if len(output) > 4000:
             raise ValueError("Reviewer handoff exceeds 4000 characters; submit a shorter review.")

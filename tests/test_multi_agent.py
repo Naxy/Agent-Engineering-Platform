@@ -379,6 +379,43 @@ def test_role_contract_is_bound_to_execution_and_reopened_handoff(tmp_path):
     assert sorted(calls) == ["a", "b", "summary"]
 
 
+def test_structured_role_takeover_retains_committed_handoff_and_rejects_stale_worker(tmp_path):
+    database = tmp_path / "recovery.sqlite"
+    store = SQLiteTaskExecutionStore(database)
+    calls = []
+
+    class Provider:
+        def complete(self, messages, tools=()):
+            payload = json.loads(messages[-1].content)
+            task_id = payload["task_id"]
+            calls.append(task_id)
+            if task_id == "summary":
+                assert json.loads(payload["dependency_results"]["a"])["evidence"] == "committed"
+                assert json.loads(payload["dependency_results"]["b"])["evidence"] == "replacement"
+            return Message(
+                role="assistant", content='{"summary":"recovered","evidence":"replacement"}',
+            )
+
+    role = ModelRoleAgent(Provider(), "Inspect evidence.", result_fields=("summary", "evidence"))
+    roles = {"researcher": role, "reviewer": role}
+    first = MultiAgentCoordinator(store, roles, owner_id="initial")
+    execution_id = first.submit(_plan(), _assignments())
+    _, committed = store.claim_task(execution_id, "a", "initial", 30)
+    store.finalize_task(committed, result='{"evidence":"committed","summary":"finding"}')
+    _, stale = store.claim_task(execution_id, "b", "abandoned", 1, now=time.time() - 10)
+    assert first.load_status(execution_id).reclaimable == 1
+    replacement = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), roles, owner_id="replacement",
+    )
+    report = replacement.resume(execution_id)
+    assert report.status == "succeeded"
+    assert calls == ["b", "summary"]
+    assert report.tasks[0].result == '{"evidence":"committed","summary":"finding"}'
+    with pytest.raises(TaskLeaseLost):
+        store.finalize_task(stale, result='{"evidence":"stale","summary":"wrong"}')
+    assert replacement.load_report(execution_id) == report
+
+
 def _hold_claim(database, ready):
     def research(task, dependencies):
         if task.task_id == "b":
