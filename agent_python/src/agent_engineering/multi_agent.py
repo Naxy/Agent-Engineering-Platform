@@ -61,7 +61,17 @@ class DelegatedAgent(Protocol):
 class RetryableRoleError(RuntimeError):
     """A host role explicitly classifies a failure as safe for bounded retry."""
 
-    def __init__(self, category: str, message: str = "role attempt is retryable") -> None:
+    def __init__(
+        self,
+        category: str,
+        message: str = "role attempt is retryable",
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+        usage: TokenUsage | None = None,
+        cost_usd: Decimal | None = None,
+        cost_estimated: bool | None = None,
+    ) -> None:
         allowed = {
             "provider_unavailable", "provider_timeout", "rate_limited", "resource_busy",
         }
@@ -69,6 +79,11 @@ class RetryableRoleError(RuntimeError):
             raise ValueError("unsupported retryable role failure category")
         super().__init__(message)
         self.category = category
+        self.provider = provider
+        self.model = model
+        self.usage = usage
+        self.cost_usd = cost_usd
+        self.cost_estimated = cost_estimated
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,7 +242,26 @@ class ModelRoleAgent:
                 )
         except ProviderError as exc:
             if exc.retryable and exc.failure_category is not None:
-                raise RetryableRoleError(exc.failure_category) from exc
+                usage = exc.usage
+                price = self.price or (
+                    self.persistent_budget.price
+                    if self.persistent_budget is not None else None
+                )
+                cost = None
+                estimated = None
+                if price is not None and usage is not None and usage.usage_available:
+                    calculated = price.calculate(usage)
+                    cost = calculated.total_usd
+                    estimated = calculated.estimated
+                model = getattr(self.provider, "model", None)
+                raise RetryableRoleError(
+                    exc.failure_category,
+                    provider=type(self.provider).__name__,
+                    model=model if isinstance(model, str) else None,
+                    usage=usage,
+                    cost_usd=cost,
+                    cost_estimated=estimated,
+                ) from exc
             raise
         if response.role != "assistant" or response.tool_calls or response.content is None:
             raise ValueError("the role model must return assistant text without tool calls")
@@ -799,7 +833,16 @@ class _RoleExecutor:
                         "failure_category": category,
                         "duration_ms": max(0.0, (time.perf_counter() - attempt_clock) * 1000),
                         **self._observation_attributes(
-                            None if not isinstance(exc, ProviderError) else RoleModelObservation(
+                            RoleModelObservation(
+                                content="",
+                                provider=exc.provider or "provider",
+                                model=exc.model,
+                                usage=exc.usage,
+                                cost_usd=exc.cost_usd,
+                                cost_estimated=exc.cost_estimated,
+                            )
+                            if isinstance(exc, RetryableRoleError)
+                            else RoleModelObservation(
                                 content="",
                                 provider="provider",
                                 model=None,
@@ -807,6 +850,7 @@ class _RoleExecutor:
                                 cost_usd=None,
                                 cost_estimated=None,
                             )
+                            if isinstance(exc, ProviderError) else None
                         ),
                     },
                     started_at=attempt_started_at,
