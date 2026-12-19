@@ -31,6 +31,14 @@ class _Provider:
         return self.response
 
 
+def test_provider_identity_uses_endpoint_host_without_credentials():
+    provider = SimpleNamespace(
+        base_url="https://user:secret@api.example.invalid/v1",
+        model="test-model",
+    )
+    assert COMPARISON.provider_identity(provider) == "api.example.invalid"
+
+
 def test_metered_provider_enforces_request_limit_and_estimates_cost():
     provider = _Provider(
         SimpleNamespace(usage=SimpleNamespace(input_tokens=100, output_tokens=50))

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.parse import urlparse
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
@@ -83,6 +84,14 @@ assert parse_tool_arguments({'x': [False, None, -2.5]}) == {'x': [False, None, -
 )
 
 
+def provider_identity(provider) -> str:
+    configured = getattr(provider, "provider_name", None)
+    endpoint = getattr(provider, "base_url", None)
+    return configured or (urlparse(endpoint).hostname if endpoint else None) or type(
+        provider
+    ).__name__
+
+
 class MeteredProvider:
     def __init__(
         self,
@@ -94,7 +103,7 @@ class MeteredProvider:
     ):
         self.provider = provider
         self.model = getattr(provider, "model", None)
-        self.provider_name = getattr(provider, "provider_name", type(provider).__name__)
+        self.provider_name = provider_identity(provider)
         self.limit = limit
         self.input_price = input_price_usd_per_million
         self.output_price = output_price_usd_per_million
@@ -533,7 +542,7 @@ def main() -> int:
     selected_tasks = [task["id"] for task in tasks]
     selected_arms = list(arms)
     request_limit = len(tasks) * sum(limits.values())
-    provider_name = getattr(provider, "provider_name", type(provider).__name__)
+    provider_name = provider_identity(provider)
     pricing = {
         "input_usd_per_million": (
             str(args.input_price_usd_per_million)
@@ -559,6 +568,8 @@ def main() -> int:
             parser.error("resume base SHA differs from the existing comparison report")
         if existing_report.get("model") != provider.model:
             parser.error("resume model differs from the existing comparison report")
+        if existing_report.get("provider") != provider_name:
+            parser.error("resume provider differs from the existing comparison report")
         if existing_report.get("selected_tasks") != selected_tasks:
             parser.error("resume task selection differs from the existing comparison report")
         if existing_report.get("selected_arms") != selected_arms:
@@ -580,6 +591,7 @@ def main() -> int:
             "host_sha": current_host_sha,
             "mode": "live",
             "model": provider.model,
+            "provider": provider_name,
             "request_limit": request_limit,
             "selected_tasks": selected_tasks,
             "selected_arms": selected_arms,
