@@ -4,7 +4,7 @@
 **Local workspace:** `<local-workspace>`  
 **Document owner:** Jon (product/engineering sponsor), 小G (architecture and independent quality owner), Codex (implementation owner)  
 **Status:** Active collaboration protocol  
-**Last updated:** 2026-12-09
+**Last updated:** 2026-12-19
 
 > Canonical startup and current-project handoff: [AGENT_HANDOFF.md](AGENT_HANDOFF.md). Read it first; this protocol defines the enduring roles and permission boundaries.
 
@@ -27,10 +27,10 @@ This protocol does not grant unlimited authority. It defines a bounded autonomy 
 Jon is responsible for:
 - Product goals, priorities and material scope changes.
 - Approval of architecture changes that alter established decisions.
-- Explicit authorization for production deployment, destructive operations, external spending, and final merge when not already authorized.
+- Explicit approval for material product/architecture/security changes, production deployment, destructive operations and spending beyond the agreed budget. Jon's standing authorization covers routine branch/commit/push, Draft PR, GitHub Actions, test repair, review fixes and merge within the confirmed roadmap and budget.
 - Reviewing concise milestone reports rather than coordinating individual coding steps.
 
-Jon should not need to relay routine test failures, code review comments, or implementation subtasks between 小G and Codex.
+Jon should not need to relay routine test failures, code review comments, implementation subtasks, CI authorization or routine PR merge authorization between 小G and Codex.
 
 ### 小G — Architecture lead, coordinator and independent reviewer
 
@@ -99,7 +99,7 @@ For each authorized milestone, Codex should follow this complete loop:
 8. **Document:** update `PROJECT_STATUS.md`, phase design/acceptance docs and operational guidance where relevant.
 9. **Deliver:** commit, push, create/update a Draft PR and publish a handoff report with exact SHAs and evidence.
 10. **Resolve review:** address 小G's findings autonomously, repeat tests, and request re-review.
-11. **Close milestone:** only mark complete when all exit criteria are met and the required merge/acceptance gate has been satisfied.
+11. **Close milestone:** only mark complete when all exit criteria are met and the required merge/acceptance gate has been satisfied. Routine merges within the standing authorization are executed autonomously after exact-head checks and review pass.
 
 Do not pause for routine choices that are already constrained by the architecture, coding conventions or acceptance criteria. Record reasonable implementation decisions in the PR.
 
