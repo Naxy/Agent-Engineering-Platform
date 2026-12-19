@@ -24,6 +24,9 @@ class EngineeringHandoffError(ValueError):
     """Raised when an engineering handoff does not match its approved proposal."""
 
 
+_ENGINEERING_HANDOFF_POLICY_VERSION = 1
+
+
 def _planner_contract() -> RoleResultContract:
     return RoleResultContract(
         "engineering-plan-handoff",
@@ -191,18 +194,29 @@ class EngineeringHandoffCoordinator:
         fingerprint = proposal.fingerprint
         return TaskPlan(
             plan_id=f"engineering-{fingerprint[:32]}",
-            goal=proposal.request.goal,
+            goal=(
+                f"{proposal.request.goal} "
+                f"[engineering-handoff-policy:{_ENGINEERING_HANDOFF_POLICY_VERSION}]"
+            ),
             tasks=(
                 Task(
                     "plan_handoff",
                     "Publish approved engineering plan",
-                    "Publish the validated M7 coding proposal as a bounded structured handoff.",
-                    acceptance_criteria=("Proposal fingerprint and task dependencies are preserved.",),
+                    (
+                        "Publish the validated M7 coding proposal as a bounded structured "
+                        f"handoff under host policy version {_ENGINEERING_HANDOFF_POLICY_VERSION}."
+                    ),
+                    acceptance_criteria=(
+                        "Proposal fingerprint and task dependencies are preserved.",
+                    ),
                 ),
                 Task(
                     "engineering_execution",
                     "Execute approved engineering tasks",
-                    "Run the M7 Coding Agent only after explicit approval of this exact proposal.",
+                    (
+                        "Run the M7 Coding Agent only after explicit approval of this exact "
+                        f"proposal under host policy version {_ENGINEERING_HANDOFF_POLICY_VERSION}."
+                    ),
                     dependencies=("plan_handoff",),
                     acceptance_criteria=(
                         "Execution uses only the approved write scopes.",
@@ -212,7 +226,10 @@ class EngineeringHandoffCoordinator:
                 Task(
                     "engineering_review",
                     "Review engineering evidence",
-                    "Review the bounded execution report; do not approve or disposition the change.",
+                    (
+                        "Review the bounded execution report; do not approve or "
+                        "disposition the change."
+                    ),
                     dependencies=("plan_handoff", "engineering_execution"),
                     acceptance_criteria=(
                         "Review outcome and residual risks are returned as structured evidence.",
