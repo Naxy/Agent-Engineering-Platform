@@ -56,7 +56,7 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-Complete the M7 exit review for [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184). Latest tested code head `600f882` passed Python Quality (980 passed / 15 skipped; Ruff passed), Spring Host Quality (8 tests passed/build successful plus installed-package, budget, backup recovery, upgrade/rollback and Chromium journey), and Windows Coding Agent Acceptance. Windows Chrome completed two separate real-repository tasks on distinct base SHAs: a two-file task with one successful bounded repair and a second clean-base README task without repair; both were reopened from Unified Runs and accepted. M7.4 delivery report, run budget summary, patch evidence and history privacy regression are implemented. Remaining M7 exit requirements: Jon's target-environment acceptance and final diff/security review. Keep PR #184 Draft; do not merge main, deploy production or start M8 without explicit authorization. Keep work within M7; do not start M8 in parallel. Main merges and production deployments require Jon's explicit authorization.
+M7 final exit fixes and local verification are complete. See [Project Status](PROJECT_STATUS.md) for code SHA `98beab2`, full pytest/Ruff, Docker/Java/MCP and two-task Windows Chrome evidence. Jon explicitly authorized merging [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184) after final acceptance and review pass, then entering M8. Verify the merged main SHA before starting M8 in a separate branch. Keep the original roadmap order and defer M9–M11.
 
 ## Autonomous execution rules
 
