@@ -389,3 +389,48 @@ def test_stale_worker_result_is_rejected_and_side_effect_is_not_replayed(tmp_pat
     ]
     assert len(conflicts) == 2
     assert all(item["decision"] == "reject_stale_result" for item in conflicts)
+
+
+def test_role_result_is_not_committed_when_finish_evidence_cannot_be_persisted(
+    tmp_path, monkeypatch,
+):
+    database = tmp_path / "finish-evidence.sqlite"
+    store = SQLiteTaskExecutionStore(database)
+    traces = SQLiteTraceStore(database)
+
+    class SuccessfulAgent:
+        def __init__(self):
+            self.calls = 0
+
+        def execute(self, task, dependencies):
+            self.calls += 1
+            return "generated result"
+
+    agent = SuccessfulAgent()
+    original_append = traces.append
+
+    def fail_finish_span(span):
+        if span.name == "multi_agent.role.attempt.finish":
+            raise OSError("simulated trace storage outage")
+        original_append(span)
+
+    monkeypatch.setattr(traces, "append", fail_finish_span)
+    coordinator = MultiAgentCoordinator(
+        store,
+        {"worker": agent},
+        owner_id="worker-a",
+        trace_store=traces,
+        role_retry_policies={
+            "worker": RoleRetryPolicy(max_attempts=1, replay_safe=True),
+        },
+    )
+    execution_id = coordinator.submit(_plan(), (TaskAssignment("task", "worker"),))
+
+    report = coordinator.resume(execution_id)
+
+    assert report.status == "failed"
+    assert report.tasks[0].result is None
+    assert agent.calls == 1
+    evidence = coordinator.load_role_evidence(execution_id, task_id="task")
+    assert len([span for span in evidence if span.name.endswith(".attempt.start")]) == 1
+    assert not [span for span in evidence if span.name.endswith(".attempt.finish")]

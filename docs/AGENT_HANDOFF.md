@@ -9,7 +9,7 @@
 
 V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 天 M1–M6 路线永久保留。
 当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.2_ROADMAP.md](V1.2_ROADMAP.md)。
-当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1 已由 PR #184 合并退出，M8.1 已由 PR #187 合并退出。M8.2 首个纵向切片由 PR #189 合并。M8 总任务 #185；当前继续 M8.2（Issue #188）：逐个 coding subtask 建立 Engineer DAG 节点，独立验证节点和 Reviewer 节点，执行身份绑定精确审批范围与验证配置。M8.3–M8.4 和 M9–M11 仍按路线顺序推进，不并行启动。
+当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1、M8.1、M8.2 均已完成并合并（M8.2 由 PR #189/#190/#191 交付）。M8 总任务 #185；当前执行 M8.3 Conflict, Retry, Takeover & Correlated Evidence（Issue #192，PR #193，分支 `codex/m8-3-retry-takeover-evidence`）。M8.4 和 M9–M11 仍按路线顺序推进，不并行启动。
 
 ## Mandatory startup
 
@@ -25,7 +25,7 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
    ```
 4. Verify active PR state, base/head SHAs, review threads, checks and mergeability.
 5. Preserve local changes, stashes, historical branches and tags. Never reset/clean/delete as a shortcut.
-6. Confirm the task traces to the North Star V3.0 and current V1.1/M7 scope before implementation.
+6. Confirm the task traces to the North Star V3.0 and the current V1.2/M8 scope before implementation.
 7. Post one concise verified startup note, then execute authorized work without asking Jon to relay routine details.
 
 ## Governance source of truth
@@ -60,7 +60,7 @@ M8.1 and M8.2 are complete. M8.2 final evidence: PR #191 exact head `9b32395` pa
 
 M8.3 is active under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), branch `codex/m8-3-retry-takeover-evidence`. Initial implementation adds host-owned `RoleRetryPolicy` (1–5 attempts, explicit retryable categories, bounded backoff and replay-safe policy), durable SQLite attempt start/finish spans, fencing conflict evidence, and sanitized provider/model/token/cost/latency measurements. Tests cover retry success/exhaustion, interrupted non-replay-safe work, expired-lease takeover with a new fencing token, model cost evidence and retry-policy identity. Provider HTTP status classification tests are also included.
 
-Next: complete static review, create PR, run exact-head CI, repair failures, merge under standing authorization, then continue M8.3 conflict/recovery coverage. M8.4 remains deferred.
+PR #193 is open for M8.3. Current implementation includes finite host-owned retry policies, durable attempt journaling, fencing conflict evidence, sanitized model usage/cost/latency, and restart-safe replay decisions. CI has passed Python Quality and Windows acceptance on the previous candidate; the exact current head is undergoing final verification. Fix any remaining review/CI findings, merge only after all exact-head checks pass, then start M8.4 comparative product acceptance. Do not start M9.
 
 ## Autonomous execution rules
 

@@ -5,7 +5,7 @@
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
 - 当前远端 main：`e40413e`；PR #184（M7）、#187（M8.1）、#189/#190（M8.2 实现）和 #191（M8.2 真实集成验收）均已合并。M7、M8.1、M8.2 均已退出。
-- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M8.2 已完成，真实 M7 CodingAgentOrchestrator/ScopedPatchApplier/ValidationRunner 集成验收通过；PR #191 精确提交 `9b32395` 的 Python Quality 为 1004 passed / 15 skipped、Ruff 全通过，PR #190 精确提交 `8f3a6c4` 的 Windows Coding Agent Acceptance 通过。当前 M8.3 Conflict, Retry, Takeover & Correlated Evidence（[Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192)）正在实现，分支 `codex/m8-3-retry-takeover-evidence`；初版已加入宿主有界重试策略、SQLite 持久化 attempt spans、fencing 冲突证据和模型 Token/成本/延迟记录，回归测试待运行。
+- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M8.2 已完成，真实 M7 CodingAgentOrchestrator/ScopedPatchApplier/ValidationRunner 集成验收通过；PR #191 精确提交 `9b32395` 的 Python Quality 为 1004 passed / 15 skipped、Ruff 全通过，PR #190 精确提交 `8f3a6c4` 的 Windows Coding Agent Acceptance 通过。当前 M8.3 Conflict, Retry, Takeover & Correlated Evidence（[Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192)）正在实现，分支 `codex/m8-3-retry-takeover-evidence`；PR #193 已创建，当前 head `3a7f22e`；实现包括宿主有界重试策略、SQLite 持久化 attempt spans、fencing 冲突证据和模型 Token/成本/延迟记录。Python Quality（1015 passed / 15 skipped、Ruff clean）与 Windows Coding Agent Acceptance 已通过该 head；Spring Host Quality 正在执行。
 
 ## 当前项目状态（权威快照）
 
@@ -21,7 +21,7 @@
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
 | M6 / V1.0 产品基线 | 已完成（用户确认目标环境验收） | #169–#176 已合并，统一 RC `28e1559` 已通过 CI；Windows/Chrome 与本机部署回滚已完成，M6 总验收和 #168 已关闭。证据见 [M6 验收记录](m6-product-acceptance.md)。 |
 | M7 / V1.1 Coding Agent | 已完成并合并 | PR #184 于 2026-12-19 合并，merge commit `4aaeadd`；Windows 目标环境 pytest 994 passed / 8 skipped，Ruff 和两任务 Chrome 产品验收通过。 |
-| M8 / V1.2 Multi-Agent Engineering | M8.3 实现中 | M8.1 / M8.2 已完成。M8.2 由 PR #189/#190/#191 合并；真实 M7 集成验收通过，1004 passed / 15 skipped、Ruff clean，Windows Coding Agent Acceptance 通过。当前 M8.3 由 Issue #192 跟踪，分支 `codex/m8-3-retry-takeover-evidence`。初版已实现 RoleRetryPolicy、持久化 SQLiteTraceStore attempt spans、非 replay-safe 中断保护、fencing conflict 证据、模型 usage/cost/latency 记录；新增 6 项 retry/takeover/model evidence 测试和 provider retry classification tests，待 CI。 |
+| M8 / V1.2 Multi-Agent Engineering | M8.3 实现中 | M8.1 / M8.2 已完成。M8.2 由 PR #189/#190/#191 合并；真实 M7 集成验收通过，1004 passed / 15 skipped、Ruff clean，Windows Coding Agent Acceptance 通过。当前 M8.3 由 Issue #192 跟踪，分支 `codex/m8-3-retry-takeover-evidence`。初版已实现 RoleRetryPolicy、持久化 SQLiteTraceStore attempt spans、非 replay-safe 中断保护、fencing conflict 证据、模型 usage/cost/latency 记录；新增 retry/takeover/model evidence 与 provider retry classification 回归测试；PR #193 完成最终 CI 后合并。 |
 
 
 ## M7.4 统一交付体验（2026-12-19，已合并至 main）

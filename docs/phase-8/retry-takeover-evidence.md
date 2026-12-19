@@ -12,7 +12,7 @@ The deterministic conflict policy rejects stale worker results, rejects duplicat
 
 ## Durable attempt journal
 
-Retry policy use requires `SQLiteTraceStore`. Before invoking a role, the executor writes a durable `multi_agent.role.attempt.start` span with execution/task/role/attempt/worker/fencing identity. On completion it writes a finish span with outcome, failure category, duration and available model measurements.
+Retry policy use requires `SQLiteTraceStore`. Before invoking a role, the executor writes a durable `multi_agent.role.attempt.start` span with execution/task/role/attempt/worker/fencing identity. On completion it must persist a finish span with outcome, failure category, duration and available model measurements. If the finish journal write fails, the role result is not committed; the task fails closed and the durable start record still consumes the attempt budget.
 
 The attempt count is derived from durable start spans, not process memory. A crash after start consumes an attempt. A retry occurs only for an explicitly classified retryable failure and only while the role budget remains. Backoff is bounded and lease ownership is rechecked before and after waiting.
 
@@ -37,6 +37,7 @@ Each model attempt records provider class, model identifier, usage status, input
 
 - Retry categories are host-classified; non-retryable errors do not retry.
 - Attempts and budgets survive process restart.
+- A role result is not committed unless its finish evidence is durably recorded.
 - Max attempts and backoff are finite and enforced.
 - Non-replay-safe interrupted work is not re-executed; replay-safe takeover uses a newer fencing token.
 - Stale results and duplicate commits cannot overwrite a committed task.

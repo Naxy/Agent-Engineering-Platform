@@ -872,7 +872,7 @@ class _RoleExecutor:
                 raise
             except Exception as exc:
                 category = self._failure_category(exc)
-                self._append_role_event(
+                finish_span = self._append_role_event(
                     execution_id=context.plan_id, task_id=task.task_id, role=role,
                     attempt=attempt_number, fencing_token=context.fencing_token,
                     name="multi_agent.role.attempt.finish", status=SpanStatus.ERROR,
@@ -887,6 +887,10 @@ class _RoleExecutor:
                     started_at=attempt_started_at,
                     parent_span_id=start_span.span_id if start_span else None,
                 )
+                if finish_span is None:
+                    raise _RoleExecutionError(
+                        "could not persist role attempt finish evidence"
+                    ) from exc
                 if category in policy.retryable_categories and attempt_number < policy.max_attempts:
                     delay = min(
                         policy.base_delay_seconds * (2 ** (attempt_number - 1)),
@@ -908,7 +912,7 @@ class _RoleExecutor:
                 raise _RoleExecutionError(
                     f"role failed after {attempt_number} attempt(s): {category}"
                 ) from exc
-            self._append_role_event(
+            finish_span = self._append_role_event(
                 execution_id=context.plan_id, task_id=task.task_id, role=role,
                 attempt=attempt_number, fencing_token=context.fencing_token,
                 name="multi_agent.role.attempt.finish", status=SpanStatus.OK,
@@ -921,6 +925,10 @@ class _RoleExecutor:
                 started_at=attempt_started_at,
                 parent_span_id=start_span.span_id if start_span else None,
             )
+            if finish_span is None:
+                raise _RoleExecutionError(
+                    "could not persist role attempt finish evidence"
+                )
             self._record_attempt(
                 execution_id=context.plan_id, task_id=task.task_id, role=role,
                 started_at=started_at, started_clock=started_clock, status=SpanStatus.OK,
