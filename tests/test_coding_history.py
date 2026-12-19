@@ -42,25 +42,33 @@ def test_history_is_scoped_and_does_not_expose_request(tmp_path):
 def test_history_preserves_delivery_report_after_human_disposition(tmp_path):
     import json
 
+    from agent_engineering.coding_plan import (
+        CodingPlanProposal, PlanApproval, TaskWriteScope,
+    )
     from agent_engineering.durable_coding import (
         CodingOperationKind, CodingOperationRecord, CodingOperationStatus,
     )
+    from agent_engineering.task_planning import Task, TaskPlan
 
     path = tmp_path / "coding.sqlite"
     store = SQLiteCodingRunStore(path)
     now = datetime.now(UTC)
-    run = CodingRunRecord(
-        "accepted-run", "repo", CodingTaskRequest("repo", "private goal"),
-        None, None, CodingRunStatus.QUEUED, "queued", 0, now, now,
+    request = CodingTaskRequest("repo", "private goal")
+    plan = TaskPlan("plan", "private goal", (Task(
+        "edit", "Edit", "Change the application.", acceptance_criteria=("value changes",),
+    ),))
+    proposal = CodingPlanProposal(
+        request, plan, (TaskWriteScope("edit", ("src/app.py",)),), ("pytest",),
     )
-    store.create_run(run)
-    accepted = run.transition(CodingRunStatus.PREPARING).transition(
-        CodingRunStatus.AWAITING_APPROVAL
-    ).transition(CodingRunStatus.APPROVED).transition(
-        CodingRunStatus.EXECUTING
-    ).transition(CodingRunStatus.VALIDATING).transition(
-        CodingRunStatus.SUCCEEDED
-    ).transition(CodingRunStatus.ACCEPTED)
+    approval = PlanApproval(
+        plan.plan_id, plan.version, proposal.fingerprint, "operator", now,
+        (TaskWriteScope("edit", ("src/app.py",)),), ("pytest",),
+    )
+    accepted = CodingRunRecord(
+        "accepted-run", "repo", request, proposal, approval,
+        CodingRunStatus.ACCEPTED, "accepted", 1, now, now,
+    )
+    store.create_run(accepted)
     report = {
         "status": "succeeded", "plan_fingerprint": "f" * 64,
         "task_outcomes": [{"task_id": "edit", "summary": "private model output"}],
