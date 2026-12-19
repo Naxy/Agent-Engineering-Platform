@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import urllib.error
 from collections.abc import Sequence
@@ -216,7 +217,7 @@ def test_responses_client_classifies_rate_limit_as_retryable(monkeypatch):
             429,
             "Too Many Requests",
             hdrs=None,
-            fp=None,
+            fp=io.BytesIO(b"error"),
         )
 
     monkeypatch.setattr("urllib.request.urlopen", rate_limited)
@@ -236,7 +237,7 @@ def test_responses_client_does_not_retry_client_authentication_errors(monkeypatc
             401,
             "Unauthorized",
             hdrs=None,
-            fp=None,
+            fp=io.BytesIO(b"error"),
         )
 
     monkeypatch.setattr("urllib.request.urlopen", unauthorized)
