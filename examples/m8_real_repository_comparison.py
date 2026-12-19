@@ -284,7 +284,8 @@ def main() -> int:
     limits = {arm: args.request_limit or (8 if arm == "multi" else 5) for arm in arms}
     report = {
         "base_sha": sha, "host_sha": git(ROOT, "rev-parse", "HEAD"),
-        "mode": "live", "request_limit": len(tasks) * sum(limits.values()),
+        "mode": "live", "model": provider.model,
+        "request_limit": len(tasks) * sum(limits.values()),
         "cost_usd": None, "pricing": "not configured; token counts and calls recorded",
         "tasks": [],
     }
