@@ -290,9 +290,26 @@ class OpenAICompatibleChatClient:
                 body = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
-            raise ProviderError(f"LLM provider returned HTTP {exc.code}: {detail}") from exc
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise ProviderError(f"LLM provider request failed: {exc}") from exc
+            retryable = exc.code == 429 or 500 <= exc.code < 600
+            category = (
+                "rate_limited" if exc.code == 429
+                else "provider_unavailable" if retryable else None
+            )
+            raise ProviderError(
+                f"LLM provider returned HTTP {exc.code}: {detail}",
+                retryable=retryable,
+                failure_category=category,
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            reason = getattr(exc, "reason", None)
+            timed_out = isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError)
+            raise ProviderError(
+                f"LLM provider request failed: {type(exc).__name__}",
+                retryable=True,
+                failure_category="provider_timeout" if timed_out else "provider_unavailable",
+            ) from exc
+        except json.JSONDecodeError as exc:
+            raise ProviderError("LLM provider returned invalid JSON") from exc
 
         try:
             raw_message = body["choices"][0]["message"]
