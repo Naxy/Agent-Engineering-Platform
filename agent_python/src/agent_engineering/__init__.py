@@ -178,9 +178,9 @@ from agent_engineering.multi_agent import (
     RetryableRoleError,
     RoleConflictPolicy,
     RoleModelObservation,
-    RoleRetryPolicy,
     RoleResultContract,
     RoleResultField,
+    RoleRetryPolicy,
     TaskAssignment,
 )
 from agent_engineering.multi_agent_host_json import (
