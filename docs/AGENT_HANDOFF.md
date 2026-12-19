@@ -56,7 +56,7 @@ M7 已按 Jon 授权合并到 main `4aaeadd`；当前唯一开发主线为 V1.2 
 
 ## Next authorized engineering action
 
-PR #184 is merged at `4aaeadd` and M7 is closed. M8.1–M8.3 are locally accepted on the active [Draft PR #186](https://github.com/Naxy/Agent-Engineering-Platform/pull/186); final integration code is `f0e2ec6`. Continue M8.4 on the approved [M8 roadmap](V1.2_ROADMAP.md) within issue #185. Jon authorized a limited live-model comparison; record real evidence and costs without assuming a quality gain. M8 merge still requires Jon's explicit approval.
+PR #184 is merged at `4aaeadd` and M7 is closed. M8.1–M8.3 and the real-model handoff prompt fix passed local acceptance on [Draft PR #186](https://github.com/Naxy/Agent-Engineering-Platform/pull/186). Issue #185 remains open. Jon requested stopping further live calls due to quota and pushing completed work. M8.4 first comparisons and limited retries are recorded in [Project Status](PROJECT_STATUS.md), with an interrupted Coding Agent run in a disposable clone. When quota is available and Jon authorizes resumed evaluation, inspect the existing evidence before retrying and complete the same-base comparisons; do not imply M8 exit or merge approval.
 
 ## Autonomous execution rules
 
