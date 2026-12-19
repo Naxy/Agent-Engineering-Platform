@@ -56,7 +56,7 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-M7 exited through [PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184), merged as `4aaeadd`. Jon authorized the sequential M8 start, recorded in [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185). M8.1 is underway on `codex/m8-1-role-result-contracts` (current head `684c9e3`): host-owned structured role result contracts are validated before DAG result commit, persisted with immutable registration inputs and execution ID binding, and omitted for legacy unstructured roles. Regression tests and phase docs are being added. Do not trigger GitHub Actions until authorized by the M8 issue; do not merge main or start M9.
+M7 exited through [PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184), merged as `4aaeadd`. Jon authorized the sequential M8 start, recorded in [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185). M8.1 is underway on `codex/m8-1-role-result-contracts` (current head `6dd3acd`): host-owned structured role result contracts are validated before DAG result commit, persisted with immutable registration inputs and execution ID binding, and omitted for legacy unstructured roles. Regression tests and phase docs are being added. Do not trigger GitHub Actions until authorized by the M8 issue; do not merge main or start M9.
 
 ## Autonomous execution rules
 
