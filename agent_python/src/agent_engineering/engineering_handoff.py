@@ -158,8 +158,7 @@ class _ApprovedCodingEngineerAgent:
                 raise EngineeringHandoffError(
                     f"approved dependency {dependency!r} did not complete successfully"
                 )
-            dependency_results[dependency] = raw
-        return self._execute_one_task(original_task, dependency_results)
+        return self._execute_one_task(original_task)
 
     def _execute_one_task(self, original_task: Task) -> str:
         subtask = replace(original_task, dependencies=())
