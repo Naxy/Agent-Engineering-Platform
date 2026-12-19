@@ -22,6 +22,15 @@
 | M6 / V1.0 产品基线 | 已完成（用户确认目标环境验收） | #169–#176 已合并，统一 RC `28e1559` 已通过 CI；Windows/Chrome 与本机部署回滚已完成，M6 总验收和 #168 已关闭。证据见 [M6 验收记录](m6-product-acceptance.md)。 |
 | M7 / V1.1 Coding Agent | M7.2 本地验收通过 | M7.1 Windows/Chrome 通过。M7.2 已实现任务依赖、执行策略复核、双文件受限执行、取消和中断恢复。 |
 
+
+## M7.4 统一交付体验（2026-12-19）
+
+- 在 Unified Runs 中增加结构化 Coding Agent Delivery Report：仓库、分支、Base SHA、Plan fingerprint、变更文件、验证证据、有限修复次数、补丁 diff、证据 Review 与人工 disposition。
+- 增加 run-scoped budget 摘要，展示 committed/reserved 请求数、输入/输出 tokens 和 USD 成本；数据来自既有持久化预算账本，不另建计费逻辑。
+- 修复只读历史投影在人工接受/拒绝/要求返工后丢失最终报告的问题；终态列表/详情继续展示最终执行报告与人工决定，同时只暴露 allowlist 字段，不泄露模型原始输出。
+- 新增历史投影回归测试、Unified Runs 报告 UI 检查及真实仓库浏览器旅程的报告/预算/人工接受断言。
+- 最新 PR head 3cebeb218ba4d536c047c53f8d1ffa2c3be228c8 的 Python Quality 与 Windows Coding Agent Acceptance 正在运行；等待所有工作流结果。尚未合并 main、未部署。
+
 ## M7.1 Windows/Chrome 本地验收（2026-12-16）
 
 - 受测提交 `7a33343bf6f3bed1a504f5581580f89b2fd82542`。Windows 10 22H2（19045），Python 3.14.10、SQLite 3.50.4、Git 2.56.1、Ruff 0.17.6、Chrome 159.0.8154.58、Playwright 1.66.0 和 Docker CLI 29.9.3。
