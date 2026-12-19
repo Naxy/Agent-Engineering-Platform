@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 from collections.abc import Sequence
 from typing import Any
 
@@ -206,3 +207,43 @@ def test_responses_provider_rejects_unknown_state_version() -> None:
     client = OpenAIResponsesClient(api_key="test-key", model="test-model")
     with pytest.raises(ProviderError, match="state version"):
         client.import_state({"version": 99, "response_items_by_call_id": {}})
+
+
+def test_responses_client_classifies_rate_limit_as_retryable(monkeypatch):
+    def rate_limited(request: Any, timeout: float):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            429,
+            "Too Many Requests",
+            hdrs=None,
+            fp=None,
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", rate_limited)
+    client = OpenAIResponsesClient(api_key="test-key", model="test-model")
+
+    with pytest.raises(ProviderError) as captured:
+        client.complete([Message(role="user", content="Hello")])
+
+    assert captured.value.retryable is True
+    assert captured.value.failure_category == "rate_limited"
+
+
+def test_responses_client_does_not_retry_client_authentication_errors(monkeypatch):
+    def unauthorized(request: Any, timeout: float):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            401,
+            "Unauthorized",
+            hdrs=None,
+            fp=None,
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", unauthorized)
+    client = OpenAIResponsesClient(api_key="test-key", model="test-model")
+
+    with pytest.raises(ProviderError) as captured:
+        client.complete([Message(role="user", content="Hello")])
+
+    assert captured.value.retryable is False
+    assert captured.value.failure_category is None
