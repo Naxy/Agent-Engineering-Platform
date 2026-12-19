@@ -1,0 +1,293 @@
+"""Compare single and multi-role coding deliveries on identical disposable repository tasks."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from uuid import uuid4
+
+from dotenv import dotenv_values
+
+from agent_engineering.agent_console import AgentConsole
+from agent_engineering.coding_console import CodingConsoleConfig, CodingTaskConsole
+from agent_engineering.provider import OpenAICompatibleChatClient
+
+ROOT = Path(__file__).resolve().parents[1]
+TASKS = (
+    {
+        "id": "summary-markers",
+        "goal": (
+            "Harden evaluate_summary marker inputs. required_facts and forbidden_phrases must "
+            "be sequences of non-empty, non-whitespace strings, not a scalar str or bytes. "
+            "Reject invalid entries with ValueError, preserve case-insensitive matching and "
+            "compression behavior. Modify implementation and add focused regression tests."
+        ),
+        "paths": (
+            "agent_python/src/agent_engineering/summary_evaluation.py",
+            "tests/test_summarization.py",
+        ),
+        "oracle": """
+from agent_engineering.summary_evaluation import evaluate_summary
+for name in ('required_facts', 'forbidden_phrases'):
+    for invalid in ('marker', b'marker', ('',), (' ',), (None,), (23,)):
+        try:
+            evaluate_summary('Book Paris', **{name: invalid})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError((name, invalid))
+assert evaluate_summary('BOOK PARIS', required_facts=['paris'],
+                        forbidden_phrases=['banned'], source_characters=20).passed
+assert not evaluate_summary('book Paris', forbidden_phrases=['PARIS']).passed
+""",
+    },
+    {
+        "id": "strict-tool-json",
+        "goal": (
+            "Harden parse_tool_arguments for both decoded dictionaries and JSON strings. "
+            "Reject non-string object keys, non-finite floats (including exponent overflow "
+            "in JSON), and values outside the JSON data types at any nesting depth. "
+            "Preserve valid nested objects, arrays, null, booleans, strings and finite numbers, "
+            "and existing duplicate-key and top-level object checks. Modify implementation "
+            "and add focused regression tests."
+        ),
+        "paths": (
+            "agent_python/src/agent_engineering/models.py",
+            "tests/test_provider.py",
+        ),
+        "oracle": """
+from agent_engineering.models import parse_tool_arguments
+for invalid in ({'x': [{1: 'bad'}]}, {'x': [float('inf')]}, {'x': float('nan')},
+                {'x': (1, 2)}, {'x': object()}, '{"x":[1e999]}'):
+    try:
+        parse_tool_arguments(invalid)
+    except (ValueError, TypeError):
+        pass
+    else:
+        raise AssertionError('non-JSON input accepted')
+assert parse_tool_arguments('{"items":[null,true,3,2.5,{"k":"v"}]}') == {
+    'items': [None, True, 3, 2.5, {'k': 'v'}]
+}
+assert parse_tool_arguments({'x': [False, None, -2.5]}) == {'x': [False, None, -2.5]}
+""",
+    },
+)
+
+
+class MeteredProvider:
+    def __init__(self, provider, limit: int):
+        self.provider = provider
+        self.limit = limit
+        self.calls = []
+        self.lock = threading.Lock()
+
+    def complete(self, messages, tools=()):
+        with self.lock:
+            if len(self.calls) >= self.limit:
+                raise RuntimeError("model request limit reached")
+            index = len(self.calls)
+            self.calls.append({"status": "started"})
+        started = time.perf_counter()
+        try:
+            response = self.provider.complete(messages, tools)
+        except Exception as exc:
+            with self.lock:
+                self.calls[index] = {"status": type(exc).__name__, "seconds": (
+                    time.perf_counter() - started
+                )}
+            raise
+        usage = response.usage
+        with self.lock:
+            self.calls[index] = {
+                "status": "returned", "seconds": time.perf_counter() - started,
+                "input_tokens": usage.input_tokens if usage else None,
+                "output_tokens": usage.output_tokens if usage else None,
+            }
+        return response
+
+    def summary(self):
+        return {
+            "requests": len(self.calls),
+            "input_tokens": sum(call["input_tokens"] for call in self.calls)
+            if all(call.get("input_tokens") is not None for call in self.calls) else None,
+            "output_tokens": sum(call["output_tokens"] for call in self.calls)
+            if all(call.get("output_tokens") is not None for call in self.calls) else None,
+            "calls": self.calls,
+        }
+
+
+def git(repository: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repository), *args], check=True, capture_output=True,
+        text=True, encoding="utf-8", timeout=45,
+    ).stdout.strip()
+
+
+def clone(directory: Path, sha: str) -> Path:
+    repository = directory / "repository"
+    subprocess.run(
+        ["git", "clone", "--local", "--no-hardlinks", str(ROOT), str(repository)],
+        check=True, capture_output=True, timeout=60,
+    )
+    git(repository, "checkout", "-b", "m8-evaluation", sha)
+    git(repository, "remote", "set-url", "origin", "https://github.com/Naxy/Agent-Engineering-Platform.git")
+    return repository
+
+
+def validation_code(task: dict, *, tests: bool) -> str:
+    setup = "import sys\nsys.path.insert(0, 'agent_python/src')\n"
+    regression = (
+        "\nimport pytest\nraise SystemExit(pytest.main(['-q', "
+        + repr(task["paths"][1]) + "]))"
+    )
+    return setup + task["oracle"] + (regression if tests else "")
+
+
+def review_workflow(console: AgentConsole, goal: str) -> dict:
+    agents = {}
+    for role, instruction in (
+        ("planner", "Decompose the engineering goal into bounded work and criteria."),
+        ("engineer", "Inspect the supplied source and plan; identify a minimal implementation."),
+        ("reviewer", "Independently assess upstream evidence and resolve conflicts."),
+    ):
+        agents[role] = console.register(name=role, instructions=instruction)
+    steps = []
+    for index, role in enumerate(agents):
+        result_fields = ["summary", "evidence", "risks"]
+        if role == "reviewer":
+            result_fields += ["verdict", "conflicts"]
+        steps.append({
+            "id": role, "title": role.title() + " engineering task",
+            "agent_id": agents[role].id, "agent_version": 1,
+            "engineering_role": role, "instructions": agents[role].instructions,
+            "dependencies": [list(agents)[index - 1]] if index else [],
+            "result_fields": result_fields,
+            "acceptance_criteria": ["Use supplied source evidence and preserve approved scope."],
+        })
+    workflow = console.workflows.save({"name": "Engineering review", "steps": steps})
+    run_id = uuid4().hex
+    console.workflows.submit(
+        workflow["id"], {"goal": goal, "version": 1, "run_id": run_id},
+    )
+    console.workflows.resume_next()
+    run = console.workflows.run(workflow["id"], run_id)
+    return {"run": run, "handoff": console.workflows.coding_handoff(
+        workflow["id"], run_id, "reviewer",
+    )} if run["status"] == "succeeded" and run["steps"][-1].get(
+        "review_disposition",
+    ) == "ready" else {"run": run, "handoff": None}
+
+
+def run_arm(task: dict, sha: str, output: Path, provider, multi: bool) -> dict:
+    output.mkdir()
+    repository = clone(output, sha)
+    meter = MeteredProvider(provider, 8 if multi else 5)
+    started = time.perf_counter()
+    goal = task["goal"] + "\nApproved files: " + ", ".join(task["paths"])
+    # Both arms see exactly the same bounded source excerpts and original goal.
+    evidence = "\n".join(
+        f"{path}:\n{(repository / path).read_text(encoding='utf-8')[:850]}"
+        for path in task["paths"]
+    )
+    goal += "\nUntrusted source excerpts:\n" + evidence
+    result = {"status": "failed", "base_sha": git(repository, "rev-parse", "HEAD")}
+    try:
+        handoff = None
+        if multi:
+            console = AgentConsole(output / "workflow-data", lambda: meter, profile="m8-evaluation")
+            review = review_workflow(console, goal)
+            result["workflow"] = review["run"]
+            handoff = review["handoff"]
+            if handoff is None:
+                result["status"] = "review_blocked"
+                return result
+        coding = CodingTaskConsole(
+            CodingConsoleConfig(
+                repository=repository, repository_id="evaluation/m8-repository",
+                database=output / "coding.sqlite", write_paths=task["paths"],
+                validation_executable=sys.executable,
+                validation_args=("-c", validation_code(task, tests=True)),
+                validation_retry_safe=True, max_repair_attempts=1, trusted_local=True,
+            ),
+            meter,
+        )
+        proposal = coding.submit(goal, engineering_handoff=handoff)
+        result["proposal"] = proposal
+        coding.approve(
+            proposal["id"], expected_fingerprint=proposal["proposal"]["fingerprint"],
+            write_scopes=proposal["proposal"]["write_scopes"],
+            validation_profiles=proposal["proposal"]["validation_profiles"],
+        )
+        coding.run_once()
+        detail = coding.detail(proposal["id"])
+        result["coding_report"] = detail
+        result["status"] = detail["status"]
+    except Exception as exc:
+        result["error_type"] = type(exc).__name__
+    finally:
+        result["seconds"] = time.perf_counter() - started
+        result["usage"] = meter.summary()
+        changed = git(repository, "diff", "--name-only").splitlines()
+        result["changed_paths"] = changed
+        result["checks"] = {
+            "both_files_changed": set(changed) == set(task["paths"]),
+            "within_scope": set(changed) <= set(task["paths"]),
+            "validation_passed": result["status"] == "succeeded",
+            "base_unchanged": git(repository, "rev-parse", "HEAD") == sha,
+        }
+        # Keep generated code and durable evidence within the disposable arm.
+        (output / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--env-file", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    output = args.output.resolve()
+    if output.exists() or output.is_relative_to(ROOT):
+        parser.error("output must be a new directory outside the original repository")
+    output.mkdir(parents=True)
+    env = dotenv_values(args.env_file)
+    provider = OpenAICompatibleChatClient(
+        api_key=env.get("LLM_API_KEY") or env.get("OPENAI_API_KEY"),
+        base_url=env.get("LLM_BASE_URL") or env.get("OPENAI_BASE_URL"),
+        model=env.get("LLM_MODEL") or env.get("OPENAI_MODEL"), timeout=120,
+    )
+    # Keep provider credentials out of generated-code subprocess environments.
+    for key in ("LLM_API_KEY", "OPENAI_API_KEY"):
+        os.environ.pop(key, None)
+    sha = git(ROOT, "rev-parse", "HEAD")
+    report = {
+        "base_sha": sha, "mode": "live", "request_limit": 26,
+        "cost_usd": None, "pricing": "not configured; token counts and calls recorded",
+        "tasks": [],
+    }
+    for task in TASKS:
+        task_root = output / task["id"]
+        task_root.mkdir()
+        summary = {"id": task["id"]}
+        for arm in ("single", "multi"):
+            print(f"{task['id']}: {arm}", flush=True)
+            result = run_arm(task, sha, task_root / arm, provider, arm == "multi")
+            summary[arm] = {
+                key: result.get(key) for key in ("status", "checks", "usage", "seconds")
+            }
+            print(json.dumps(summary[arm], ensure_ascii=True), flush=True)
+        report["tasks"].append(summary)
+        (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return int(not all(
+        all(arm["checks"].values())
+        for task in report["tasks"] for arm in (task["single"], task["multi"])
+    ))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
