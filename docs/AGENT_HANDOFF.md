@@ -58,7 +58,7 @@ Routine PR merge is covered by Jon's standing authorization when exact-head chec
 
 M8.3 exited through PR #193, merged as `87f9145`. Its exact tested head `a54c3a2` passed Python Quality (1017 passed / 15 skipped, Ruff clean), Spring Host Quality and Windows Coding Agent Acceptance.
 
-M8.4 is active under [Issue #194](https://github.com/Naxy/Agent-Engineering-Platform/issues/194). Port the versioned Workflow role contracts and Reviewer→Coding Agent intake from historical Draft PR #186 onto current main without copying its superseded M8.1–M8.3 implementation. Complete deterministic/offline tests, bounded comparison harness accounting, Windows/Chrome offline journey and final review. The historical live comparison is incomplete and model pricing was not configured. Jon explicitly stopped further live calls due to quota; do not consume additional live-model budget. Preserve this stop while autonomously completing all non-live engineering work. Do not start M9.
+M8.4 is active under [Issue #194](https://github.com/Naxy/Agent-Engineering-Platform/issues/194). PR #195 has ported the Workflow role contracts, Reviewer→Coding Agent intake and offline comparison harness onto current main. The current hardening slice adds partial usage/cost accounting for interrupted arms, complete staged/untracked changed-path detection, and explicit permission/oracle fingerprints. Complete deterministic tests and exact-head CI, then merge this non-live slice. The historical live comparison remains incomplete and model pricing was not configured. Jon explicitly stopped further live calls due to quota; do not consume additional live-model budget. Preserve this stop while autonomously completing all non-live engineering work. Do not start M9.
 
 ## Autonomous execution rules
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -142,20 +143,34 @@ class MeteredProvider:
             and call.get("output_tokens") is not None
             for call in self.calls
         )
-        priced = (
-            usage_complete and self.input_price is not None
-            and self.output_price is not None
+        pricing_configured = (
+            self.input_price is not None and self.output_price is not None
         )
+        known_input_tokens = sum(
+            call["input_tokens"] for call in self.calls
+            if call.get("input_tokens") is not None
+        )
+        known_output_tokens = sum(
+            call["output_tokens"] for call in self.calls
+            if call.get("output_tokens") is not None
+        )
+        known_cost = sum(
+            (Decimal(call["cost_usd"]) for call in self.calls
+             if call.get("cost_usd") is not None),
+            Decimal(0),
+        )
+        cost_complete = usage_complete and pricing_configured
         return {
             "requests": len(self.calls),
-            "input_tokens": sum(call["input_tokens"] for call in self.calls)
-            if usage_complete else None,
-            "output_tokens": sum(call["output_tokens"] for call in self.calls)
-            if usage_complete else None,
-            "cost_usd": str(sum(
-                (Decimal(call["cost_usd"]) for call in self.calls), Decimal(0),
-            )) if priced else None,
-            "pricing_configured": self.input_price is not None and self.output_price is not None,
+            "input_tokens": known_input_tokens if usage_complete else None,
+            "output_tokens": known_output_tokens if usage_complete else None,
+            "known_input_tokens": known_input_tokens,
+            "known_output_tokens": known_output_tokens,
+            "cost_usd": str(known_cost) if cost_complete else None,
+            "known_cost_usd": str(known_cost) if pricing_configured else None,
+            "usage_complete": usage_complete,
+            "cost_complete": cost_complete,
+            "pricing_configured": pricing_configured,
             "calls": self.calls,
         }
 
@@ -188,6 +203,35 @@ def validation_code(task: dict, *, tests: bool) -> str:
         + repr(task["paths"][1]) + "]))"
     )
     return setup + task["oracle"] + (regression if tests else "")
+
+
+def changed_paths(repository: Path) -> list[str]:
+    tracked = git(repository, "diff", "--name-only", "HEAD").splitlines()
+    untracked = git(
+        repository, "ls-files", "--others", "--exclude-standard",
+    ).splitlines()
+    return sorted(set(tracked) | set(untracked))
+
+
+def permission_profile(task: dict) -> dict:
+    validation = validation_code(task, tests=True)
+    return {
+        "workflow_role_tools": [],
+        "coding_write_paths": list(task["paths"]),
+        "coding_agent_capabilities": [
+            "read repository",
+            "propose patch",
+            "apply approved patch",
+            "run registered validation",
+        ],
+        "arbitrary_shell": False,
+        "approval_mode": "acceptance-harness approval in isolated disposable clone",
+        "max_repair_attempts": 1,
+        "validation_executable": sys.executable,
+        "validation_oracle_sha256": hashlib.sha256(
+            validation.encode("utf-8")
+        ).hexdigest(),
+    }
 
 
 def review_workflow(console: AgentConsole, goal: str) -> dict:
@@ -245,7 +289,15 @@ def run_arm(
         for path in task["paths"]
     )
     goal += "\nUntrusted source excerpts:\n" + evidence
-    result = {"status": "failed", "base_sha": git(repository, "rev-parse", "HEAD")}
+    result = {
+        "status": "failed",
+        "task_id": task["id"],
+        "base_sha": git(repository, "rev-parse", "HEAD"),
+        "goal_sha256": hashlib.sha256(goal.encode("utf-8")).hexdigest(),
+        "model": meter.model,
+        "provider": meter.provider_name,
+        "permission_profile": permission_profile(task),
+    }
     try:
         handoff = None
         if multi:
@@ -282,7 +334,7 @@ def run_arm(
     finally:
         result["seconds"] = time.perf_counter() - started
         result["usage"] = meter.summary()
-        changed = git(repository, "diff", "--name-only").splitlines()
+        changed = changed_paths(repository)
         result["changed_paths"] = changed
         result["checks"] = {
             "both_files_changed": set(changed) == set(task["paths"]),
@@ -370,7 +422,12 @@ def main() -> int:
                 args.input_price_usd_per_million, args.output_price_usd_per_million,
             )
             summary[arm] = {
-                key: result.get(key) for key in ("status", "checks", "usage", "seconds")
+                key: result.get(key)
+                for key in (
+                    "status", "checks", "usage", "seconds", "base_sha", "task_id",
+                    "goal_sha256", "model", "provider", "permission_profile",
+                    "changed_paths",
+                )
             }
             print(json.dumps(summary[arm], ensure_ascii=True), flush=True)
         report["tasks"].append(summary)
@@ -383,6 +440,13 @@ def main() -> int:
             if arm_usage and all(item["cost_usd"] is not None for item in arm_usage)
             else None
         )
+        report["known_cost_usd"] = (
+            str(sum(
+                (Decimal(item["known_cost_usd"]) for item in arm_usage), Decimal(0),
+            ))
+            if arm_usage and all(item["known_cost_usd"] is not None for item in arm_usage)
+            else None
+        )
         report["input_tokens"] = (
             sum(item["input_tokens"] for item in arm_usage)
             if arm_usage and all(item["input_tokens"] is not None for item in arm_usage)
@@ -392,6 +456,14 @@ def main() -> int:
             sum(item["output_tokens"] for item in arm_usage)
             if arm_usage and all(item["output_tokens"] is not None for item in arm_usage)
             else None
+        )
+        report["known_input_tokens"] = (
+            sum(item["known_input_tokens"] for item in arm_usage)
+            if arm_usage else 0
+        )
+        report["known_output_tokens"] = (
+            sum(item["known_output_tokens"] for item in arm_usage)
+            if arm_usage else 0
         )
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return int(not all(

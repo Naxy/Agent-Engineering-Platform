@@ -2,6 +2,8 @@
 
 Status: active under [Issue #194](https://github.com/Naxy/Agent-Engineering-Platform/issues/194).
 Parent: [Issue #185 — V1.2 Multi-Agent Engineering](https://github.com/Naxy/Agent-Engineering-Platform/issues/185).
+Offline product integration: merged in [PR #195](https://github.com/Naxy/Agent-Engineering-Platform/pull/195), main baseline `a409a19`.
+Current offline hardening branch: `codex/m8-4-evidence-accounting-hardening`.
 
 ## Goal
 
@@ -11,7 +13,7 @@ This is a product acceptance gate, not a count of Agent roles or successful work
 
 ## Existing live evidence — incomplete
 
-Historical evidence and artifacts are preserved in Draft [PR #186](https://github.com/Naxy/Agent-Engineering-Platform/pull/186). The recorded run contains 15 completed provider requests and one request that started but did not complete. The partial outcomes were:
+Historical evidence and artifacts are preserved in closed Draft [PR #186](https://github.com/Naxy/Agent-Engineering-Platform/pull/186). The recorded run contains 15 completed provider requests and one request that started but did not complete. The partial outcomes were:
 
 - Single-Agent arm: both tasks failed the required validation after the bounded repair attempt.
 - Multi-Agent arm: one task reached Reviewer `needs_rework`; the other reached Reviewer `ready` and produced an approved Coding Agent plan, but patch generation was interrupted.
@@ -20,26 +22,34 @@ Historical evidence and artifacts are preserved in Draft [PR #186](https://githu
 
 Jon explicitly stopped further live model calls because of quota. This remains a hard boundary. Continue all offline preparation and deterministic verification; do not resume live provider requests while that stop remains in effect.
 
-## Work in this slice
+## M8.4 offline product integration — PR #195
 
-1. Port Workflow role-result contracts, Planner/Engineer/Reviewer orchestration and Reviewer-to-Coding-Agent intake from historical PR #186 onto current main. Do not copy its superseded M8.1–M8.3 implementation; use current `RoleResultContract`, `RoleRetryPolicy` and fencing/evidence APIs.
-2. Keep all role instructions and contracts host-owned. Structured outputs are validated before DAG commit. Reviewer handoff must be terminal, successful, conflict-free and explicitly `ready`.
-3. Coding Agent intake stores workflow provenance as untrusted repository context. It must not grant write scopes, bypass explicit approval, alter validation profiles or invoke arbitrary shell.
-4. Enable bounded retry only for tool-free engineering roles. Tool-enabled roles are not marked replay-safe, to avoid repeating side effects after provider failures.
-5. Harden the real-repository comparison harness: immutable base SHA, isolated clones, same goal/model/permissions/validation per arm, bounded per-arm request counts, exact changed-path oracle, complete result persistence and interruption-safe reporting.
-6. Record provider-reported input/output tokens, per-call latency, total latency and USD cost when both token prices are explicitly supplied. If price or usage is missing, cost remains null/unknown. The harness must never invent prices.
-7. Run deterministic provider tests and the Windows/Chrome product journey without external model calls. Verify that credentials are not inherited by generated-code subprocesses.
+PR #195 merged the Workflow role contract and Planner/Engineer/Reviewer experience, terminal Reviewer → Coding Agent handoff, workflow/run UI and isolated two-task comparison harness onto current M8.3 main. It passed exact-head Python Quality (1037 passed / 15 skipped, Ruff clean), Spring Host Quality and Windows Coding Agent Acceptance.
+
+Important boundaries:
+- Role contracts are host-derived from the saved workflow version and validated before DAG commit.
+- Transient retries are enabled only for tool-free engineering roles; provider errors are mapped into the host-owned retry policy.
+- Coding handoff provenance is stored as untrusted context and does not grant write scopes or bypass M7 approval/validation.
+- Comparison arms use separate disposable clones, the same base SHA, goal, model, write paths and validation oracle.
+- Per-arm request counts are bounded. Token prices are optional; cost remains null if prices or provider usage are unavailable.
+
+## Current hardening slice
+
+1. Preserve known per-call token and USD usage when another call is interrupted; report complete totals as null while exposing known partial totals separately.
+2. Include staged, unstaged and untracked non-ignored files in changed-path checks so new files cannot evade the approved-path oracle.
+3. Record explicit role tool scopes, Coding Agent write paths, approval mode, repair limit and a hash of the fixed validation oracle in each arm result.
+4. Add deterministic offline tests for partial usage, interrupted calls, exact changed-path detection and permission evidence.
+5. Keep Windows/Chrome product journey and installed-package acceptance green.
 
 ## Comparison protocol
 
 For each task, record:
-
-- task ID, goal, immutable base SHA and repository identity;
-- model/provider identity, prompt/version, host role assignments and allowed tools;
-- approved write paths, patch/repair limit and validation command/oracle;
+- task ID, goal hash, immutable base SHA and repository identity;
+- model/provider identity, host role assignments, tool scopes and permission profile;
+- approved write paths, patch/repair limit and validation oracle hash;
 - Single-Agent and Multi-Agent status, changed paths, validation exit codes and test results;
-- retry/takeover path, Reviewer disposition, human Coding Agent approval and final result;
-- request count, input/output tokens, per-call and end-to-end latency, USD cost or explicit unknown;
+- retry/takeover path, Reviewer disposition, Coding Agent approval and final result;
+- request count, known and complete input/output tokens, per-call and end-to-end latency, known and complete USD cost;
 - unresolved risks and artifact hashes.
 
 Both arms run in separate disposable clones. No original checkout or production repository is modified. A Multi-Agent result is not considered successful merely because Reviewer says ready; the Coding Agent must apply the approved bounded patch and pass the same validation oracle.
