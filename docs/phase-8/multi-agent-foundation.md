@@ -97,3 +97,18 @@ For a contracted role, the coordinator:
 Roles without a configured contract keep the existing text-result behavior and old registrations without a `contracts` field remain resumable. The initial contract validator intentionally covers bounded top-level object fields; nested JSON Schema, semantic review and automatic role negotiation are not part of M8.1.
 
 See [V1.2 Roadmap](../V1.2_ROADMAP.md) and [M8.1 Role Result Contracts](role-result-contracts.md).
+
+
+## M8.1 completion and M8.2 integration
+
+M8.1 was merged in PR #187 (squash commit `59a7c09`). The exact tested PR head `e0bcab2` passed Python Quality (996 passed / 15 skipped; Ruff clean), Spring Host Quality and Windows Coding Agent Acceptance.
+
+M8.2 adds `EngineeringHandoffCoordinator` over the M8.1 contracts and existing M7 Coding Agent:
+- The host persists a three-stage Planner → Engineer → Reviewer DAG.
+- Planner publishes the validated M7 `CodingPlanProposal`, including task dependencies, proposed write scopes and permitted validation profiles.
+- Engineer is a narrow adapter back to `CodingAgentOrchestrator.execute`; it requires a `PlanApproval` that validates against the exact proposal fingerprint. No role gets filesystem, shell, patch applier or validation-runner capabilities directly.
+- Reviewer receives bounded structured execution evidence and returns a recommendation only. It cannot create approval or perform final human disposition.
+- Role contracts and a host handoff policy version are part of the Multi-Agent execution identity.
+- Submission persists the DAG but performs no code write. Resume requires the exact approval; status/report inspection does not execute roles.
+
+Implementation and acceptance are tracked in [Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188) and [M8.2 design](engineering-task-handoff.md).

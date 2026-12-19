@@ -119,6 +119,10 @@ from agent_engineering.durable_coding import (
     CodingRunStatus,
     DurableCodingError,
 )
+from agent_engineering.engineering_handoff import (
+    EngineeringHandoffCoordinator,
+    EngineeringHandoffError,
+)
 from agent_engineering.evaluation import (
     CaseEvaluation,
     EvaluationCase,
@@ -315,6 +319,8 @@ __all__ = [
     "MultiAgentTaskOutcome",
     "RoleResultContract",
     "RoleResultField",
+    "EngineeringHandoffCoordinator",
+    "EngineeringHandoffError",
     "TaskAssignment",
     "MultiAgentHostJsonAdapter",
     "MultiAgentHostPrincipal",

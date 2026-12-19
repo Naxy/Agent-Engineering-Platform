@@ -4,8 +4,8 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
-- 当前远端 main：`4aaeadd`；PR #184 已合并，M7 / V1.1 Coding Agent 退出。项目章程 V3.0、原始 180 天 M1–M6 与 V1.1–V1.5 顺序路线均已生效。
-- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M7 / V1.1 已由 PR #184 合并退出。M8.1 正在独立分支 `codex/m8-1-role-result-contracts` 实现 host-owned structured role result contracts；核心实现提交 `684c9e3`，最新回归测试提交 `678f200`，已增加核心实现、回归测试和阶段文档，尚未执行本地测试。按 Issue #185 约定，GitHub Actions 暂不触发，等待本地测试/授权。
+- 当前远端 main：`59a7c09`；PR #184（M7）和 PR #187（M8.1）均已合并。M7 / V1.1 Coding Agent 与 M8.1 结构化角色结果契约均已退出。项目章程 V3.0、原始 180 天 M1–M6 与 V1.1–V1.5 顺序路线均已生效。
+- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M8.1 已由 PR #187 合并，squash commit `59a7c09`；Python Quality 996 passed / 15 skipped、Ruff 通过，Spring Host Quality 与 Windows Coding Agent Acceptance 均通过。当前进入 M8.2 Engineering Task Decomposition & Handoff（[Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188)），开发分支 `codex/m8-2-engineering-handoff`，已提交初版 Planner → approved Engineer → Reviewer 持久化交接协调器和回归测试，正在继续实现与验收。
 
 ## 当前项目状态（权威快照）
 
@@ -21,7 +21,7 @@
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
 | M6 / V1.0 产品基线 | 已完成（用户确认目标环境验收） | #169–#176 已合并，统一 RC `28e1559` 已通过 CI；Windows/Chrome 与本机部署回滚已完成，M6 总验收和 #168 已关闭。证据见 [M6 验收记录](m6-product-acceptance.md)。 |
 | M7 / V1.1 Coding Agent | 已完成并合并 | PR #184 于 2026-12-19 合并，merge commit `4aaeadd`；Windows 目标环境 pytest 994 passed / 8 skipped，Ruff 和两任务 Chrome 产品验收通过。 |
-| M8 / V1.2 Multi-Agent Engineering | M8.1 实现中 | Issue #185 已建立。当前切片为 host-owned 结构化角色结果契约，结果在写入 DAG 前校验、契约随注册输入持久化并参与 execution ID 绑定；保留无契约旧角色路径。当前分支 `codex/m8-1-role-result-contracts`，尚未运行测试。 |
+| M8 / V1.2 Multi-Agent Engineering | M8.2 实现中 | M8.1 已由 PR #187 合并；三个 CI 工作流通过。M8.2 由 Issue #188 跟踪，初版 `EngineeringHandoffCoordinator` 已将 M7 Coding Agent 计划接入持久化 Planner → Engineer → Reviewer DAG；Engineer 只能在精确 PlanApproval 校验后调用 M7 执行器，Reviewer 仅提交建议，最终处置仍归人工。当前分支 `codex/m8-2-engineering-handoff`，自动化测试待执行。 |
 
 
 ## M7.4 统一交付体验（2026-12-19，已合并至 main）

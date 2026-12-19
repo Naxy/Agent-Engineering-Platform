@@ -8,8 +8,8 @@
 ## 当前交付
 
 V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 天 M1–M6 路线永久保留。
-当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.1_ROADMAP.md](V1.1_ROADMAP.md)。
-当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1 已由 PR #184 合并退出。M8 总任务 #185，当前先完成 M8.1 host-owned structured role result contracts，再依次推进 M8.2–M8.4。M9–M11 仍是顺序长期路线，不并行启动。
+当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.2_ROADMAP.md](V1.2_ROADMAP.md)。
+当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1 已由 PR #184 合并退出，M8.1 已由 PR #187 合并退出。M8 总任务 #185；当前执行 M8.2 Engineering Task Decomposition & Handoff（Issue #188），在 M8.1 host-owned contracts 之上接入 M7 Coding Agent 审批边界与持久化 Planner → Engineer → Reviewer 交接。M8.3–M8.4 和 M9–M11 仍按路线顺序推进，不并行启动。
 
 ## Mandatory startup
 
@@ -56,7 +56,11 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-M7 exited through [PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184), merged as `4aaeadd`. Jon authorized the sequential M8 start, recorded in [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185). M8.1 is underway on `codex/m8-1-role-result-contracts` (host-owned contract implementation, recovery binding, expanded regression tests and V1.2 phase documentation are committed): host-owned structured role result contracts are validated before DAG result commit, persisted with immutable registration inputs and execution ID binding, and omitted for legacy unstructured roles. Regression tests and phase docs are being added. Do not trigger GitHub Actions until authorized by the M8 issue; do not merge main or start M9.
+M8.1 exited through [PR #187](https://github.com/Naxy/Agent-Engineering-Platform/pull/187), squash-merged to main as `59a7c09`. Exact-head verification on `e0bcab2`: Python Quality 996 passed / 15 skipped and Ruff passed; Spring Host Quality and Windows Coding Agent Acceptance both passed.
+
+M8.2 is now active on `codex/m8-2-engineering-handoff`, tracked by [Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188). Initial implementation adds `EngineeringHandoffCoordinator`: it persists a Planner → Engineer → Reviewer DAG; the Planner publishes the exact M7 CodingPlanProposal; Engineer delegates back to the existing M7 CodingAgentOrchestrator only after `PlanApproval` is validated against the exact proposal fingerprint; Reviewer consumes bounded execution evidence and can recommend but cannot approve or disposition. Host policy version and M8.1 role contracts participate in execution identity. Regression tests cover submit-without-write, approval gate, mismatched approval and fail-closed reviewer contract.
+
+Next: finish M8.2 host API/report integration, add recovery and authorization tests, run full Python/Spring/Windows acceptance, review and merge. Keep M8.3 and M9 deferred.
 
 ## Autonomous execution rules
 
