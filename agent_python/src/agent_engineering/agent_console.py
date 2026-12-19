@@ -907,8 +907,21 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 if console.coding_tasks is None:
                     self._json(503, {"error": "Coding Agent task intake is not configured."})
                 else:
-                    body = self._body({"goal"})
-                    self._json(201, console.coding_tasks.submit(body["goal"]))
+                    source_fields = {"workflow_id", "workflow_run_id", "workflow_step_id"}
+                    body = self._body({"goal"}, optional=source_fields)
+                    supplied = source_fields & body.keys()
+                    if supplied and supplied != source_fields:
+                        raise ValueError("all three engineering handoff identifiers are required")
+                    if supplied:
+                        handoff = console.workflows.coding_handoff(
+                            body["workflow_id"], body["workflow_run_id"], body["workflow_step_id"],
+                        )
+                        result = console.coding_tasks.submit(
+                            body["goal"], engineering_handoff=handoff,
+                        )
+                    else:
+                        result = console.coding_tasks.submit(body["goal"])
+                    self._json(201, result)
             elif coding_approval and self.command == "POST":
                 if console.coding_tasks is None:
                     self._json(503, {"error": "Coding Agent task intake is not configured."})

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -448,3 +449,73 @@ def test_console_recovers_after_process_exits_between_patch_and_journal(tmp_path
     assert result["report"]["changed_paths"] == ["src/app.py"]
     assert result["report"]["applied_patches"][0]["recovered"] is True
     assert result["report"]["validation_results"][0]["exit_code"] == 0
+
+
+
+def test_workflow_handoff_coding_intake_is_explicit_and_retains_source(tmp_path):
+    repository, coding = make_console(tmp_path)
+    console = AgentConsole(
+        tmp_path / "console", PlanningProvider, profile="test", coding_tasks=coding,
+    )
+    agent = console.register(name="Reviewer", instructions="Review the evidence.")
+    console.workflows.execute_step = lambda *_: '{"summary":"reviewed","evidence":"source"}'
+    saved = console.workflows.save({
+        "name": "Engineering review",
+        "steps": [{
+            "id": "review", "title": "Inspect code", "agent_id": agent.id,
+            "agent_version": 1, "dependencies": [], "engineering_role": "reviewer",
+            "result_fields": ["summary", "evidence"],
+        }],
+    })
+    run_id = "a" * 32
+    console.workflows.submit(
+        saved["id"], {"goal": "Inspect code", "version": 1, "run_id": run_id},
+    )
+    console.workflows.resume_next()
+    with ConsoleServer(0, console) as server:
+        address = f"http://127.0.0.1:{server.server_port}"
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            with urlopen(address + "/runs", timeout=5) as response:
+                page = response.read().decode()
+                token = re.search(r'const CONSOLE_TOKEN="([a-f0-9]{64})"', page)[1]
+            body = {
+                "goal": "Change the application value.",
+                "workflow_id": saved["id"], "workflow_run_id": run_id, "workflow_step_id": "review",
+            }
+
+            def submit(payload, *, authenticated=True):
+                return urlopen(Request(
+                    address + "/api/coding-runs", data=json.dumps(payload).encode(), method="POST",
+                    headers={"Content-Type": "application/json",
+                             **({"X-Console-Token": token} if authenticated else {})},
+                ), timeout=10)
+
+            with pytest.raises(HTTPError) as denied:
+                submit(body, authenticated=False)
+            assert denied.value.code == 403
+            with pytest.raises(HTTPError) as invalid:
+                submit({"goal": body["goal"], "workflow_id": saved["id"]})
+            assert invalid.value.code == 400
+            with pytest.raises(HTTPError) as forged:
+                submit({**body, "workflow_step_id": "missing"})
+            assert forged.value.code == 404
+            assert coding.list()["runs"] == []
+            with submit(body) as response:
+                assert response.status == 201
+                created = json.load(response)
+            detail = coding.detail(created["id"])
+            assert detail["status"] == "awaiting_approval"
+            assert detail["engineering_handoff"]["workflow_run_id"] == run_id
+            assert "output" not in detail["engineering_handoff"]
+            proposal = asyncio.run(coding.host.load_proposal(created["id"]))
+            context = json.loads(proposal.request.repository_context)
+            assert context["engineering_handoff_untrusted_data"]["output"] == (
+                '{"evidence":"source","summary":"reviewed"}'
+            )
+            assert coding.host.dispatcher.queue.load(created["id"]) is None
+            assert (repository / "src/app.py").read_text() == "value = 1\n"
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)

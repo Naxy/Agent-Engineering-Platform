@@ -173,3 +173,46 @@ def test_workflow_structured_handoff_uses_saved_version_and_gates_dependency(tmp
         assert "required text fields" in result["steps"][0]["failure"]
         assert result["steps"][0]["output"] is None
         assert len(calls) == 1
+
+
+
+def test_engineering_reviewer_handoff_requires_successful_terminal_role(tmp_path):
+    agent_id = uuid4().hex
+    calls = []
+
+    def lookup(_agent_id, _version):
+        return {"name": "Engineering role"}
+
+    def execute(_agent, goal, dependencies):
+        calls.append((goal, dict(dependencies)))
+        return '{"summary":"reviewed","evidence":"source"}'
+
+    console = WorkflowConsole(tmp_path / "workflow.sqlite", lookup, execute)
+    planner = {
+        "id": "plan", "title": "Plan the work", "agent_id": agent_id, "agent_version": 1,
+        "dependencies": [], "engineering_role": "planner", "instructions": "Inspect the change",
+        "acceptance_criteria": ["Identify the source"], "result_fields": ["summary", "evidence"],
+    }
+    reviewer = {
+        **planner, "id": "review", "title": "Review the plan", "dependencies": ["plan"],
+        "engineering_role": "reviewer",
+    }
+    saved = console.save({"name": "Engineering review", "steps": [planner, reviewer]})
+    run_id = uuid4().hex
+    console.submit(saved["id"], {"goal": "Inspect a repository", "version": 1, "run_id": run_id})
+    with pytest.raises(WorkflowConflict, match="terminal Reviewer"):
+        console.coding_handoff(saved["id"], run_id, "review")
+    assert console.resume_next()
+    assert console.run(saved["id"], run_id)["status"] == "succeeded"
+    with pytest.raises(WorkflowConflict, match="terminal Reviewer"):
+        console.coding_handoff(saved["id"], run_id, "plan")
+    source = console.coding_handoff(saved["id"], run_id, "review")
+    assert source["workflow_run_id"] == run_id
+    assert source["workflow_version"] == 1
+    assert source["step_id"] == "review"
+    assert source["output"] == '{"evidence":"source","summary":"reviewed"}'
+    assert len(source["output_sha256"]) == 64
+    assert "Engineering role: planner" in calls[0][0]
+    assert "Instructions: Inspect the change" in calls[0][0]
+    assert "Identify the source" in calls[0][0]
+    assert calls[1][1] == {"plan": source["output"]}

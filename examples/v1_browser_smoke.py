@@ -42,7 +42,10 @@ class BrowserSmokeProvider:
             if "Required handoff:" in prompt_context:
                 content = (
                     "Malformed handoff" if "Exercise malformed handoff" in prompt_context
-                    else json.dumps({"summary": content, "evidence": tool_results[-1]})
+                    else json.dumps({
+                        "summary": content + " Context: " + prompt_context,
+                        "evidence": tool_results[-1],
+                    })
                 )
             else:
                 content += " Context: " + prompt_context
@@ -336,10 +339,17 @@ def _workflow_journey(
     page.locator(".title").nth(0).fill("Inspect inventory")
     page.locator(".dependencies").nth(0).fill("")
     page.locator(".result-fields").nth(0).fill("summary, evidence")
+    page.locator(".engineering-role").nth(0).select_option("engineer")
+    page.locator(".instructions").nth(0).fill("Check inventory for the release evidence.")
+    page.locator(".criteria").nth(0).fill("Record SKU availability.")
     page.locator("#add-step").click()
     page.locator(".agent").nth(1).select_option(f"{knowledge_agent}:1")
     page.locator(".title").nth(1).fill("Verify release policy")
     page.locator(".dependencies").nth(1).fill("step1")
+    page.locator(".engineering-role").nth(1).select_option("reviewer")
+    page.locator(".instructions").nth(1).fill("Review inventory and release policy evidence.")
+    page.locator(".criteria").nth(1).fill("Include the release policy and upstream availability.")
+    page.locator(".result-fields").nth(1).fill("summary, evidence")
     page.locator("#save").click()
     page.locator("#saved option").filter(
         has_text="M6-E Cross-Agent Release Workflow",
@@ -357,7 +367,7 @@ def _workflow_journey(
     trace = page.locator("#trace-spans").inner_text()
     if not trace.strip() or "No trace spans" in trace:
         raise RuntimeError("Workflow trace was not rendered in the browser")
-    page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").wait_for()
+    page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").first.wait_for()
     page.locator("#history button").filter(has_text="succeeded").wait_for()
 
     page.locator("#goal").fill("Exercise malformed handoff")
@@ -373,7 +383,27 @@ def _workflow_journey(
     page.locator("#history button").filter(has_text="failed").wait_for()
     page.locator("#history button").filter(has_text="succeeded").click()
     page.locator("#run-status").filter(has_text="succeeded").wait_for()
-    page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").wait_for()
+    page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").first.wait_for()
+    page.get_by_label("Coding Agent goal").fill(
+        "Update the application and settings based on the reviewed engineering evidence."
+    )
+    page.get_by_role("button", name="Create Coding Agent plan from review").click()
+    page.get_by_text("Plan created:").wait_for(timeout=15_000)
+    page.get_by_role("link", name="Open Runs").click()
+    page.locator("#runs tr[data-run]").filter(has_text="awaiting_approval").first.wait_for()
+    page.locator("#runs tr[data-run]").filter(has_text="awaiting_approval").first.click()
+    page.locator("#coding-approval").get_by_text("Engineering handoff:").wait_for()
+    handoff_detail = json.loads(page.locator("#detail").inner_text())
+    source = handoff_detail.get("engineering_handoff", {})
+    if (
+        handoff_detail["status"] != "awaiting_approval"
+        or source.get("step_id") != "step2"
+        or source.get("workflow_version") != 1
+        or not source.get("output_sha256")
+    ):
+        raise RuntimeError("Coding plan did not retain the explicit Reviewer handoff")
+    page.get_by_role("button", name="Reject plan").click()
+    page.locator("#detail-status").filter(has_text="rejected").wait_for()
     return final
 
 
@@ -710,6 +740,7 @@ def main() -> int:
                 )
                 report["checks"]["multi_agent_workflow_and_trace"] = True
                 report["checks"]["structured_handoff_and_dependency_blocking"] = True
+                report["checks"]["reviewer_to_coding_approval"] = True
                 report["workflow_result"] = workflow_result
 
                 _coding_cancellation_journey(page, base_url)

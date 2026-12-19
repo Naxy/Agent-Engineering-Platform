@@ -28,6 +28,7 @@ from agent_engineering.tracing import SQLiteTraceStore
 
 _IDENTIFIER = re.compile(r"[a-f0-9]{32}")
 _STEP_ID = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}")
+_ENGINEERING_ROLES = {"planner", "engineer", "tester", "reviewer"}
 
 
 class WorkflowConflict(ValueError):
@@ -48,6 +49,7 @@ class _StepAgent:
     workflow_run_id: str
     budget_database: Path
     result_fields: tuple[str, ...] = ()
+    engineering_role: str | None = None
 
     def _execute(self, task: Task, dependencies: Mapping[str, str]) -> str:
         step_goal = (
@@ -55,6 +57,10 @@ class _StepAgent:
             f"Step: {task.title}\n"
             f"Instructions: {task.description}"
         )
+        if self.engineering_role:
+            step_goal += f"\nEngineering role: {self.engineering_role}"
+        if task.acceptance_criteria:
+            step_goal += "\nAcceptance criteria:\n" + "\n".join(task.acceptance_criteria)
         if self.result_fields:
             step_goal += "\n\nRequired handoff: " + role_result_instruction(self.result_fields)
         run_id = hashlib.sha256(
@@ -148,13 +154,23 @@ class WorkflowConsole:
         for raw in raw_steps:
             required = {"id", "title", "agent_id", "agent_version", "dependencies"}
             if not isinstance(raw, dict) or not required <= raw.keys() <= required | {
-                "result_fields",
+                "result_fields", "engineering_role", "instructions", "acceptance_criteria",
             }:
                 raise ValueError("invalid step fields")
             result_fields = raw.get("result_fields", [])
             if not isinstance(result_fields, list):
                 raise ValueError("result_fields must be an array")
             validate_role_result_fields(tuple(result_fields))
+            role = raw.get("engineering_role")
+            if role is not None and (not isinstance(role, str) or role not in _ENGINEERING_ROLES):
+                raise ValueError("invalid engineering role")
+            instructions = raw.get("instructions")
+            if instructions is not None:
+                instructions = _text(instructions, 1500)
+            criteria = raw.get("acceptance_criteria", [])
+            if not isinstance(criteria, list) or len(criteria) > 8:
+                raise ValueError("acceptance criteria must be an array with up to 8 entries")
+            criteria = [_text(item, 300) for item in criteria]
             step_id = _text(raw["id"], 32)
             if not _STEP_ID.fullmatch(step_id):
                 raise ValueError("step ID must begin with a letter and use letters, digits, - or _")
@@ -174,6 +190,12 @@ class WorkflowConsole:
             })
             if result_fields:
                 steps[-1]["result_fields"] = result_fields
+            if role is not None:
+                steps[-1]["engineering_role"] = role
+            if instructions is not None:
+                steps[-1]["instructions"] = instructions
+            if criteria:
+                steps[-1]["acceptance_criteria"] = criteria
         self._plan("validate", name, steps)
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -225,8 +247,10 @@ class WorkflowConsole:
     @staticmethod
     def _plan(run_id: str, goal: str, steps: list[dict]) -> TaskPlan:
         return TaskPlan(run_id, goal, tuple(
-            Task(step["id"], step["title"], step["title"], tuple(step["dependencies"]))
-            for step in steps
+            Task(
+                step["id"], step["title"], step.get("instructions", step["title"]),
+                tuple(step["dependencies"]), tuple(step.get("acceptance_criteria", [])),
+            ) for step in steps
         ))
 
     def _view(self, row: sqlite3.Row, *, detail: bool = True) -> dict:
@@ -253,8 +277,9 @@ class WorkflowConsole:
                 "output": outcome.result if outcome else None,
                 "failure": outcome.error if outcome else None,
             })
-            if step.get("result_fields"):
-                steps[-1]["result_fields"] = step["result_fields"]
+            for key in ("result_fields", "engineering_role", "instructions", "acceptance_criteria"):
+                if step.get(key):
+                    steps[-1][key] = step[key]
         prerequisites = {item for step in steps for item in step["dependencies"]}
         return {
             **summary, "goal": row["goal"], "steps": steps,
@@ -269,6 +294,30 @@ class WorkflowConsole:
         if row is None:
             raise KeyError(run_id)
         return self._view(row)
+
+    def coding_handoff(self, workflow_id: str, run_id: str, step_id: str) -> dict:
+        """Read an eligible committed Reviewer output for explicit Coding Agent intake."""
+        run = self.run(workflow_id, run_id)
+        step = next((item for item in run["steps"] if item["id"] == step_id), None)
+        if step is None:
+            raise KeyError(step_id)
+        if (
+            run["status"] != "succeeded" or step["status"] != "completed"
+            or step.get("engineering_role") != "reviewer" or not step.get("result_fields")
+            or step_id not in run["results"]
+        ):
+            raise WorkflowConflict("Coding intake requires a completed terminal Reviewer handoff.")
+        output = step["output"]
+        if len(output) > 4000:
+            raise ValueError("Reviewer handoff exceeds 4000 characters; submit a shorter review.")
+        validate_role_result(output, tuple(step["result_fields"]))
+        return {
+            "workflow_id": workflow_id, "workflow_run_id": run_id,
+            "workflow_version": run["version"], "execution_id": run["execution_id"],
+            "step_id": step_id, "agent": step["agent"], "agent_version": step["agent_version"],
+            "output_sha256": hashlib.sha256(output.encode("utf-8")).hexdigest(),
+            "output": output,
+        }
 
     def history(self, workflow_id: str) -> list[dict]:
         with closing(self._connect()) as db:
@@ -291,6 +340,7 @@ class WorkflowConsole:
             step["id"]: _StepAgent(
                 step["agent"], row["goal"], self.execute_step, row["id"],
                 self.execution_database, tuple(step.get("result_fields", [])),
+                step.get("engineering_role"),
             ) for step in steps
         }
         coordinator = MultiAgentCoordinator(
