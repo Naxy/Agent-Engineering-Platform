@@ -4,8 +4,8 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
-- 当前远端 main：`59a7c09`；PR #184（M7）和 PR #187（M8.1）均已合并。M7 / V1.1 Coding Agent 与 M8.1 结构化角色结果契约均已退出。项目章程 V3.0、原始 180 天 M1–M6 与 V1.1–V1.5 顺序路线均已生效。
-- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M8.1 已由 PR #187 合并，squash commit `59a7c09`；Python Quality 996 passed / 15 skipped、Ruff 通过，Spring Host Quality 与 Windows Coding Agent Acceptance 均通过。当前进入 M8.2 Engineering Task Decomposition & Handoff（[Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188)），开发分支 `codex/m8-2-engineering-handoff`，已提交初版 Planner → approved Engineer → Reviewer 持久化交接协调器和回归测试，正在继续实现与验收。
+- 当前远端 main：`bfb790c`；PR #184（M7）和 PR #187（M8.1）均已合并，M8.2 初版 `EngineeringHandoffCoordinator` 已随 squash 提交 `bfb790c` 进入 main。M7 / V1.1 Coding Agent 与 M8.1 结构化角色结果契约均已退出。项目章程 V3.0、原始 180 天 M1–M6 与 V1.1–V1.5 顺序路线均已生效。
+- 当前目标：V1.2 / M8 Multi-Agent Engineering（[Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M8.1 已由 PR #187 合并，squash commit `59a7c09`；Python Quality 996 passed / 15 skipped、Ruff 通过，Spring Host Quality 与 Windows Coding Agent Acceptance 均通过。当前进入 M8.2 Engineering Task Decomposition & Handoff（[Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188)）。初版 Planner → approved Engineer → Reviewer 持久化交接协调器和回归测试已随 squash 提交 `bfb790c` 合入 main，分支 `codex/m8-2-engineering-handoff` 内容与 main 一致；下一增量分支 `codex/m8-2-per-task-engineering-roles` 尚无独有提交。2026-12-19 本地全量验收（Windows 10、Python 3.14.10、Ruff 0.17.6）：精确受测 SHA `bfb790c` 下 `python -m pytest -q --tb=no` 998 passed / 19 skipped / 0 failed（319.38 s；跳过为 Java JDK 1、预载 Alpine 镜像 10、MCP 未安装 5、符号链接权限 3），`python -m ruff check .` 通过；M8.2 专项 `tests/test_engineering_handoff.py` 6 项全部通过。
 
 ## 当前项目状态（权威快照）
 
@@ -21,7 +21,7 @@
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
 | M6 / V1.0 产品基线 | 已完成（用户确认目标环境验收） | #169–#176 已合并，统一 RC `28e1559` 已通过 CI；Windows/Chrome 与本机部署回滚已完成，M6 总验收和 #168 已关闭。证据见 [M6 验收记录](m6-product-acceptance.md)。 |
 | M7 / V1.1 Coding Agent | 已完成并合并 | PR #184 于 2026-12-19 合并，merge commit `4aaeadd`；Windows 目标环境 pytest 994 passed / 8 skipped，Ruff 和两任务 Chrome 产品验收通过。 |
-| M8 / V1.2 Multi-Agent Engineering | M8.2 实现中 | M8.1 已由 PR #187 合并；三个 CI 工作流通过。M8.2 由 Issue #188 跟踪，初版 `EngineeringHandoffCoordinator` 已将 M7 Coding Agent 计划接入持久化 Planner → Engineer → Reviewer DAG；Engineer 只能在精确 PlanApproval 校验后调用 M7 执行器，Reviewer 仅提交建议，最终处置仍归人工。当前分支 `codex/m8-2-engineering-handoff`，自动化测试待执行。 |
+| M8 / V1.2 Multi-Agent Engineering | M8.2 实现中 | M8.1 已由 PR #187 合并；三个 CI 工作流通过。M8.2 由 Issue #188 跟踪，初版 `EngineeringHandoffCoordinator` 已将 M7 Coding Agent 计划接入持久化 Planner → Engineer → Reviewer DAG；Engineer 只能在精确 PlanApproval 校验后调用 M7 执行器，Reviewer 仅提交建议，最终处置仍归人工。初版已随 squash 提交 `bfb790c` 进入 main；`bfb790c` 本地全量 998 passed / 19 skipped / 0 failed、Ruff 通过（2026-12-19，Windows）；下一增量分支 `codex/m8-2-per-task-engineering-roles`。 |
 
 
 ## M7.4 统一交付体验（2026-12-19，已合并至 main）
@@ -132,7 +132,7 @@
 
 | ID | 项目 | 级别 | 处理方式 |
 | --- | --- | --- | --- |
-| TD-11.1-F-ORDER | 预算生命周期审计排序是否依赖 SQLite 隐式 rowid；核对显式顺序字段、VACUUM 与重开回归 | 待核实，预置 P1 | 先查当前 main 和相关测试；若已解决则关闭并附证据，否则安排最小修复 PR |
+| TD-11.1-F-ORDER | 预算生命周期审计排序是否依赖 SQLite 隐式 rowid；核对显式顺序字段、VACUUM 与重开回归 | 已核实（2026-12-19，main `bfb790c`），预置 P1 | 生命周期审计已有显式 `sequence INTEGER PRIMARY KEY AUTOINCREMENT` 与 `ORDER BY sequence`；但 `agent_python/src/agent_engineering/budget_operations.py` 逐出对账仍用 `ORDER BY rowid`（限定单 reservation），且 VACUUM/重开回归测试缺失。保持 P1，安排最小修复 PR |
 | TD-PLATFORM-CODING-E2E | Coding Agent 真实仓库端到端产品验收 | P1 | 本地验收通过，证据见 [M3 交付报告](m3-delivery.md) |
 | TD-MULTIAGENT-E2E | Multi-Agent 复杂任务协作与单 Agent 基线比较 | P1 | 纳入 M4 产品化里程碑 |
 | TD-PLATFORM-REGISTRY-UI | Agent Registry、统一 API 和管理界面缺口评估 | P1 | 纳入 M5 产品化路线，按真实场景拆分 |
