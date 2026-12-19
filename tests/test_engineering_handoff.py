@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -25,6 +26,7 @@ from agent_engineering.task_planning import Task, TaskPlan
 class _CodingOrchestrator:
     def __init__(self):
         self.calls = []
+        self.validation_runner = _ValidationRunner()
 
     @staticmethod
     def _validate_approval(proposal, approval):
@@ -32,7 +34,8 @@ class _CodingOrchestrator:
             raise ValueError("approval fingerprint mismatch")
 
     def execute(self, proposal, approval):
-        self.calls.append((proposal.fingerprint, approval.approved_by))
+        task_id = proposal.plan.tasks[0].task_id
+        self.calls.append((task_id, approval.approved_by))
         return CodingRunReport(
             plan_id=proposal.plan.plan_id,
             plan_fingerprint=proposal.fingerprint,
@@ -42,8 +45,17 @@ class _CodingOrchestrator:
             applied_patches=(),
             validation_results=(),
             skipped_validation_profiles=(),
-            changed_paths=("src/feature.py",),
+            changed_paths=(f"changed/{task_id}.py",),
         )
+
+
+class _ValidationRunner:
+    def __init__(self):
+        self.calls = []
+
+    def run(self, profile_name, *, proposal, approval):
+        self.calls.append((profile_name, proposal.fingerprint, approval.approved_by))
+        return SimpleNamespace(profile_name=profile_name, status="passed")
 
 
 class _Reviewer:
@@ -55,9 +67,16 @@ class _Reviewer:
         self.calls.append((task.task_id, tuple(sorted(dependencies))))
         if self.invalid:
             return '{"decision":"recommend_acceptance"}'
-        engineer = json.loads(dependencies["engineering_execution"])
+        validation = json.loads(dependencies["validation_handoff"])
+        assert validation["status"] == "succeeded"
+        engineer_results = [
+            json.loads(value)
+            for key, value in dependencies.items()
+            if key.startswith("engineer__")
+        ]
+        assert {item["task_id"] for item in engineer_results} == {"prepare", "verify"}
         return json.dumps({
-            "proposal_fingerprint": engineer["proposal_fingerprint"],
+            "proposal_fingerprint": validation["proposal_fingerprint"],
             "decision": "recommend_acceptance",
             "findings": ["Approved-scope implementation completed."],
             "residual_risks": [],
@@ -147,13 +166,29 @@ def test_resume_requires_exact_human_approval_then_runs_planner_engineer_reviewe
     report = coordinator.resume(execution_id, proposal, approval)
 
     assert isinstance(report, MultiAgentReport)
-    assert report.status == "succeeded"
-    assert coding.calls == [(proposal.fingerprint, "human-reviewer")]
+    assert report.status == "succeeded", report.tasks[1].error
+    assert report.tasks[1].error is None, report.tasks[1].error
+    assert coding.calls == [
+        ("prepare", "human-reviewer"),
+        ("verify", "human-reviewer"),
+    ]
+    assert coding.validation_runner.calls == [
+        ("python-quality", proposal.fingerprint, "human-reviewer"),
+    ]
     assert reviewer.calls == [
-        ("engineering_review", ("engineering_execution", "plan_handoff"))
+        (
+            "engineering_review",
+            (
+                "engineer__prepare",
+                "engineer__verify",
+                "plan_handoff",
+                "validation_handoff",
+            ),
+        )
     ]
     planner = json.loads(report.tasks[0].result)
     assert planner["tasks"][1]["dependencies"] == ["prepare"]
+    assert planner["tasks"][1]["assigned_role"] == "engineer"
     assert planner["write_scopes"][0]["paths"] == ["src/feature.py"]
     review = json.loads(report.tasks[-1].result)
     assert review["decision"] == "recommend_acceptance"
@@ -201,9 +236,14 @@ def test_invalid_reviewer_handoff_fails_closed_after_engineering_evidence(tmp_pa
     report = coordinator.resume(execution_id, proposal, _approval(proposal))
 
     assert report.status == "failed"
+    assert report.tasks[1].error is None, report.tasks[1].error
     assert report.tasks[1].status.value == "completed"
-    assert report.tasks[2].status.value == "failed"
-    assert coding.calls == [(proposal.fingerprint, "human-reviewer")]
+    assert report.tasks[2].status.value == "completed"
+    assert report.tasks[-1].status.value == "failed"
+    assert coding.calls == [
+        ("prepare", "human-reviewer"),
+        ("verify", "human-reviewer"),
+    ]
 
 
 def test_restart_with_same_proposal_policy_and_approval_reuses_completed_handoffs(tmp_path):
@@ -220,7 +260,7 @@ def test_restart_with_same_proposal_policy_and_approval_reuses_completed_handoff
     execution_id = first.submit(proposal)
     first_report = first.resume(execution_id, proposal, approval)
     assert first_report.status == "succeeded"
-    assert len(first_coding.calls) == 1
+    assert len(first_coding.calls) == 2
 
     restarted_coding = _CodingOrchestrator()
     restarted = EngineeringHandoffCoordinator(
@@ -251,7 +291,7 @@ def test_changed_host_policy_version_cannot_resume_an_existing_handoff(
     original_id = original.submit(proposal)
 
     monkeypatch.setattr(
-        handoff_module, "_ENGINEERING_HANDOFF_POLICY_VERSION", 2,
+        handoff_module, "_ENGINEERING_HANDOFF_POLICY_VERSION", 3,
     )
     changed_policy = EngineeringHandoffCoordinator(
         SQLiteTaskExecutionStore(database),
@@ -265,3 +305,32 @@ def test_changed_host_policy_version_cannot_resume_an_existing_handoff(
     with pytest.raises(EngineeringHandoffError, match="execution ID"):
         changed_policy.resume(original_id, proposal, approval)
     assert coding.calls == []
+
+
+def test_approved_write_scopes_and_validation_profiles_are_bound_to_execution_id(tmp_path):
+    proposal = _proposal()
+    approval = _approval(proposal)
+    coding = _CodingOrchestrator()
+    coordinator = EngineeringHandoffCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "handoff.sqlite"),
+        coding,
+        _Reviewer(),
+        owner_id="worker",
+    )
+    provisional_id = coordinator.submit(proposal)
+    report = coordinator.resume(provisional_id, proposal, approval)
+
+    narrowed = PlanApproval(
+        plan_id=approval.plan_id,
+        plan_version=approval.plan_version,
+        plan_fingerprint=approval.plan_fingerprint,
+        approved_by=approval.approved_by,
+        approved_at=approval.approved_at,
+        approved_write_scopes=(approval.approved_write_scopes[0],),
+        approved_validation_profiles=(),
+    )
+    with pytest.raises(EngineeringHandoffError, match="approval and host policy"):
+        coordinator.resume(report.execution_id, proposal, narrowed)
+
+    assert len(coding.calls) == 2
+    assert len(coding.validation_runner.calls) == 1
