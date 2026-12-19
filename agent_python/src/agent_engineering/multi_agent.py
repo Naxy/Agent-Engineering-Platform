@@ -624,6 +624,49 @@ class _RoleExecutor:
         return "non_retryable"
 
     @staticmethod
+    def _failure_observation(
+        error: Exception, agent: DelegatedAgent,
+    ) -> RoleModelObservation | None:
+        if isinstance(error, RetryableRoleError):
+            return RoleModelObservation(
+                content="",
+                provider=error.provider or "provider",
+                model=error.model,
+                usage=error.usage,
+                cost_usd=error.cost_usd,
+                cost_estimated=error.cost_estimated,
+            )
+        if isinstance(error, ProviderError):
+            provider = type(agent.provider).__name__ if isinstance(
+                agent, ModelRoleAgent,
+            ) else "provider"
+            model = getattr(agent.provider, "model", None) if isinstance(
+                agent, ModelRoleAgent,
+            ) else None
+            price = (
+                agent.price or (
+                    agent.persistent_budget.price
+                    if agent.persistent_budget is not None else None
+                )
+                if isinstance(agent, ModelRoleAgent) else None
+            )
+            cost = None
+            estimated = None
+            if price is not None and error.usage is not None and error.usage.usage_available:
+                calculated = price.calculate(error.usage)
+                cost = calculated.total_usd
+                estimated = calculated.estimated
+            return RoleModelObservation(
+                content="",
+                provider=provider,
+                model=model if isinstance(model, str) else None,
+                usage=error.usage,
+                cost_usd=cost,
+                cost_estimated=estimated,
+            )
+        return None
+
+    @staticmethod
     def _observation_attributes(
         observation: RoleModelObservation | None,
     ) -> dict[str, str | int | float | bool | None]:
@@ -839,24 +882,7 @@ class _RoleExecutor:
                         "failure_category": category,
                         "duration_ms": max(0.0, (time.perf_counter() - attempt_clock) * 1000),
                         **self._observation_attributes(
-                            RoleModelObservation(
-                                content="",
-                                provider=exc.provider or "provider",
-                                model=exc.model,
-                                usage=exc.usage,
-                                cost_usd=exc.cost_usd,
-                                cost_estimated=exc.cost_estimated,
-                            )
-                            if isinstance(exc, RetryableRoleError)
-                            else RoleModelObservation(
-                                content="",
-                                provider="provider",
-                                model=None,
-                                usage=exc.usage,
-                                cost_usd=None,
-                                cost_estimated=None,
-                            )
-                            if isinstance(exc, ProviderError) else None
+                            self._failure_observation(exc, self.agents[role])
                         ),
                     },
                     started_at=attempt_started_at,
