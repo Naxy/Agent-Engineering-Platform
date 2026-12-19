@@ -545,7 +545,7 @@ def test_role_contract_is_bound_to_execution_and_must_match_after_restart(tmp_pa
     assert replacement_id != execution_id
 
 
-def test_model_role_prompt_includes_host_owned_result_contract():
+def test_model_role_prompt_includes_host_owned_result_contract(tmp_path):
     class Provider:
         def __init__(self):
             self.messages = None
@@ -564,7 +564,7 @@ def test_model_role_prompt_includes_host_owned_result_contract():
         Task("a", "Research", "Find evidence"),
     ))
     coordinator = MultiAgentCoordinator(
-        SQLiteTaskExecutionStore(":memory:"),
+        SQLiteTaskExecutionStore(tmp_path / "model-contract.sqlite"),
         {"researcher": ModelRoleAgent(provider, "Research evidence carefully.")},
         owner_id="worker",
         role_contracts={"researcher": contract},
