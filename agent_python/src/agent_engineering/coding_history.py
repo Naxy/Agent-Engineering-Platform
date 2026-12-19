@@ -124,7 +124,9 @@ class CodingHistory:
                             or report_status not in {"succeeded", "failed"}
                             or not (
                                 report_status == result["status"]
-                                or result["status"] in {"accepted", "human_rejected", "rework_requested"}
+                                or result["status"] in {
+                                    "accepted", "human_rejected", "rework_requested",
+                                }
                             )
                             or any(not isinstance(report.get(key), list) for key in (
                                 "task_outcomes", "changed_paths", "validation_results",
@@ -140,7 +142,10 @@ class CodingHistory:
                         paths = report.get("changed_paths") or []
                         if not all(isinstance(item, str) and len(item) <= 1024 for item in paths):
                             raise ValueError
-                        if not all(isinstance(item, dict) for item in findings + validations + repairs):
+                        if not all(
+                            isinstance(item, dict)
+                            for item in findings + validations + repairs
+                        ):
                             raise ValueError
                         human_rows = db.execute(
                             "SELECT record_json FROM coding_operations WHERE run_id = ? "
