@@ -33,6 +33,17 @@
   <section>
     <h2>Workflow definition</h2>
     <label for="saved">Saved workflows</label><select id="saved"></select>
+    <details>
+      <summary>Generate engineering plan</summary>
+      <form id="engineering-plan">
+        <label>Engineering goal<textarea id="engineering-goal" maxlength="4000" required></textarea></label>
+        <label>Planner Agent<select id="plan-planner" required></select></label>
+        <label>Engineer Agent<select id="plan-engineer" required></select></label>
+        <label>Reviewer Agent<select id="plan-reviewer" required></select></label>
+        <button id="generate-plan" type="submit">Generate editable plan</button>
+        <output id="plan-error" role="alert"></output>
+      </form>
+    </details>
     <form id="definition">
       <label for="name">Workflow name</label><input id="name" maxlength="80" required>
       <div id="steps"></div>
@@ -266,6 +277,35 @@
     }
   }
 
+  byId("engineering-plan").onsubmit = async event => {
+    event.preventDefault();
+    const expected = ++generation;
+    byId("generate-plan").disabled = true;
+    byId("plan-error").textContent = "";
+    try {
+      const roles = Object.fromEntries(["planner", "engineer", "reviewer"].map(role => {
+        const [agent_id, version] = byId("plan-" + role).value.split(":");
+        return [role, {agent_id, agent_version: Number(version)}];
+      }));
+      const draft = await api("/api/workflows/plan", {
+        name: "Engineering collaboration", goal: byId("engineering-goal").value, roles
+      });
+      if (generation !== expected) return;
+      byId("saved").value = "";
+      await selectWorkflow();
+      byId("name").value = draft.name;
+      byId("steps").replaceChildren();
+      nextStep = 1;
+      draft.steps.forEach(step => addStep(step));
+      byId("goal").value = draft.goal;
+      byId("plan-error").textContent = "Review the generated steps, then save the workflow.";
+    } catch (error) {
+      byId("plan-error").textContent = error.message;
+    } finally {
+      byId("generate-plan").disabled = false;
+    }
+  };
+
   byId("saved").onchange = () => selectWorkflow().catch(definitionError);
   byId("add-step").onclick = () => addStep();
   byId("definition").onsubmit = async event => {
@@ -323,6 +363,10 @@
     const registered = await api("/api/agents");
     agents = (await Promise.all(registered.map(agent =>
       api("/api/agents/" + agent.id + "/versions")))).flat();
+    for (const role of ["planner", "engineer", "reviewer"]) {
+      byId("plan-" + role).replaceChildren(new Option("Select an Agent", ""), ...agents.map(agent =>
+        new Option(agent.name + " · v" + agent.version, agent.id + ":" + agent.version)));
+    }
     await refresh();
   }
   initialize().catch(definitionError);

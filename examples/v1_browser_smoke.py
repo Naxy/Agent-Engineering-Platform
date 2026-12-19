@@ -45,6 +45,8 @@ class BrowserSmokeProvider:
                     else json.dumps({
                         "summary": content + " Context: " + prompt_context,
                         "evidence": tool_results[-1],
+                        **({"risks": "No additional evidence supplied."}
+                           if "risks" in prompt_context else {}),
                     })
                 )
             else:
@@ -62,6 +64,21 @@ class BrowserSmokeProvider:
                 payload = json.loads(prompt_context)
             except (TypeError, ValueError):
                 payload = {}
+            if isinstance(payload, dict) and "engineering_goal_untrusted_data" in payload:
+                roles = ("planner", "engineer", "reviewer")
+                tasks = [
+                    {
+                        "id": role, "title": role.title() + " release evidence",
+                        "description": "Inspect the assigned evidence for the release.",
+                        "role": role, "dependencies": [roles[index-1]] if index else [],
+                        "acceptance_criteria": ["Return a bounded evidence handoff."],
+                    }
+                    for index, role in enumerate(roles)
+                ]
+                return Message(
+                    role="assistant", content=json.dumps({"tasks": tasks}),
+                    usage=TokenUsage(input_tokens=12, output_tokens=8),
+                )
             if isinstance(payload, dict) and "goal_untrusted_data" in payload:
                 paths = payload["allowed_write_path_roots"]
                 if "delivery note" in payload["goal_untrusted_data"].lower():
@@ -407,6 +424,38 @@ def _workflow_journey(
     return final
 
 
+def _engineering_plan_journey(
+    page: Page, base_url: str, planner: str, engineer: str, reviewer: str,
+) -> None:
+    page.goto(base_url + "/workflows")
+    page.get_by_text("Generate engineering plan", exact=True).click()
+    page.locator(f'#plan-planner option[value="{planner}:1"]').wait_for(state="attached")
+    page.locator("#engineering-goal").fill("Decompose a release evidence inspection.")
+    page.locator("#plan-planner").select_option(f"{planner}:1")
+    page.locator("#plan-engineer").select_option(f"{engineer}:2")
+    page.locator("#plan-reviewer").select_option(f"{reviewer}:1")
+    page.get_by_role("button", name="Generate editable plan").click()
+    page.get_by_text("Review the generated steps, then save the workflow.").wait_for()
+    roles = [page.locator(".engineering-role").nth(index).input_value() for index in range(3)]
+    if roles != ["planner", "engineer", "reviewer"] or page.locator("#start").is_enabled():
+        raise RuntimeError("Engineering planner did not return an unexecuted role-bound draft")
+    if page.locator("#saved option").filter(has_text="Engineering collaboration").count():
+        raise RuntimeError("Engineering draft was persisted before user review")
+    page.locator("#save").click()
+    page.locator("#saved option").filter(has_text="Engineering collaboration").wait_for(
+        state="attached",
+    )
+    page.locator("#goal").fill("Decompose a release evidence inspection.")
+    page.locator("#start").click()
+    page.locator("#run-status").filter(has_text="succeeded").wait_for(timeout=45_000)
+    page.locator("#outcomes").get_by_text(
+        "Required handoff: summary, evidence, risks",
+    ).first.wait_for()
+    page.locator("#outcomes").get_by_text("Reviewer release evidence").filter(
+        has_text="completed",
+    ).wait_for()
+
+
 def _coding_cancellation_journey(page: Page, base_url: str) -> None:
     page.goto(base_url + "/runs")
     page.locator("#coding-form").wait_for(state="visible", timeout=10_000)
@@ -742,6 +791,10 @@ def main() -> int:
                 report["checks"]["structured_handoff_and_dependency_blocking"] = True
                 report["checks"]["reviewer_to_coding_approval"] = True
                 report["workflow_result"] = workflow_result
+                _engineering_plan_journey(
+                    page, base_url, memory_agent, inventory_agent, knowledge_agent,
+                )
+                report["checks"]["engineering_plan_role_bindings_and_approval"] = True
 
                 _coding_cancellation_journey(page, base_url)
                 report["checks"]["coding_agent_queued_cancellation"] = True

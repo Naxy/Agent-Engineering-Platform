@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 from uuid import uuid4
 
 import pytest
 
 from agent_engineering.console_workflows import WorkflowConflict, WorkflowConsole
+from agent_engineering.models import Message, ToolCall
 
 
 def test_workflow_versions_restart_and_failure_blocking(tmp_path):
@@ -216,3 +218,68 @@ def test_engineering_reviewer_handoff_requires_successful_terminal_role(tmp_path
     assert "Instructions: Inspect the change" in calls[0][0]
     assert "Identify the source" in calls[0][0]
     assert calls[1][1] == {"plan": source["output"]}
+
+
+
+@pytest.mark.parametrize("invalid", [
+    None, "unselected_role", "cycle", "disconnected", "no_criteria", "tools", "duplicate",
+])
+def test_engineering_planner_returns_reviewable_draft_without_executing(tmp_path, invalid):
+    bindings = {
+        role: {"agent_id": uuid4().hex, "agent_version": 1}
+        for role in ("planner", "engineer", "reviewer")
+    }
+    looked_up = []
+
+    def lookup(agent_id, version):
+        looked_up.append((agent_id, version))
+        return {"name": agent_id}
+
+    console = WorkflowConsole(
+        tmp_path / "workflow.sqlite", lookup, lambda *_: pytest.fail("draft must not execute"),
+    )
+    tasks = [
+        {
+            "id": role, "title": role, "description": f"Perform the {role} responsibility",
+            "role": role, "dependencies": [] if index == 0 else [("planner", "engineer")[index-1]],
+            "acceptance_criteria": [f"Evidence from {role}"],
+        }
+        for index, role in enumerate(bindings)
+    ]
+    if invalid == "unselected_role":
+        tasks[0]["role"] = "administrator"
+    elif invalid == "cycle":
+        tasks[0]["dependencies"] = ["reviewer"]
+    elif invalid == "disconnected":
+        tasks[2]["dependencies"] = ["planner"]
+    elif invalid == "no_criteria":
+        tasks[0]["acceptance_criteria"] = []
+
+    def complete(messages, agent_id):
+        assert agent_id == bindings["planner"]["agent_id"]
+        assert "untrusted" in messages[0].content
+        assert json.loads(messages[1].content)["allowed_roles"] == sorted(bindings)
+        if invalid == "tools":
+            return Message(
+                role="assistant", content=None, tool_calls=(ToolCall("id", "shell", {}),),
+            )
+        content = json.dumps({"tasks": tasks})
+        if invalid == "duplicate":
+            content = '{"tasks":[],' + content[1:]
+        return Message(role="assistant", content=content)
+
+    body = {"name": "Engineering", "goal": "Inspect a repository", "roles": bindings}
+    if invalid:
+        with pytest.raises(ValueError):
+            console.propose_engineering_plan(body, complete)
+    else:
+        draft = console.propose_engineering_plan(body, complete)
+        assert draft["goal"] == body["goal"]
+        assert [step["engineering_role"] for step in draft["steps"]] == list(bindings)
+        assert draft["steps"][-1]["dependencies"] == ["engineer"]
+        assert draft["steps"][0]["result_fields"] == ["summary", "evidence", "risks"]
+        assert {step["agent_id"] for step in draft["steps"]} == {
+            binding["agent_id"] for binding in bindings.values()
+        }
+    assert console.definitions() == []
+    assert not console.resume_next()

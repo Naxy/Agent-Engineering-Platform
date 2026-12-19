@@ -210,6 +210,16 @@ class AgentConsole:
             raise RuntimeError("Calculator could not evaluate the input.")
         return output
 
+    def _engineering_planner(self, messages: tuple[Message, ...], agent_id: str) -> Message:
+        provider = self.provider()
+        if self.persistent_budget is None:
+            return provider.complete(messages, tools=())
+        run_id = uuid4().hex
+        self._bind_run_owner(run_id, agent_id, source="workflow")
+        return self.persistent_budget.complete(
+            provider, messages, (), run_id=run_id, route="workflow_plan", turn=0,
+        )
+
     def run_workflows(self, stop: threading.Event) -> None:
         while not stop.is_set():
             try:
@@ -971,6 +981,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 self._json(200, [
                     {**span.to_dict(), "duration_ms": span.duration_ms} for span in spans
                 ])
+            elif self.path == "/api/workflows/plan" and self.command == "POST":
+                self._json(200, console.workflows.propose_engineering_plan(
+                    self._json_body(), console._engineering_planner,
+                ))
             elif self.path == "/api/workflows" or workflow_route:
                 self._workflow_api(workflow_route)
             elif self.path == "/api/knowledge-search" and self.command == "POST":
