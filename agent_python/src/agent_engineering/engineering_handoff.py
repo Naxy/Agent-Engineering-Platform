@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from types import MappingProxyType
 
-from agent_engineering.coding_agent import CodingAgentOrchestrator, CodingRunReport
+from agent_engineering.coding_agent import CodingAgentOrchestrator
 from agent_engineering.coding_plan import CodingPlanProposal, PlanApproval
 from agent_engineering.multi_agent import (
     MultiAgentCoordinator,
@@ -142,7 +142,6 @@ class _ApprovedCodingEngineerAgent:
         original_task = self.tasks.get(original_task_id)
         if original_task is None:
             raise EngineeringHandoffError("engineering task is not in the approved proposal")
-        dependency_results: dict[str, str] = {}
         for dependency in original_task.dependencies:
             outer_id = _engineer_task_id(dependency)
             raw = dependencies.get(outer_id)
@@ -162,9 +161,7 @@ class _ApprovedCodingEngineerAgent:
             dependency_results[dependency] = raw
         return self._execute_one_task(original_task, dependency_results)
 
-    def _execute_one_task(
-        self, original_task: Task, dependency_results: Mapping[str, str],
-    ) -> str:
+    def _execute_one_task(self, original_task: Task) -> str:
         subtask = replace(original_task, dependencies=())
         subplan = TaskPlan(
             plan_id=self.proposal.plan.plan_id,
