@@ -382,7 +382,35 @@ class CodingTaskConsole:
             "base_sha": repository.get("base_sha"),
             "branch": repository.get("branch"),
             "trace_id": run_id if self.trace_store is not None else None,
+            "budget": self._budget_summary(run_id),
             "report": report,
+        }
+
+    def _budget_summary(self, run_id: str) -> dict | None:
+        if self.budget_bindings is None:
+            return None
+        account_id = self.budget_bindings.account_for_run(run_id)
+        account = self.budget_bindings.store.get_snapshot(
+            self.budget_bindings.scope, account_id,
+        )
+        if account is None:
+            return None
+        limits = account.limits.to_dict()
+        committed = account.committed.to_dict()
+        reserved = account.reserved.to_dict()
+        remaining = {
+            key: None if limit is None else max(
+                0, limit - committed[key] - reserved[key],
+            )
+            for key, limit in limits.items()
+        }
+        return {
+            "currency": account.currency,
+            "scale": account.scale,
+            "limits": limits,
+            "committed": committed,
+            "reserved": reserved,
+            "remaining": remaining,
         }
 
     @staticmethod

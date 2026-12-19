@@ -426,6 +426,9 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         raise RuntimeError(f"Coding Agent bounded repair was not evidenced: {repairs!r}")
     if detail["report"].get("review", {}).get("verdict") != "ready_for_human_acceptance":
         raise RuntimeError("Coding Agent evidence review did not authorize human review")
+    budget = detail.get("budget")
+    if not budget or "committed" not in budget or "reserved" not in budget:
+        raise RuntimeError("Coding Agent run budget usage was not included in delivery detail")
     page.get_by_role("button", name="Accept delivery").click()
     page.locator("#detail-status").filter(has_text="accepted").wait_for(timeout=10_000)
     accepted = json.loads(page.locator("#detail").inner_text())
@@ -433,7 +436,14 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         accepted.get("report") or {}
     ).get("human_review", {}).get("decision") != "accepted":
         raise RuntimeError("Coding Agent human acceptance was not persisted")
-    return {"run_id": run_id, "base_sha": proposal["base_sha"], "report": accepted["report"]}
+    for label in (
+        "Delivery report", "Changed files", "Validation evidence", "Bounded repair",
+        "Reviewed patch evidence", "Run budget usage",
+    ):
+        page.locator("#coding-approval").get_by_text(label, exact=True).wait_for(timeout=10_000)
+    page.locator("#coding-approval").get_by_text("Decision: accepted").wait_for(timeout=10_000)
+    return {"run_id": run_id, "base_sha": proposal["base_sha"], "report": accepted["report"],
+            "budget": accepted["budget"]}
 
 
 def _runs_journey(page: Page, base_url: str) -> str:

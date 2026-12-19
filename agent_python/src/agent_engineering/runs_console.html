@@ -252,6 +252,25 @@ function renderCodingDelivery(item,detail,root){
  if(!repairList.childElementCount){const empty=document.createElement("p");empty.className="muted";empty.textContent="No automatic repair attempt recorded.";repairs.append(empty);}
  else repairs.append(repairList);
  section.append(repairs);
+ const budget=detail.budget;
+ if(budget){
+  const budgetSection=document.createElement("div");
+  const budgetTitle=document.createElement("h4");budgetTitle.textContent="Run budget usage";
+  budgetSection.append(budgetTitle);
+  const committed=budget.committed||{},reserved=budget.reserved||{};
+  const scale=budget.scale||1000000;
+  const cost=value=>"$"+((value||0)/scale).toFixed(6);
+  const usage=document.createElement("p");
+  usage.textContent="Committed: "+(committed.model_requests||0)+" requests · "+
+   (committed.input_tokens||0)+" input tokens · "+(committed.output_tokens||0)+
+   " output tokens · "+cost(committed.cost_units);
+  budgetSection.append(usage);
+  const pending=document.createElement("p");pending.className="muted";
+  pending.textContent="Reserved: "+(reserved.model_requests||0)+" requests · "+
+   (reserved.input_tokens||0)+" input tokens · "+(reserved.output_tokens||0)+
+   " output tokens · "+cost(reserved.cost_units);
+  budgetSection.append(pending);section.append(budgetSection);
+ }
  const review=report.review||{};
  const patches=review.patches||[];
  if(patches.length){
