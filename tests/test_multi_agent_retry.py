@@ -360,7 +360,7 @@ def test_stale_worker_result_is_rejected_and_side_effect_is_not_replayed(tmp_pat
     def lose_lease_after_role_execution():
         nonlocal guard_calls
         guard_calls += 1
-        if guard_calls == 2:
+        if guard_calls == 3:
             raise TaskLeaseLost("successor fencing token replaced this worker")
 
     stale_context = TaskExecutionContext(
