@@ -14,6 +14,7 @@ from agent_engineering.multi_agent import (
     RetryableRoleError,
     TaskAssignment,
 )
+from agent_engineering.task_execution import TaskLeaseLost
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan, TaskPlanConflict, TaskStatus
 from agent_engineering.token_usage import TokenUsage
@@ -318,3 +319,57 @@ def test_role_failure_category_outside_policy_is_not_retried(tmp_path):
     assert agent.calls == 1
     evidence = coordinator.load_role_evidence(execution_id, task_id="task")
     assert len([span for span in evidence if span.name.endswith(".attempt.start")]) == 1
+
+
+def test_stale_worker_result_is_rejected_and_side_effect_is_not_replayed(tmp_path):
+    database = tmp_path / "stale-worker.sqlite"
+    store = SQLiteTaskExecutionStore(database)
+    traces = SQLiteTraceStore(database)
+
+    class LeaseStealingAgent:
+        def __init__(self):
+            self.calls = 0
+            self.replacement_lease = None
+
+        def execute_with_context(self, task, dependencies, context):
+            self.calls += 1
+            _, self.replacement_lease = store.claim_task(
+                context.plan_id,
+                task.task_id,
+                "replacement-worker",
+                30,
+                now=time.time() + 31,
+            )
+            return "stale result must not commit"
+
+    agent = LeaseStealingAgent()
+    coordinator = MultiAgentCoordinator(
+        store,
+        {"engineer": agent},
+        owner_id="original-worker",
+        trace_store=traces,
+        role_retry_policies={
+            "engineer": RoleRetryPolicy(max_attempts=2, replay_safe=False),
+        },
+    )
+    execution_id = coordinator.submit(_plan(), (TaskAssignment("task", "engineer"),))
+
+    with pytest.raises(TaskLeaseLost):
+        coordinator.resume(execution_id)
+
+    assert agent.calls == 1
+    assert agent.replacement_lease is not None
+    assert store.release(agent.replacement_lease) is True
+
+    report = coordinator.resume(execution_id)
+
+    assert report.status == "failed"
+    assert report.tasks[0].result is None
+    assert agent.calls == 1
+    conflicts = [
+        dict(span.attributes)
+        for span in coordinator.load_role_evidence(execution_id)
+        if span.name == "multi_agent.role.conflict"
+    ]
+    assert conflicts
+    assert all(item["decision"] == "reject_stale_result" for item in conflicts)
