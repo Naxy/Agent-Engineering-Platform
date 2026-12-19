@@ -891,6 +891,8 @@ class MultiAgentCoordinator:
         lease_seconds: float = 30,
         trace_store: TraceStore | None = None,
         role_contracts: Mapping[str, RoleResultContract] | None = None,
+        role_retry_policies: Mapping[str, RoleRetryPolicy] | None = None,
+        role_conflict_policy: RoleConflictPolicy | None = None,
     ) -> None:
         if not isinstance(owner_id, str) or not owner_id.strip():
             raise ValueError("owner_id must be non-empty")
@@ -907,6 +909,22 @@ class MultiAgentCoordinator:
         if any(not isinstance(item, RoleResultContract) for item in configured_contracts.values()):
             raise TypeError("role result contracts must be host-owned RoleResultContract values")
         self.role_contracts = MappingProxyType(configured_contracts)
+        configured_retry_policies = dict(role_retry_policies or {})
+        if not set(configured_retry_policies) <= set(self.agents):
+            raise ValueError("role retry policies must target registered host roles")
+        if any(
+            not isinstance(item, RoleRetryPolicy)
+            for item in configured_retry_policies.values()
+        ):
+            raise TypeError("role retry policies must be host-owned RoleRetryPolicy values")
+        if configured_retry_policies and not isinstance(trace_store, SQLiteTraceStore):
+            raise ValueError("role retry policies require a durable SQLiteTraceStore")
+        if role_conflict_policy is not None and not isinstance(
+            role_conflict_policy, RoleConflictPolicy,
+        ):
+            raise TypeError("role_conflict_policy must be a host-owned RoleConflictPolicy")
+        self.role_retry_policies = MappingProxyType(configured_retry_policies)
+        self.role_conflict_policy = role_conflict_policy
         self.owner_id = owner_id
         self.max_parallel_tasks = max_parallel_tasks
         self.lease_seconds = lease_seconds
@@ -933,6 +951,11 @@ class MultiAgentCoordinator:
         contract_payload = self._contracts_for_roles(roles)
         if contract_payload:
             inputs["contracts"] = contract_payload
+        retry_payload = self._retry_policies_for_roles(roles)
+        if retry_payload:
+            inputs["retry_policies"] = retry_payload
+            policy = self.role_conflict_policy or RoleConflictPolicy()
+            inputs["conflict_policy"] = policy.to_dict()
         if scope is not None:
             if not set(roles.values()) <= scope.allowed_roles:
                 raise PermissionError("role is outside the execution scope")
@@ -968,6 +991,7 @@ class MultiAgentCoordinator:
         plan, payload, expirations = registered
         if self._validate_registration(
             execution_id, plan, payload, scope, self.role_contracts,
+            self.role_retry_policies, self.role_conflict_policy,
         ) is None:
             return None
         observed_at = time.time()
@@ -1037,6 +1061,8 @@ class MultiAgentCoordinator:
             _RoleExecutor(
                 self.store, self.agents, roles, self.trace_store, parent_span_id,
                 self._runtime_contracts_for_roles(roles),
+                self._runtime_retry_policies_for_roles(roles),
+                self.owner_id,
             ),
             lease_seconds=self.lease_seconds,
         )
@@ -1143,6 +1169,7 @@ class MultiAgentCoordinator:
         plan, payload = registered
         roles = self._validate_registration(
             execution_id, plan, payload, scope, self.role_contracts,
+            self.role_retry_policies, self.role_conflict_policy,
         )
         return (plan, roles) if roles is not None else None
 
@@ -1170,10 +1197,37 @@ class MultiAgentCoordinator:
         }
 
     @staticmethod
+    def _serialize_retry_policies(
+        roles: Mapping[str, str],
+        policies: Mapping[str, RoleRetryPolicy],
+    ) -> dict[str, dict[str, object]]:
+        return {
+            role: policies[role].to_dict()
+            for role in sorted(set(roles.values()) & set(policies))
+        }
+
+    def _retry_policies_for_roles(
+        self, roles: Mapping[str, str],
+    ) -> dict[str, dict[str, object]]:
+        return self._serialize_retry_policies(roles, self.role_retry_policies)
+
+    def _runtime_retry_policies_for_roles(
+        self, roles: Mapping[str, str],
+    ) -> dict[str, RoleRetryPolicy]:
+        if not self.role_retry_policies:
+            return {}
+        return {
+            role: self.role_retry_policies.get(role, RoleRetryPolicy())
+            for role in sorted(set(roles.values()))
+        }
+
+    @staticmethod
     def _validate_registration(
         execution_id: str, plan: TaskPlan, payload: str,
         scope: MultiAgentExecutionScope | None,
         role_contracts: Mapping[str, RoleResultContract],
+        role_retry_policies: Mapping[str, RoleRetryPolicy],
+        role_conflict_policy: RoleConflictPolicy | None,
     ) -> dict[str, str] | None:
         if (
             len(payload.encode("utf-8")) > _MAX_PLAN_BYTES
@@ -1193,6 +1247,18 @@ class MultiAgentCoordinator:
             roles, role_contracts,
         ):
             raise TaskPlanConflict("host role result contracts differ from registered inputs")
+        stored_retry_policies = inputs.get("retry_policies", {})
+        expected_retry_policies = MultiAgentCoordinator._serialize_retry_policies(
+            roles, role_retry_policies,
+        )
+        if stored_retry_policies != expected_retry_policies:
+            raise TaskPlanConflict("host role retry policies differ from registered inputs")
+        stored_conflict_policy = inputs.get("conflict_policy")
+        expected_conflict_policy = (
+            role_conflict_policy or RoleConflictPolicy()
+        ).to_dict() if expected_retry_policies else None
+        if stored_conflict_policy != expected_conflict_policy:
+            raise TaskPlanConflict("host role conflict policy differs from registered inputs")
         if scope is None:
             if "owner" in inputs:
                 return None
