@@ -21,7 +21,6 @@ from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.models import Message
 from agent_engineering.persistent_budget import PersistentBudgetRuntime
 from agent_engineering.provider import LLMProvider, ProviderError
-from agent_engineering.token_usage import TokenUsage
 from agent_engineering.task_execution import (
     TaskExecutionContext,
     TaskExecutionDeferred,
@@ -31,10 +30,11 @@ from agent_engineering.task_execution import (
 )
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan, TaskPlanConflict, TaskStatus
+from agent_engineering.token_usage import TokenUsage
 from agent_engineering.tracing import (
-    SQLiteTraceStore,
     SpanKind,
     SpanStatus,
+    SQLiteTraceStore,
     TraceSpan,
     TraceStore,
 )
