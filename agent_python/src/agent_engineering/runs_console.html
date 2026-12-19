@@ -158,6 +158,7 @@ function renderCodingApproval(item,detail){
    });
    root.append(cancel);
   }
+  renderCodingDelivery(item,detail,root);
   renderHumanReview(item,detail,root);
   return;
  }
@@ -197,6 +198,77 @@ function renderCodingApproval(item,detail){
   }catch(error){showError(error);reject.disabled=false;approve.disabled=false;}
  });
  root.append(approve,reject);
+}
+
+function renderCodingDelivery(item,detail,root){
+ if(item.type!=="Coding Agent"||!detail.report)return;
+ const report=detail.report;
+ const section=document.createElement("section");
+ section.style.marginTop="14px";
+ const heading=document.createElement("h3");heading.textContent="Delivery report";section.append(heading);
+ const metadata=document.createElement("p");
+ metadata.textContent=[
+  "Repository: "+(detail.name||"unknown"),
+  "Branch: "+(detail.branch||"unknown"),
+  "Base SHA: "+(detail.base_sha||"unknown"),
+  "Plan fingerprint: "+(report.plan_fingerprint||"unknown"),
+  "Result: "+(report.status||detail.status),
+  "Tasks: "+(report.tasks??0),
+  "Changed files: "+(report.changed_files??0)
+ ].join(" · ");
+ section.append(metadata);
+ const paths=document.createElement("div");
+ const pathsTitle=document.createElement("h4");pathsTitle.textContent="Changed files";paths.append(pathsTitle);
+ const pathList=document.createElement("ul");
+ for(const path of (report.changed_paths||[])){
+  const entry=document.createElement("li");entry.textContent=path;pathList.append(entry);
+ }
+ if(!pathList.childElementCount){const empty=document.createElement("p");empty.className="muted";empty.textContent="No file changes recorded.";paths.append(empty);}
+ else paths.append(pathList);
+ section.append(paths);
+ const validations=document.createElement("div");
+ const validationTitle=document.createElement("h4");validationTitle.textContent="Validation evidence";validations.append(validationTitle);
+ const validationList=document.createElement("ul");
+ for(const item of (report.validation_results||[])){
+  const entry=document.createElement("li");
+  entry.textContent=[item.profile_name||"profile",item.status||"unknown",
+   "exit "+(item.exit_code??"n/a"),
+   item.duration_ms==null?"":Math.round(item.duration_ms)+" ms",
+   item.timed_out?"timed out":""].filter(Boolean).join(" · ");
+  validationList.append(entry);
+ }
+ if(!validationList.childElementCount){const empty=document.createElement("p");empty.className="muted";empty.textContent="No validation results recorded.";validations.append(empty);}
+ else validations.append(validationList);
+ section.append(validations);
+ const repairs=document.createElement("div");
+ const repairTitle=document.createElement("h4");repairTitle.textContent="Bounded repair";repairs.append(repairTitle);
+ const repairList=document.createElement("ul");
+ for(const attempt of (report.repair_attempts||[])){
+  const entry=document.createElement("li");
+  entry.textContent="Attempt "+(attempt.attempt??"?")+" · "+(attempt.status||"unknown")+
+   " · patches applied: "+(attempt.patches_applied??0);
+  repairList.append(entry);
+ }
+ if(!repairList.childElementCount){const empty=document.createElement("p");empty.className="muted";empty.textContent="No automatic repair attempt recorded.";repairs.append(empty);}
+ else repairs.append(repairList);
+ section.append(repairs);
+ const review=report.review||{};
+ const patches=review.patches||[];
+ if(patches.length){
+  const patchTitle=document.createElement("h4");patchTitle.textContent="Reviewed patch evidence";section.append(patchTitle);
+  for(const patch of patches){
+   const article=document.createElement("article");
+   const label=document.createElement("p");
+   label.textContent=(patch.path||"unknown path")+" · "+(patch.status||"unknown")+
+    (patch.action?" · "+patch.action:"");
+   article.append(label);
+   if(patch.diff){
+    const diff=document.createElement("pre");diff.textContent=patch.diff;article.append(diff);
+   }
+   section.append(article);
+  }
+ }
+ root.append(section);
 }
 
 function renderHumanReview(item,detail,root){

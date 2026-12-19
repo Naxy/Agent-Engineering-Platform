@@ -116,6 +116,17 @@ def test_coding_history_http_api_is_read_only_and_repository_scoped(tmp_path, mo
             thread.join(timeout=5)
 
 
+def test_runs_page_renders_structured_coding_delivery_report():
+    from importlib.resources import files
+
+    page = files("agent_engineering").joinpath("runs_console.html").read_text("utf-8")
+    for text in (
+        "Delivery report", "Changed files", "Validation evidence", "Bounded repair",
+        "Reviewed patch evidence", "Plan fingerprint", "Base SHA",
+    ):
+        assert text in page
+
+
 def test_runs_page_exposes_human_delivery_review_controls():
     from importlib.resources import files
 

@@ -9,7 +9,10 @@ from pathlib import Path
 from agent_engineering.durable_coding import CodingOperationRecord, CodingRunRecord
 
 _SAFE_ID = re.compile(r"[a-zA-Z0-9:_-]{1,128}")
-_TERMINAL = {"succeeded", "failed", "rejected"}
+_TERMINAL = {
+    "succeeded", "failed", "rejected", "accepted", "human_rejected", "rework_requested",
+}
+_REPORT_STATES = {"succeeded", "failed", "accepted", "human_rejected", "rework_requested"}
 
 
 def _cancellation_state(decision: str | None) -> str | None:
@@ -104,7 +107,7 @@ class CodingHistory:
                 raise KeyError(run_id)
             result = self._project(row[0], run_id)
             result["report"] = None
-            if result["status"] in _TERMINAL:
+            if result["status"] in _REPORT_STATES:
                 rows = db.execute(
                     "SELECT record_json FROM coding_operations WHERE run_id = ? "
                     "AND json_extract(record_json, '$.kind') = 'final_report' "
@@ -115,19 +118,78 @@ class CodingHistory:
                     try:
                         operation = CodingOperationRecord.from_json(raw)
                         report = json.loads(operation.result_json or "{}")
+                        report_status = report.get("status")
                         if (
                             operation.run_id != run_id
-                            or report.get("status") != result["status"]
+                            or report_status not in {"succeeded", "failed"}
+                            or not (
+                                report_status == result["status"]
+                                or result["status"] in {"accepted", "human_rejected", "rework_requested"}
+                            )
                             or any(not isinstance(report.get(key), list) for key in (
                                 "task_outcomes", "changed_paths", "validation_results",
                             ))
                         ):
                             raise ValueError
+                        review = report.get("review") or {}
+                        if not isinstance(review, dict):
+                            raise ValueError
+                        findings = review.get("findings") or []
+                        validations = report.get("validation_results") or []
+                        repairs = report.get("repair_attempts") or []
+                        paths = report.get("changed_paths") or []
+                        if not all(isinstance(item, str) and len(item) <= 1024 for item in paths):
+                            raise ValueError
+                        if not all(isinstance(item, dict) for item in findings + validations + repairs):
+                            raise ValueError
+                        human_rows = db.execute(
+                            "SELECT record_json FROM coding_operations WHERE run_id = ? "
+                            "AND json_extract(record_json, '$.kind') = 'human_review' "
+                            "AND json_extract(record_json, '$.status') = 'succeeded' "
+                            "ORDER BY sequence DESC LIMIT 1", (run_id,),
+                        ).fetchall()
+                        human_review = None
+                        if human_rows:
+                            human_operation = CodingOperationRecord.from_json(human_rows[0][0])
+                            if human_operation.run_id != run_id:
+                                raise ValueError
+                            human_review = json.loads(human_operation.result_json or "{}")
+                            if human_review.get("decision") not in {
+                                "accepted", "rejected", "rework_requested",
+                            }:
+                                raise ValueError
+                            human_review = {
+                                key: human_review.get(key) for key in (
+                                    "run_id", "decision", "actor", "comment",
+                                    "decided_at", "evidence_verdict",
+                                )
+                            }
                         result["report"] = {
-                            "status": result["status"],
+                            "status": report_status,
+                            "plan_fingerprint": report.get("plan_fingerprint"),
                             "tasks": len(report.get("task_outcomes", [])),
-                            "changed_files": len(report.get("changed_paths", [])),
-                            "validations": len(report.get("validation_results", [])),
+                            "changed_files": len(paths),
+                            "changed_paths": paths,
+                            "validations": len(validations),
+                            "validation_results": [{
+                                key: item.get(key) for key in (
+                                    "profile_name", "status", "exit_code", "duration_ms",
+                                    "timed_out", "operation_id",
+                                )
+                            } for item in validations],
+                            "repair_attempts": [{
+                                key: item.get(key) for key in (
+                                    "attempt", "status", "patches_applied",
+                                )
+                            } for item in repairs],
+                            "review": {
+                                "verdict": review.get("verdict"),
+                                "findings": [{
+                                    key: item.get(key) for key in ("severity", "code", "summary")
+                                } for item in findings],
+                                "evidence_summary": review.get("evidence_summary", {}),
+                            },
+                            "human_review": human_review,
                         }
                     except (ValueError, TypeError, KeyError):
                         raise sqlite3.DatabaseError("Invalid coding report") from None
