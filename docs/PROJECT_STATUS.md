@@ -4,8 +4,8 @@
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
-- 当前远端 main：`87f9145`；PR #193（M8.3）已合并。M7、M8.1、M8.2、M8.3 均已退出。
-- 当前目标：V1.2 / M8.4 Comparative Product Acceptance（[Issue #194](https://github.com/Naxy/Agent-Engineering-Platform/issues/194)），父任务 [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)。当前分支 `codex/m8-4-comparative-product-acceptance` 从最新 main 建立。历史 PR #186 保存了两项真实仓库任务的部分 live 对照证据，但 Jon 曾因模型额度明确停止后续 live calls；当前只推进 UI/交接集成、对照 harness、成本计量、离线回归和浏览器验收，不消耗额外 live-model 额度。
+- 最近合并基线：`a409a19`（PR #195，M8.4 Workflow/Coding Agent 体验与对照 harness 离线准备已合并）。PR #193（M8.3）此前已合并。M7、M8.1、M8.2、M8.3 均已退出。
+- 当前目标：V1.2 / M8.4 Comparative Product Acceptance（[Issue #194](https://github.com/Naxy/Agent-Engineering-Platform/issues/194)），父任务 [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)。当前分支 `codex/m8-4-evidence-accounting-hardening` 从 `a409a19` 建立。历史 PR #186 保存了两项真实仓库任务的部分 live 对照证据，但 Jon 曾因模型额度明确停止后续 live calls；PR #195 已完成 UI/交接集成、对照 harness 初版、离线回归和浏览器验收。当前继续完善部分请求中断时的已知 Token/USD 计量、staged/untracked 文件范围检查与可复现权限证据；不消耗额外 live-model 额度。
 
 ## 当前项目状态（权威快照）
 
