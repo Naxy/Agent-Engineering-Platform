@@ -111,7 +111,9 @@ class RoleRetryPolicy:
         if type(self.replay_safe) is not bool:
             raise TypeError("role replay_safe must be a boolean")
         if (
-            not math.isfinite(self.base_delay_seconds)
+            type(self.base_delay_seconds) not in (int, float)
+            or type(self.max_delay_seconds) not in (int, float)
+            or not math.isfinite(self.base_delay_seconds)
             or not math.isfinite(self.max_delay_seconds)
             or self.base_delay_seconds < 0
             or self.max_delay_seconds < self.base_delay_seconds
