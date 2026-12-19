@@ -153,6 +153,7 @@ class RoleModelObservation:
     cost_estimated: bool | None
 
 
+@dataclass(frozen=True, slots=True)
 class ModelRoleAgent:
     """Use one fresh, tool-free model request for each assigned task."""
 

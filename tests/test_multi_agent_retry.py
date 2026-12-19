@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import time
-
 import pytest
 
 from agent_engineering.model_pricing import ModelPrice
@@ -16,7 +14,7 @@ from agent_engineering.multi_agent import (
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan, TaskPlanConflict, TaskStatus
 from agent_engineering.token_usage import TokenUsage
-from agent_engineering.tracing import SQLiteTraceStore
+from agent_engineering.tracing import SQLiteTraceStore, TraceSpan
 
 
 def _plan():
@@ -137,9 +135,7 @@ def test_interrupted_non_replay_safe_attempt_is_fenced_without_reexecution(tmp_p
         },
     )
     execution_id = coordinator.submit(_plan(), (TaskAssignment("task", "engineer"),))
-    traces.append(__import__(
-        "agent_engineering.tracing", fromlist=["TraceSpan"]
-    ).TraceSpan.create(
+    traces.append(TraceSpan.create(
         trace_id=execution_id,
         name="multi_agent.role.attempt.start",
         attributes={
@@ -191,7 +187,6 @@ def test_replay_safe_role_can_take_over_expired_lease_with_new_fencing_token(tmp
     _, old_lease = store.claim_task(
         execution_id, "task", "old-worker", 1, now=0,
     )
-    from agent_engineering.tracing import TraceSpan
     traces.append(TraceSpan.create(
         trace_id=execution_id,
         name="multi_agent.role.attempt.start",
