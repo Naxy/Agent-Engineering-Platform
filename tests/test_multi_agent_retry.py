@@ -260,9 +260,9 @@ def test_model_role_attempt_records_token_cost_and_latency_evidence(tmp_path):
     attributes = dict(finish.attributes)
     assert attributes["provider"] == "Provider"
     assert attributes["model"] == "unit-test-model"
-    assert attributes["input_count"] == 100
-    assert attributes["output_count"] == 20
-    assert attributes["total_count"] == 120
+    assert attributes["prompt_units"] == 100
+    assert attributes["completion_units"] == 20
+    assert attributes["total_units"] == 120
     assert attributes["usage_status"] == "known"
     assert attributes["cost_usd"] == pytest.approx(0.00014)
     assert attributes["cost_estimated"] is False
@@ -338,8 +338,10 @@ def test_stale_worker_result_is_rejected_and_side_effect_is_not_replayed(tmp_pat
                 task.task_id,
                 "replacement-worker",
                 30,
-                now=time.time() + 31,
+                now=time.time() + 60,
             )
+            if self.replacement_lease is None:
+                raise RuntimeError("test failed to acquire the successor fencing lease")
             return "stale result must not commit"
 
     agent = LeaseStealingAgent()

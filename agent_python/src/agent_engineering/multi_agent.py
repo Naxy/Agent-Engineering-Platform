@@ -675,11 +675,11 @@ class _RoleExecutor:
                 "provider": None,
                 "model": None,
                 "usage_status": "missing",
-                "input_count": None,
-                "output_count": None,
-                "total_count": None,
-                "cached_input_count": None,
-                "reasoning_count": None,
+                "prompt_units": None,
+                "completion_units": None,
+                "total_units": None,
+                "cached_prompt_units": None,
+                "reasoning_units": None,
                 "cost_usd": None,
                 "cost_estimated": None,
             }
@@ -688,13 +688,13 @@ class _RoleExecutor:
             "provider": observation.provider[:100],
             "model": observation.model[:128] if observation.model else None,
             "usage_status": usage.status if usage is not None else "missing",
-            "input_count": usage.input_tokens if usage is not None else None,
-            "output_count": usage.output_tokens if usage is not None else None,
-            "total_count": usage.total_tokens if usage is not None else None,
-            "cached_input_count": (
+            "prompt_units": usage.input_tokens if usage is not None else None,
+            "completion_units": usage.output_tokens if usage is not None else None,
+            "total_units": usage.total_tokens if usage is not None else None,
+            "cached_prompt_units": (
                 usage.cached_input_tokens if usage is not None else None
             ),
-            "reasoning_count": usage.reasoning_tokens if usage is not None else None,
+            "reasoning_units": usage.reasoning_tokens if usage is not None else None,
             "cost_usd": (
                 float(observation.cost_usd)
                 if observation.cost_usd is not None else None
