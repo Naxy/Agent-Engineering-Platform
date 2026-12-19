@@ -17,6 +17,8 @@ from agent_engineering import (
     Message,
     ModelRoleAgent,
     MultiAgentCoordinator,
+    RoleResultContract,
+    RoleResultField,
     SQLiteTaskExecutionStore,
     Task,
     TaskAssignment,
@@ -410,3 +412,166 @@ def test_status_cli_uses_read_only_database_and_omits_payload(tmp_path):
     )
     assert failed.returncode == 2
     assert not nonexistent.exists()
+
+
+def _research_contract(version=1):
+    return RoleResultContract(
+        "research-evidence",
+        version,
+        (
+            RoleResultField("finding", "string"),
+            RoleResultField("confidence", "number"),
+            RoleResultField("sources", "array", required=False),
+        ),
+    )
+
+
+def test_host_owned_role_contract_is_persisted_validated_and_handed_off(tmp_path):
+    database = tmp_path / "structured-results.sqlite"
+    contract = _research_contract()
+    observed_dependencies = []
+
+    def research(task, dependencies):
+        return json.dumps({
+            "confidence": 0.95,
+            "finding": f"evidence for {task.task_id}",
+        })
+
+    def review(task, dependencies):
+        parsed = {key: json.loads(value) for key, value in dependencies.items()}
+        observed_dependencies.append(parsed)
+        assert parsed["a"]["confidence"] == 0.95
+        assert parsed["b"]["finding"] == "evidence for b"
+        return "Reviewed structured evidence"
+
+    roles = {"researcher": _Agent(research), "reviewer": _Agent(review)}
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database),
+        roles,
+        owner_id="first",
+        role_contracts={"researcher": contract},
+    )
+    execution_id = coordinator.submit(_plan(), _assignments())
+    stored_plan, payload = coordinator.store.load_registered_plan(execution_id)
+    registered = json.loads(payload)
+    assert registered["contracts"] == {"researcher": contract.to_dict()}
+    assert stored_plan.plan_id == execution_id
+
+    result = coordinator.resume(execution_id)
+    assert result.status == "succeeded"
+    assert result.tasks[0].result == (
+        '{"confidence":0.95,"finding":"evidence for a"}'
+    )
+    assert result.tasks[1].result == (
+        '{"confidence":0.95,"finding":"evidence for b"}'
+    )
+    assert observed_dependencies[0]["a"]["finding"] == "evidence for a"
+
+    def unexpected(*_args):
+        pytest.fail("a committed role must not be executed again after restart")
+
+    reopened = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database),
+        {"researcher": _Agent(unexpected), "reviewer": _Agent(unexpected)},
+        owner_id="replacement",
+        role_contracts={"researcher": contract},
+    )
+    assert reopened.resume(execution_id) == result
+
+
+def test_invalid_structured_role_result_fails_before_downstream_release(tmp_path):
+    reviewer_called = []
+
+    def invalid_research(_task, _dependencies):
+        return '{"finding":"partial result"}'
+
+    def review(_task, _dependencies):
+        reviewer_called.append(True)
+        return "should never run"
+
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "invalid-contract.sqlite"),
+        {"researcher": _Agent(invalid_research), "reviewer": _Agent(review)},
+        owner_id="worker",
+        max_parallel_tasks=1,
+        role_contracts={"researcher": _research_contract()},
+    )
+    result = coordinator.run(_plan(), _assignments())
+
+    assert result.status == "failed"
+    assert result.tasks[0].status is TaskStatus.FAILED
+    assert "missing required fields: confidence" in result.tasks[0].error
+    assert result.tasks[2].status is TaskStatus.PENDING
+    assert result.blocked_task_ids == ("summary",)
+    assert reviewer_called == []
+
+
+def test_role_contract_rejects_duplicate_keys_extra_fields_and_wrong_types():
+    contract = _research_contract()
+    invalid = (
+        '{"finding":"a","finding":"b","confidence":0.9}',
+        '{"finding":"a","confidence":true}',
+        '{"finding":"a","confidence":0.9,"untrusted":"extra"}',
+        '{"finding":"a","confidence":NaN}',
+        '["not","an","object"]',
+    )
+    for output in invalid:
+        with pytest.raises(ValueError):
+            contract.validate_output(output)
+
+
+def test_role_contract_is_bound_to_execution_and_must_match_after_restart(tmp_path):
+    database = tmp_path / "contract-version.sqlite"
+    agent = _Agent(lambda *_: '{"confidence":0.9,"finding":"evidence"}')
+    roles = {"researcher": agent, "reviewer": agent}
+    first = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), roles, owner_id="submit",
+        role_contracts={"researcher": _research_contract(version=1)},
+    )
+    execution_id = first.submit(
+        TaskPlan("versioned", "Versioned contract", (Task("a", "A", "Find evidence"),)),
+        (TaskAssignment("a", "researcher"),),
+    )
+    changed = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), roles, owner_id="replacement",
+        role_contracts={"researcher": _research_contract(version=2)},
+    )
+    with pytest.raises(TaskPlanConflict, match="contracts differ"):
+        changed.resume(execution_id)
+    replacement_id = changed.submit(
+        TaskPlan("versioned", "Versioned contract", (Task("a", "A", "Find evidence"),)),
+        (TaskAssignment("a", "researcher"),),
+    )
+    assert replacement_id != execution_id
+
+
+def test_model_role_prompt_includes_host_owned_result_contract():
+    class Provider:
+        def __init__(self):
+            self.messages = None
+
+        def complete(self, messages, tools=()):
+            self.messages = messages
+            assert tools == ()
+            return Message(
+                role="assistant",
+                content='{"confidence":0.9,"finding":"verified"}',
+            )
+
+    provider = Provider()
+    contract = _research_contract()
+    plan = TaskPlan("model-contract", "Use a structured role", (
+        Task("a", "Research", "Find evidence"),
+    ))
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(":memory:"),
+        {"researcher": ModelRoleAgent(provider, "Research evidence carefully.")},
+        owner_id="worker",
+        role_contracts={"researcher": contract},
+    )
+    result = coordinator.run(plan, (TaskAssignment("a", "researcher"),))
+    assert result.status == "succeeded"
+    assert json.loads(result.tasks[0].result) == {
+        "confidence": 0.9, "finding": "verified",
+    }
+    assert contract.prompt_instruction() in provider.messages[0].content
