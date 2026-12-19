@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from agent_engineering.model_pricing import ModelPrice
@@ -65,7 +67,6 @@ def test_retryable_role_error_retries_only_within_persisted_budget(tmp_path):
     )
     execution_id = coordinator.submit(_plan(), (TaskAssignment("task", "worker"),))
     _, registration = store.load_registered_plan(execution_id)
-    import json
     persisted = json.loads(registration)
     assert persisted["retry_policies"]["worker"] == policy.to_dict()
     assert persisted["conflict_policy"] == RoleConflictPolicy().to_dict()
