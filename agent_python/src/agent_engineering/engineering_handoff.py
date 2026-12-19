@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import replace
@@ -307,8 +308,11 @@ class EngineeringHandoffCoordinator:
         self.owner_id = owner_id
 
     @staticmethod
-    def _plan(proposal: CodingPlanProposal) -> TaskPlan:
+    def _plan(
+        proposal: CodingPlanProposal, approval_identity: str | None = None,
+    ) -> TaskPlan:
         fingerprint = proposal.fingerprint
+        approval_binding = approval_identity or "pending"
         tasks = [
             Task(
                 _PLANNER_TASK_ID,
@@ -364,7 +368,8 @@ class EngineeringHandoffCoordinator:
             plan_id=f"engineering-{fingerprint[:32]}",
             goal=(
                 f"{proposal.request.goal} "
-                f"[engineering-handoff-policy:{_ENGINEERING_HANDOFF_POLICY_VERSION}]"
+                f"[engineering-handoff-policy:{_ENGINEERING_HANDOFF_POLICY_VERSION}] "
+                f"[approval:{approval_binding}]"
             ),
             tasks=tuple(tasks),
         )
@@ -404,8 +409,25 @@ class EngineeringHandoffCoordinator:
             },
         )
 
+    @staticmethod
+    def _approval_identity(approval: PlanApproval) -> str:
+        payload = {
+            "plan_id": approval.plan_id,
+            "plan_version": approval.plan_version,
+            "plan_fingerprint": approval.plan_fingerprint,
+            "approved_by": approval.approved_by,
+            "approved_at": approval.approved_at.isoformat(),
+            "approved_write_scopes": [
+                {"task_id": scope.task_id, "paths": list(scope.paths)}
+                for scope in approval.approved_write_scopes
+            ],
+            "approved_validation_profiles": list(approval.approved_validation_profiles),
+        }
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
     def submit(self, proposal: CodingPlanProposal) -> str:
-        """Persist the full handoff DAG only; no role runs and no code is changed."""
+        """Persist the pre-approval handoff DAG only; no role runs or code writes."""
         if not isinstance(proposal, CodingPlanProposal):
             raise TypeError("proposal must be a CodingPlanProposal")
         return self._coordinator(proposal, None).submit(
@@ -430,21 +452,61 @@ class EngineeringHandoffCoordinator:
                 "approval does not match the exact coding proposal"
             ) from exc
         coordinator = self._coordinator(proposal, approval)
-        expected_id = coordinator.submit(self._plan(proposal), self._assignments(proposal))
-        if expected_id != execution_id:
+        provisional_id = self._coordinator(proposal, None).submit(
+            self._plan(proposal), self._assignments(proposal),
+        )
+        approved_plan = self._plan(proposal, self._approval_identity(approval))
+        approved_id = coordinator.submit(approved_plan, self._assignments(proposal))
+        if execution_id not in {provisional_id, approved_id}:
             raise EngineeringHandoffError(
-                "execution ID does not match the persisted proposal and host role policy"
+                "execution ID does not match the persisted proposal, approval and host policy"
             )
-        return coordinator.resume(execution_id)
+        return coordinator.resume(approved_id)
 
     def load_status(
-        self, execution_id: str, proposal: CodingPlanProposal,
+        self,
+        execution_id: str,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval | None = None,
     ) -> MultiAgentStatus | None:
         """Inspect durable role/dependency progress without executing agents."""
-        return self._coordinator(proposal, None).load_status(execution_id)
+        if approval is None:
+            plan = self._plan(proposal)
+            coordinator = self._coordinator(proposal, None)
+        else:
+            try:
+                self.coding_orchestrator._validate_approval(proposal, approval)
+            except Exception as exc:
+                raise EngineeringHandoffError(
+                    "approval does not match the exact coding proposal"
+                ) from exc
+            plan = self._plan(proposal, self._approval_identity(approval))
+            coordinator = self._coordinator(proposal, approval)
+        expected_id = coordinator.submit(plan, self._assignments(proposal))
+        if expected_id != execution_id:
+            return None
+        return coordinator.load_status(execution_id)
 
     def load_report(
-        self, execution_id: str, proposal: CodingPlanProposal,
+        self,
+        execution_id: str,
+        proposal: CodingPlanProposal,
+        approval: PlanApproval | None = None,
     ) -> MultiAgentReport | None:
         """Inspect durable role handoffs without acquiring leases."""
-        return self._coordinator(proposal, None).load_report(execution_id)
+        if approval is None:
+            plan = self._plan(proposal)
+            coordinator = self._coordinator(proposal, None)
+        else:
+            try:
+                self.coding_orchestrator._validate_approval(proposal, approval)
+            except Exception as exc:
+                raise EngineeringHandoffError(
+                    "approval does not match the exact coding proposal"
+                ) from exc
+            plan = self._plan(proposal, self._approval_identity(approval))
+            coordinator = self._coordinator(proposal, approval)
+        expected_id = coordinator.submit(plan, self._assignments(proposal))
+        if expected_id != execution_id:
+            return None
+        return coordinator.load_report(execution_id)
