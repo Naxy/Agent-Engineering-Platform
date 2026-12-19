@@ -47,9 +47,19 @@ class OutputLimitedAsyncProvider(AsyncLLMProvider, Protocol):
 class ProviderError(RuntimeError):
     """Raised when a provider request or response is invalid."""
 
-    def __init__(self, *args: object, usage: TokenUsage | None = None) -> None:
+    def __init__(
+        self,
+        *args: object,
+        usage: TokenUsage | None = None,
+        retryable: bool = False,
+        failure_category: str | None = None,
+    ) -> None:
         super().__init__(*args)
+        if type(retryable) is not bool:
+            raise TypeError("retryable must be a boolean")
         self.usage = usage
+        self.retryable = retryable
+        self.failure_category = failure_category
 
 
 class OpenAIResponsesClient:
@@ -123,9 +133,26 @@ class OpenAIResponsesClient:
                 body = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
-            raise ProviderError(f"OpenAI API returned HTTP {exc.code}: {detail}") from exc
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise ProviderError(f"OpenAI API request failed: {exc}") from exc
+            retryable = exc.code == 429 or 500 <= exc.code < 600
+            category = (
+                "rate_limited" if exc.code == 429
+                else "provider_unavailable" if retryable else None
+            )
+            raise ProviderError(
+                f"OpenAI API returned HTTP {exc.code}: {detail}",
+                retryable=retryable,
+                failure_category=category,
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            reason = getattr(exc, "reason", None)
+            timed_out = isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError)
+            raise ProviderError(
+                f"OpenAI API request failed: {type(exc).__name__}",
+                retryable=True,
+                failure_category="provider_timeout" if timed_out else "provider_unavailable",
+            ) from exc
+        except json.JSONDecodeError as exc:
+            raise ProviderError("OpenAI API returned invalid JSON") from exc
 
         try:
             output = body["output"]
