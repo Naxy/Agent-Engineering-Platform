@@ -28,9 +28,9 @@ from agent_engineering.patch_application import (
     ScopedPatchApplier,
 )
 from agent_engineering.repository_workspace import LocalRepositoryWorkspace
-from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan
+from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
 
 
 class _CodingOrchestrator:
