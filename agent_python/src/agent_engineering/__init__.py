@@ -313,6 +313,8 @@ __all__ = [
     "MultiAgentReport",
     "MultiAgentStatus",
     "MultiAgentTaskOutcome",
+    "RoleResultContract",
+    "RoleResultField",
     "TaskAssignment",
     "MultiAgentHostJsonAdapter",
     "MultiAgentHostPrincipal",
