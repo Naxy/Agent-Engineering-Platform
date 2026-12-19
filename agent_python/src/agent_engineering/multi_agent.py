@@ -57,7 +57,6 @@ class DelegatedAgent(Protocol):
     def execute(self, task: Task, dependencies: Mapping[str, str]) -> str: ...
 
 
-@dataclass(frozen=True, slots=True)
 class RetryableRoleError(RuntimeError):
     """A host role explicitly classifies a failure as safe for bounded retry."""
 
