@@ -40,11 +40,11 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Roles and authority
 
-- **Jon:** owns outcomes and priorities; approves material scope/architecture/security changes, main merges, production deployment, destructive operations and material spending.
-- **小G:** owns roadmap alignment, architecture planning, task briefs, independent review, engineering/product acceptance, phase exit and anti-drift checks.
+- **Jon:** owns outcomes, product priorities and material decisions; has granted standing authorization for routine implementation, branch/commit/push, Draft PR, GitHub Actions, test repair, review fixes and merge when the work remains within the confirmed roadmap and budget.
+- **小G:** owns roadmap alignment, architecture planning, task briefs, independent review, engineering/product acceptance, phase exit and anti-drift checks; may autonomously complete routine engineering gates and merges under Jon's standing authorization.
 - **Codex:** owns implementation within approved scope: inspect, plan, code, test, repair, document, commit, push, Draft PR and review fixes.
 
-小G review is not merge authorization. Codex must not merge main or deploy production without explicit Jon approval.
+Routine PR merge is covered by Jon's standing authorization when exact-head checks and review pass. Explicit Jon approval is still required for material product/architecture/security changes, irreversible/destructive operations, production deployment and spending beyond the agreed budget.
 
 ## Current verified project state
 
@@ -58,13 +58,9 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 M8.1 and M8.2 are complete. M8.2 final evidence: PR #191 exact head `9b32395` passed Python Quality (1004 passed / 15 skipped, Ruff clean); PR #190 exact head `8f3a6c4` passed Windows Coding Agent Acceptance.
 
-M8.3 is active under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), branch `codex/m8-3-retry-takeover-evidence`. Initial implementation adds:
-- Host-owned `RoleRetryPolicy` with finite attempts (1–5), bounded exponential backoff, explicit retryable categories and replay-safe declaration; policy and conflict rules are bound into immutable registration inputs.
-- Durable attempt-start/finish spans in `SQLiteTraceStore`. An interrupted non-replay-safe role is blocked from re-execution; replay-safe roles may take over under a new fencing token within the persisted budget.
-- Explicit stale-result conflict events. Existing TaskExecutionEngine fencing and immutable task commits remain the final commit authority.
-- Model provider/model identity, input/output/total/cache/reasoning counts, known/estimated USD cost and latency in sanitized role evidence. Unknown values remain null.
+M8.3 is active under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), branch `codex/m8-3-retry-takeover-evidence`. Initial implementation adds host-owned `RoleRetryPolicy` (1–5 attempts, explicit retryable categories, bounded backoff and replay-safe policy), durable SQLite attempt start/finish spans, fencing conflict evidence, and sanitized provider/model/token/cost/latency measurements. Tests cover retry success/exhaustion, interrupted non-replay-safe work, expired-lease takeover with a new fencing token, model cost evidence and retry-policy identity. Provider HTTP status classification tests are also included.
 
-New retry/takeover, model evidence and provider classification tests are being prepared for CI. Next: finish tests, review edge cases, open PR, fix failures and merge. M8.4 remains deferred.
+Next: complete static review, create PR, run exact-head CI, repair failures, merge under standing authorization, then continue M8.3 conflict/recovery coverage. M8.4 remains deferred.
 
 ## Autonomous execution rules
 
