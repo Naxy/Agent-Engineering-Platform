@@ -7,6 +7,7 @@ from agent_engineering.models import Message
 from agent_engineering.multi_agent import (
     ModelRoleAgent,
     MultiAgentCoordinator,
+    RoleConflictPolicy,
     RoleRetryPolicy,
     RetryableRoleError,
     TaskAssignment,
@@ -63,6 +64,11 @@ def test_retryable_role_error_retries_only_within_persisted_budget(tmp_path):
         role_retry_policies={"worker": policy},
     )
     execution_id = coordinator.submit(_plan(), (TaskAssignment("task", "worker"),))
+    _, registration = store.load_registered_plan(execution_id)
+    import json
+    persisted = json.loads(registration)
+    assert persisted["retry_policies"]["worker"] == policy.to_dict()
+    assert persisted["conflict_policy"] == RoleConflictPolicy().to_dict()
 
     report = coordinator.resume(execution_id)
 
@@ -283,3 +289,31 @@ def test_retry_policy_change_cannot_resume_existing_execution(tmp_path):
     )
     with pytest.raises(TaskPlanConflict, match="retry policies"):
         changed.resume(execution_id)
+
+
+def test_role_failure_category_outside_policy_is_not_retried(tmp_path):
+    database = tmp_path / "category.sqlite"
+    store = SQLiteTaskExecutionStore(database)
+    traces = SQLiteTraceStore(database)
+    agent = _AlwaysTransient()
+    coordinator = MultiAgentCoordinator(
+        store,
+        {"worker": agent},
+        owner_id="worker-a",
+        trace_store=traces,
+        role_retry_policies={
+            "worker": RoleRetryPolicy(
+                max_attempts=4,
+                retryable_categories=("provider_timeout",),
+                replay_safe=True,
+            ),
+        },
+    )
+    execution_id = coordinator.submit(_plan(), (TaskAssignment("task", "worker"),))
+
+    report = coordinator.resume(execution_id)
+
+    assert report.status == "failed"
+    assert agent.calls == 1
+    evidence = coordinator.load_role_evidence(execution_id, task_id="task")
+    assert len([span for span in evidence if span.name.endswith(".attempt.start")]) == 1
