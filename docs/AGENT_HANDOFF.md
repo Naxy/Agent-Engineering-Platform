@@ -9,7 +9,7 @@
 
 V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 天 M1–M6 路线永久保留。
 当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.2_ROADMAP.md](V1.2_ROADMAP.md)。
-当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1 已由 PR #184 合并退出，M8.1 已由 PR #187 合并退出。M8 总任务 #185；当前执行 M8.2 Engineering Task Decomposition & Handoff（Issue #188），在 M8.1 host-owned contracts 之上接入 M7 Coding Agent 审批边界与持久化 Planner → Engineer → Reviewer 交接。M8.3–M8.4 和 M9–M11 仍按路线顺序推进，不并行启动。
+当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1 已由 PR #184 合并退出，M8.1 已由 PR #187 合并退出。M8.2 首个纵向切片由 PR #189 合并。M8 总任务 #185；当前继续 M8.2（Issue #188）：逐个 coding subtask 建立 Engineer DAG 节点，独立验证节点和 Reviewer 节点，执行身份绑定精确审批范围与验证配置。M8.3–M8.4 和 M9–M11 仍按路线顺序推进，不并行启动。
 
 ## Mandatory startup
 
@@ -56,11 +56,11 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-M8.1 exited through [PR #187](https://github.com/Naxy/Agent-Engineering-Platform/pull/187), squash-merged to main as `59a7c09`. Exact-head verification on `e0bcab2`: Python Quality 996 passed / 15 skipped and Ruff passed; Spring Host Quality and Windows Coding Agent Acceptance both passed.
+M8.1 exited through PR #187 (squash commit `59a7c09`). M8.2's first vertical slice merged through PR #189 as `bfb790c`; exact PR head `7701636` passed Python Quality (1002 passed / 15 skipped; Ruff clean) and Windows Coding Agent Acceptance.
 
-M8.2 is now active on `codex/m8-2-engineering-handoff`, tracked by [Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188). Initial implementation adds `EngineeringHandoffCoordinator`: it persists a Planner → Engineer → Reviewer DAG; the Planner publishes the exact M7 CodingPlanProposal; Engineer delegates back to the existing M7 CodingAgentOrchestrator only after `PlanApproval` is validated against the exact proposal fingerprint; Reviewer consumes bounded execution evidence and can recommend but cannot approve or disposition. Host policy version and M8.1 role contracts participate in execution identity. Regression tests cover submit-without-write, approval gate, mismatched approval and fail-closed reviewer contract.
+M8.2 continues on `codex/m8-2-per-task-engineering-roles` under Issue #188. The next slice maps every original M7 coding subtask to a distinct Engineer DAG node, preserving original dependencies; adds a separate validation node and final advisory Reviewer node; derives per-task narrowed M7 proposals/approvals so every patch still passes through the original M7 orchestrator; and binds the exact approved write scopes, validation profiles, actor and approval timestamp into a separate approved execution identity. A changed approval cannot take over an in-flight run.
 
-Next: finish M8.2 host API/report integration, add recovery and authorization tests, run full Python/Spring/Windows acceptance, review and merge. Keep M8.3 and M9 deferred.
+Current head: `d5bfe1f` plus the regression-test commit `5bf6f14`. Full tests and code review remain pending. Keep M8.3 and M9 deferred until M8.2 exit.
 
 ## Autonomous execution rules
 
