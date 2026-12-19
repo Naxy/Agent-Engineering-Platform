@@ -1,6 +1,8 @@
 """Deterministic tests for the bounded M8.4 comparison harness."""
 
+import hashlib
 import importlib.util
+import json
 import subprocess
 import sys
 from decimal import Decimal
