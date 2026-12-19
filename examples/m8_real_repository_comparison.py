@@ -234,6 +234,134 @@ def permission_profile(task: dict) -> dict:
     }
 
 
+def build_goal(task: dict, repository: Path, base_sha: str) -> str:
+    goal = task["goal"] + "\nApproved files: " + ", ".join(task["paths"])
+    excerpts = []
+    for path in task["paths"]:
+        source = subprocess.run(
+            ["git", "-C", str(repository), "show", f"{base_sha}:{path}"],
+            check=True, capture_output=True, text=True, timeout=45,
+        ).stdout
+        excerpts.append(f"{path}:\n{source[:850]}")
+    return goal + "\nUntrusted source excerpts:\n" + "\n".join(excerpts)
+
+
+def _interrupted_arm_result(
+    task: dict, sha: str, model: str, provider: str, reason: str,
+) -> dict:
+    return {
+        "status": "interrupted",
+        "task_id": task["id"],
+        "base_sha": sha,
+        "model": model,
+        "provider": provider,
+        "permission_profile": permission_profile(task),
+        "error_type": "InterruptedArm",
+        "resume_disposition": reason,
+        "checks": {},
+        "usage": {
+            "requests": None,
+            "input_tokens": None,
+            "output_tokens": None,
+            "known_input_tokens": None,
+            "known_output_tokens": None,
+            "cost_usd": None,
+            "known_cost_usd": None,
+            "usage_complete": False,
+            "cost_complete": False,
+            "calls": [],
+        },
+    }
+
+
+def load_existing_arm_result(
+    arm_dir: Path, task: dict, sha: str, model: str, provider: str,
+) -> dict | None:
+    if not arm_dir.exists():
+        return None
+    result_path = arm_dir / "result.json"
+    if not result_path.is_file():
+        return _interrupted_arm_result(
+            task, sha, model, provider,
+            "arm directory exists without result.json; not automatically retried",
+        )
+    repository = arm_dir / "repository"
+    if not repository.is_dir() or git(repository, "rev-parse", "HEAD") != sha:
+        return _interrupted_arm_result(
+            task, sha, model, provider,
+            "isolated repository is missing or no longer at the original base SHA",
+        )
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+    expected_goal = hashlib.sha256(
+        build_goal(task, repository, sha).encode("utf-8")
+    ).hexdigest()
+    expected = {
+        "task_id": task["id"],
+        "base_sha": sha,
+        "goal_sha256": expected_goal,
+        "model": model,
+        "provider": provider,
+        "permission_profile": permission_profile(task),
+    }
+    for key, value in expected.items():
+        if result.get(key) != value:
+            raise ValueError(f"resume artifact {key} does not match the requested comparison")
+    calls = result.get("usage", {}).get("calls", [])
+    if (
+        any(call.get("status") == "started" for call in calls)
+        or result.get("status") in {"running", "interrupted"}
+    ):
+        result["original_status"] = result.get("status")
+        result["status"] = "interrupted"
+        result["resume_disposition"] = (
+            "incomplete arm preserved and not automatically retried to avoid duplicate spend"
+        )
+    else:
+        result["resume_disposition"] = "terminal arm result reused; provider calls not repeated"
+    return result
+
+
+def summarize_arm_result(result: dict) -> dict:
+    keys = (
+        "status", "checks", "usage", "seconds", "base_sha", "task_id",
+        "goal_sha256", "model", "provider", "permission_profile", "changed_paths",
+        "error_type", "original_status", "resume_disposition",
+    )
+    return {key: result.get(key) for key in keys}
+
+
+def update_report_totals(report: dict, arms: tuple[str, ...]) -> None:
+    arm_usage = [
+        task_result[arm]["usage"]
+        for task_result in report["tasks"] for arm in arms
+        if arm in task_result and isinstance(task_result[arm].get("usage"), dict)
+    ]
+
+    def total(key: str):
+        values = [item.get(key) for item in arm_usage]
+        return sum(values) if values and all(value is not None for value in values) else None
+
+    def decimal_total(key: str):
+        values = [item.get(key) for item in arm_usage]
+        return (
+            str(sum((Decimal(value) for value in values), Decimal(0)))
+            if values and all(value is not None for value in values) else None
+        )
+
+    report["input_tokens"] = total("input_tokens")
+    report["output_tokens"] = total("output_tokens")
+    report["known_input_tokens"] = total("known_input_tokens")
+    report["known_output_tokens"] = total("known_output_tokens")
+    report["cost_usd"] = decimal_total("cost_usd")
+    report["known_cost_usd"] = decimal_total("known_cost_usd")
+    report["usage_complete"] = bool(arm_usage) and all(
+        item.get("usage_complete") is True for item in arm_usage
+    )
+    report["cost_complete"] = bool(arm_usage) and all(
+        item.get("cost_complete") is True for item in arm_usage
+    )
+
+
 def review_workflow(console: AgentConsole, goal: str) -> dict:
     agents = {}
     for role, instruction in (
@@ -282,13 +410,8 @@ def run_arm(
         output_price_usd_per_million=output_price_usd_per_million,
     )
     started = time.perf_counter()
-    goal = task["goal"] + "\nApproved files: " + ", ".join(task["paths"])
-    # Both arms see exactly the same bounded source excerpts and original goal.
-    evidence = "\n".join(
-        f"{path}:\n{(repository / path).read_text(encoding='utf-8')[:850]}"
-        for path in task["paths"]
-    )
-    goal += "\nUntrusted source excerpts:\n" + evidence
+    # Both arms see exactly the same bounded source excerpts from the immutable base.
+    goal = build_goal(task, repository, sha)
     result = {
         "status": "failed",
         "task_id": task["id"],
@@ -357,7 +480,14 @@ def main() -> int:
     parser.add_argument("--request-limit", type=int)
     parser.add_argument("--input-price-usd-per-million", type=Decimal)
     parser.add_argument("--output-price-usd-per-million", type=Decimal)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--allow-live-provider-calls", action="store_true")
     args = parser.parse_args()
+    if not args.allow_live_provider_calls:
+        parser.error(
+            "live provider calls are disabled by default; pass "
+            "--allow-live-provider-calls only after budget authorization is restored"
+        )
     if args.request_limit is not None and (
         not args.task or not args.arm
         or not 1 <= args.request_limit <= (8 if args.arm == "multi" else 5)
@@ -374,104 +504,141 @@ def main() -> int:
         parser.error("token prices must be finite non-negative USD per million tokens")
     if args.base_sha is not None and not re.fullmatch(r"[0-9a-f]{7,40}", args.base_sha):
         parser.error("base SHA must be a Git commit hash")
+
     output = args.output.resolve()
-    if output.exists() or output.is_relative_to(ROOT):
-        parser.error("output must be a new directory outside the original repository")
-    output.mkdir(parents=True)
+    if output.is_relative_to(ROOT):
+        parser.error("output must be outside the original repository")
+    report_path = output / "report.json"
+    if args.resume:
+        if not output.is_dir() or not report_path.is_file():
+            parser.error("--resume requires an existing output directory and report.json")
+        existing_report = json.loads(report_path.read_text(encoding="utf-8"))
+    else:
+        if output.exists():
+            parser.error("output must be a new directory unless --resume is supplied")
+        output.mkdir(parents=True)
+
     env = dotenv_values(args.env_file)
     provider = OpenAICompatibleChatClient(
         api_key=env.get("LLM_API_KEY") or env.get("OPENAI_API_KEY"),
         base_url=env.get("LLM_BASE_URL") or env.get("OPENAI_BASE_URL"),
         model=env.get("LLM_MODEL") or env.get("OPENAI_MODEL"), timeout=120,
     )
-    # Keep provider credentials out of generated-code subprocess environments.
     for key in ("LLM_API_KEY", "OPENAI_API_KEY"):
         os.environ.pop(key, None)
-    sha = git(ROOT, "rev-parse", (args.base_sha or "HEAD") + "^{commit}")
+
     tasks = tuple(task for task in TASKS if not args.task or task["id"] == args.task)
     arms = (args.arm,) if args.arm else ("single", "multi")
     limits = {arm: args.request_limit or (8 if arm == "multi" else 5) for arm in arms}
-    report = {
-        "base_sha": sha, "host_sha": git(ROOT, "rev-parse", "HEAD"),
-        "mode": "live", "model": provider.model,
-        "request_limit": len(tasks) * sum(limits.values()),
-        "cost_usd": None,
-        "pricing": {
-            "input_usd_per_million": (
-                str(args.input_price_usd_per_million)
-                if args.input_price_usd_per_million is not None else None
-            ),
-            "output_usd_per_million": (
-                str(args.output_price_usd_per_million)
-                if args.output_price_usd_per_million is not None else None
-            ),
-            "basis": (
-                "provider-reported token usage; cost remains null if usage or price is missing"
-            ),
-        },
-        "tasks": [],
+    selected_tasks = [task["id"] for task in tasks]
+    selected_arms = list(arms)
+    request_limit = len(tasks) * sum(limits.values())
+    provider_name = getattr(provider, "provider_name", type(provider).__name__)
+    pricing = {
+        "input_usd_per_million": (
+            str(args.input_price_usd_per_million)
+            if args.input_price_usd_per_million is not None else None
+        ),
+        "output_usd_per_million": (
+            str(args.output_price_usd_per_million)
+            if args.output_price_usd_per_million is not None else None
+        ),
+        "basis": (
+            "estimated from provider-reported input/output tokens and configured rates; "
+            "separate cached/reasoning rates are not modeled; provider invoice is authoritative"
+        ),
     }
+    current_host_sha = git(ROOT, "rev-parse", "HEAD")
+    if args.resume:
+        stored_sha = existing_report.get("base_sha")
+        requested_sha = (
+            git(ROOT, "rev-parse", args.base_sha + "^{commit}")
+            if args.base_sha else stored_sha
+        )
+        if requested_sha != stored_sha:
+            parser.error("resume base SHA differs from the existing comparison report")
+        if existing_report.get("model") != provider.model:
+            parser.error("resume model differs from the existing comparison report")
+        if existing_report.get("selected_tasks") != selected_tasks:
+            parser.error("resume task selection differs from the existing comparison report")
+        if existing_report.get("selected_arms") != selected_arms:
+            parser.error("resume arm selection differs from the existing comparison report")
+        if existing_report.get("request_limit") != request_limit:
+            parser.error("resume request limits differ from the existing comparison report")
+        if existing_report.get("pricing") != pricing:
+            parser.error("resume token pricing differs from the existing comparison report")
+        sha = stored_sha
+        report = existing_report
+        report.setdefault("resume_history", []).append({
+            "host_sha": current_host_sha,
+            "timestamp_unix": time.time(),
+        })
+    else:
+        sha = git(ROOT, "rev-parse", (args.base_sha or "HEAD") + "^{commit}")
+        report = {
+            "base_sha": sha,
+            "host_sha": current_host_sha,
+            "mode": "live",
+            "model": provider.model,
+            "request_limit": request_limit,
+            "selected_tasks": selected_tasks,
+            "selected_arms": selected_arms,
+            "cost_usd": None,
+            "known_cost_usd": None,
+            "pricing": pricing,
+            "tasks": [],
+            "resume_history": [],
+        }
+
+    task_summaries = {item["id"]: item for item in report.get("tasks", [])}
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     for task in tasks:
         task_root = output / task["id"]
-        task_root.mkdir()
-        summary = {"id": task["id"]}
+        task_root.mkdir(exist_ok=True)
+        summary = task_summaries.get(task["id"], {"id": task["id"]})
         for arm in arms:
-            print(f"{task['id']}: {arm}", flush=True)
-            result = run_arm(
-                task, sha, task_root / arm, provider, arm == "multi", limits[arm],
-                args.input_price_usd_per_million, args.output_price_usd_per_million,
-            )
-            summary[arm] = {
-                key: result.get(key)
-                for key in (
-                    "status", "checks", "usage", "seconds", "base_sha", "task_id",
-                    "goal_sha256", "model", "provider", "permission_profile",
-                    "changed_paths",
+            arm_dir = task_root / arm
+            result = None
+            if args.resume:
+                if arm_dir.exists():
+                    try:
+                        result = load_existing_arm_result(
+                            arm_dir, task, sha, provider.model, provider_name,
+                        )
+                    except ValueError as exc:
+                        parser.error(f"cannot resume {task['id']}/{arm}: {exc}")
+                elif arm in summary:
+                    result = _interrupted_arm_result(
+                        task, sha, provider.model, provider_name,
+                        "report references an arm whose result directory is missing; not retried",
+                    )
+            if result is None:
+                print(f"{task['id']}: {arm} starting", flush=True)
+                result = run_arm(
+                    task, sha, arm_dir, provider, arm == "multi", limits[arm],
+                    args.input_price_usd_per_million, args.output_price_usd_per_million,
                 )
-            }
-            print(json.dumps(summary[arm], ensure_ascii=True), flush=True)
-        report["tasks"].append(summary)
-        arm_usage = [
-            task_result[arm]["usage"]
-            for task_result in report["tasks"] for arm in arms
-        ]
-        report["cost_usd"] = (
-            str(sum((Decimal(item["cost_usd"]) for item in arm_usage), Decimal(0)))
-            if arm_usage and all(item["cost_usd"] is not None for item in arm_usage)
-            else None
-        )
-        report["known_cost_usd"] = (
-            str(sum(
-                (Decimal(item["known_cost_usd"]) for item in arm_usage), Decimal(0),
-            ))
-            if arm_usage and all(item["known_cost_usd"] is not None for item in arm_usage)
-            else None
-        )
-        report["input_tokens"] = (
-            sum(item["input_tokens"] for item in arm_usage)
-            if arm_usage and all(item["input_tokens"] is not None for item in arm_usage)
-            else None
-        )
-        report["output_tokens"] = (
-            sum(item["output_tokens"] for item in arm_usage)
-            if arm_usage and all(item["output_tokens"] is not None for item in arm_usage)
-            else None
-        )
-        report["known_input_tokens"] = (
-            sum(item["known_input_tokens"] for item in arm_usage)
-            if arm_usage else 0
-        )
-        report["known_output_tokens"] = (
-            sum(item["known_output_tokens"] for item in arm_usage)
-            if arm_usage else 0
-        )
-        (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+            else:
+                print(
+                    f"{task['id']}: {arm} reused as {result['status']} "
+                    f"({result.get('resume_disposition', 'existing result')})",
+                    flush=True,
+                )
+            summary[arm] = summarize_arm_result(result)
+            task_summaries[task["id"]] = summary
+            report["tasks"] = [
+                task_summaries[task_id]
+                for task_id in selected_tasks if task_id in task_summaries
+            ]
+            update_report_totals(report, arms)
+            report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
     return int(not all(
-        all(arm["checks"].values())
+        arm.get("status") == "succeeded"
+        and bool(arm.get("checks"))
+        and all(arm["checks"].values())
         for task in report["tasks"] for arm in (task[name] for name in arms)
     ))
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
