@@ -730,7 +730,7 @@ class _RoleExecutor:
                 _, previous_attributes = previous_finish
                 outcome = previous_attributes.get("outcome")
                 category = previous_attributes.get("failure_category")
-                if outcome == "succeeded" and not policy.replay_safe:
+                if outcome in {"succeeded", "fenced", "deferred"} and not policy.replay_safe:
                     self._record_conflict(
                         context.plan_id, task.task_id, role, previous_number,
                         context.fencing_token, "result_generated_before_commit_replay_disabled",
@@ -742,9 +742,9 @@ class _RoleExecutor:
                     raise _RoleExecutionError(
                         "previous role attempt failed with a non-retryable category"
                     )
-                if outcome == "fenced" and not policy.replay_safe:
+                if outcome in {"fenced", "deferred"} and not policy.replay_safe:
                     raise _RoleExecutionError(
-                        "fenced role attempt requires host reconciliation before replay"
+                        "interrupted role attempt requires host reconciliation before replay"
                     )
         if attempt_number > policy.max_attempts:
             raise _RoleExecutionError("role retry budget exhausted")
@@ -764,6 +764,8 @@ class _RoleExecutor:
                 attributes={"attempt_state": "started"},
                 started_at=attempt_started_at,
             )
+            if start_span is None:
+                raise _RoleExecutionError("could not persist role attempt start evidence")
             try:
                 result, observation = self._execute_role_once(
                     task, MappingProxyType(dependencies), context, role, attempt_number,
