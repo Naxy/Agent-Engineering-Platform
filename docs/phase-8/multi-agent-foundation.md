@@ -112,3 +112,15 @@ M8.2 adds `EngineeringHandoffCoordinator` over the M8.1 contracts and existing M
 - Submission persists the DAG but performs no code write. Resume requires the exact approval; status/report inspection does not execute roles.
 
 Implementation and acceptance are tracked in [Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188) and [M8.2 design](engineering-task-handoff.md).
+
+
+## M8.3 initial implementation — durable attempts and evidence
+
+M8.3 is tracked by [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192). The active branch is `codex/m8-3-retry-takeover-evidence`.
+
+- `RoleRetryPolicy` is host-owned and immutable: max attempts 1–5, explicit retryable categories, bounded exponential backoff and `replay_safe`. Policies and the deterministic conflict policy participate in immutable task registration and execution identity.
+- Retry policies require `SQLiteTraceStore`; attempt-start spans are persisted before role invocation. Finish spans record outcome, category, fencing token, worker, duration and model evidence. A crash after a start event consumes an attempt.
+- If an unfinished/successful-but-uncommitted attempt belongs to a non-replay-safe role, takeover fails closed and records `reject_stale_result`; this prevents replaying possible file/network side effects. Replay-safe roles can resume under the newer fencing token within the same persisted budget.
+- `TaskExecutionEngine` lease/fencing and `SQLiteTaskExecutionStore` immutable commits remain authoritative. Stale workers cannot overwrite committed task results.
+- Model attempts record provider/model, input/output/total/cached/reasoning counts, USD cost when price and usage are available, estimated-vs-exact status and latency. Unknown usage/cost is represented as null; prompts and credentials are not exposed.
+- `MultiAgentCoordinator.load_role_evidence` exposes sanitized role attempt/conflict spans without executing work.

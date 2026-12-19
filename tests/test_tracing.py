@@ -90,3 +90,42 @@ def test_fencing_token_is_retained_as_non_secret_coordination_metadata() -> None
         "api_token": "[REDACTED]",
         "fencing_token": 7,
     }
+
+
+def test_safe_numeric_model_usage_metrics_are_retained_but_payloads_remain_redacted():
+    span = TraceSpan.create(
+        trace_id="trace-usage",
+        name="multi_agent.role.attempt.finish",
+        attributes={
+            "prompt_units": 100,
+            "completion_units": 20,
+            "total_units": 120,
+            "cached_prompt_units": 10,
+            "reasoning_units": 5,
+            "input": "private prompt",
+            "output": "private completion",
+            "api_token": "private credential",
+        },
+    )
+
+    attributes = dict(span.attributes)
+    assert attributes["prompt_units"] == 100
+    assert attributes["completion_units"] == 20
+    assert attributes["total_units"] == 120
+    assert attributes["cached_prompt_units"] == 10
+    assert attributes["reasoning_units"] == 5
+    assert attributes["input"] == "[REDACTED]"
+    assert attributes["output"] == "[REDACTED]"
+    assert attributes["api_token"] == "[REDACTED]"
+
+
+def test_safe_numeric_model_usage_metrics_reject_non_integer_values():
+    span = TraceSpan.create(
+        trace_id="trace-usage-invalid",
+        name="multi_agent.role.attempt.finish",
+        attributes={"prompt_units": "do not persist", "completion_units": -1},
+    )
+    assert dict(span.attributes) == {
+        "prompt_units": "[REDACTED]",
+        "completion_units": "[REDACTED]",
+    }

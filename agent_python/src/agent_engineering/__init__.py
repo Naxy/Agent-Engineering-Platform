@@ -175,8 +175,12 @@ from agent_engineering.multi_agent import (
     MultiAgentReport,
     MultiAgentStatus,
     MultiAgentTaskOutcome,
+    RetryableRoleError,
+    RoleConflictPolicy,
+    RoleModelObservation,
     RoleResultContract,
     RoleResultField,
+    RoleRetryPolicy,
     TaskAssignment,
 )
 from agent_engineering.multi_agent_host_json import (
@@ -317,6 +321,10 @@ __all__ = [
     "MultiAgentReport",
     "MultiAgentStatus",
     "MultiAgentTaskOutcome",
+    "RetryableRoleError",
+    "RoleConflictPolicy",
+    "RoleModelObservation",
+    "RoleRetryPolicy",
     "RoleResultContract",
     "RoleResultField",
     "EngineeringHandoffCoordinator",

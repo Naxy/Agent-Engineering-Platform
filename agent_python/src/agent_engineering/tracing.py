@@ -20,6 +20,10 @@ _SENSITIVE_KEY_PARTS = (
     "prompt", "message", "content", "input", "output", "argument", "result",
     "email", "phone", "cookie", "credential", "private_key",
 )
+_SAFE_NUMERIC_METRIC_KEYS = frozenset({
+    "prompt_units", "completion_units", "total_units", "cached_prompt_units",
+    "reasoning_units",
+})
 
 
 class SpanKind(StrEnum):
@@ -62,8 +66,15 @@ def _safe_attributes(attributes: dict[str, Scalar]) -> tuple[tuple[str, Scalar],
         lowered = key.casefold().replace("-", "_")
         # A fencing token is a coordination epoch, not an authentication secret.
         normalized_key = lowered.replace(".", "_")
-        if normalized_key != "fencing_token" and any(
-            part in normalized_key for part in _SENSITIVE_KEY_PARTS
+        safe_numeric_metric = normalized_key in _SAFE_NUMERIC_METRIC_KEYS
+        if safe_numeric_metric and value is not None and (
+            type(value) is not int or value < 0
+        ):
+            value = "[REDACTED]"
+        elif (
+            not safe_numeric_metric
+            and normalized_key != "fencing_token"
+            and any(part in normalized_key for part in _SENSITIVE_KEY_PARTS)
         ):
             value = "[REDACTED]"
         elif isinstance(value, str):
