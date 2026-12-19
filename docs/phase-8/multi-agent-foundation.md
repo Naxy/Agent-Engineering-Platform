@@ -112,3 +112,13 @@ M8.2 adds `EngineeringHandoffCoordinator` over the M8.1 contracts and existing M
 - Submission persists the DAG but performs no code write. Resume requires the exact approval; status/report inspection does not execute roles.
 
 Implementation and acceptance are tracked in [Issue #188](https://github.com/Naxy/Agent-Engineering-Platform/issues/188) and [M8.2 design](engineering-task-handoff.md).
+
+
+## M8.2 completion — per-task engineering handoffs
+
+M8.2 completed in PRs #189, #190 and #191:
+- PR #189 (`bfb790c`) established the durable Planner → Engineer → Reviewer host coordinator.
+- PR #190 (`c8512ad`) assigned each M7 coding subtask to its own Engineer DAG node, preserved original dependencies, added a post-task Validation node, narrowed each derived M7 approval to the original task scope, and bound exact approval actor/time/scopes/profiles into the approved execution identity. Exact PR head `8f3a6c4`: Python Quality 1003 passed / 15 skipped, Ruff clean, Windows Coding Agent Acceptance passed.
+- PR #191 (`e40413e`) added a real integration test using M7's actual `CodingAgentOrchestrator`, `ScopedPatchApplier`, `LocalRepositoryWorkspace` and `ValidationRunner`. It verified submit-without-write, two dependent Engineer tasks, exact human approval, a real scoped file update, approved validation and advisory Reviewer output. Exact PR head `9b32395`: Python Quality 1004 passed / 15 skipped, Ruff clean.
+
+M8.3 begins under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), focusing on host-owned conflict resolution, bounded retry, lease/fencing takeover and correlated role evidence.

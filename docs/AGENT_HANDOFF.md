@@ -56,11 +56,12 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-M8.1 exited through PR #187 (squash commit `59a7c09`). M8.2's first vertical slice merged through PR #189 as `bfb790c`; exact PR head `7701636` passed Python Quality (1002 passed / 15 skipped; Ruff clean) and Windows Coding Agent Acceptance.
+M8.1 completed through PR #187 (main commit `59a7c09`). M8.2 completed through:
+- PR #189: persistent Planner → Engineer → Reviewer handoff foundation (`bfb790c`).
+- PR #190: per-coding-task Engineer DAG nodes, post-task Validation, narrowed per-task approvals and approval-payload-bound execution identity (`c8512ad`). Exact head passed Python Quality (1003 passed / 15 skipped, Ruff clean) and Windows Coding Agent Acceptance.
+- PR #191: real integration acceptance through the actual M7 `CodingAgentOrchestrator`, `ScopedPatchApplier`, `LocalRepositoryWorkspace` and `ValidationRunner`; exact head `9b32395` passed Python Quality (1004 passed / 15 skipped, Ruff clean).
 
-M8.2 continues on `codex/m8-2-per-task-engineering-roles` under Issue #188. The next slice maps every original M7 coding subtask to a distinct Engineer DAG node, preserving original dependencies; adds a separate validation node and final advisory Reviewer node; derives per-task narrowed M7 proposals/approvals so every patch still passes through the original M7 orchestrator; and binds the exact approved write scopes, validation profiles, actor and approval timestamp into a separate approved execution identity. A changed approval cannot take over an in-flight run.
-
-Current head: `d5bfe1f` plus the regression-test commit `5bf6f14`. Full tests and code review remain pending. Keep M8.3 and M9 deferred until M8.2 exit.
+M8.3 is now active under [Issue #192](https://github.com/Naxy/Agent-Engineering-Platform/issues/192), branch `codex/m8-3-retry-takeover-evidence`. Focus on deterministic host-owned role conflict policy, finite persisted retry budgets, lease/fencing takeover, duplicate-side-effect prevention, restart recovery and correlated per-role trace/token/cost/latency evidence. M8.4 and M9 remain deferred.
 
 ## Autonomous execution rules
 
