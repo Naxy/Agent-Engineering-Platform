@@ -411,6 +411,7 @@ def main() -> int:
         },
         "tasks": [],
     }
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     for task in tasks:
         task_root = output / task["id"]
         task_root.mkdir()
