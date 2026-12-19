@@ -174,7 +174,10 @@ def clone(directory: Path, sha: str) -> Path:
         check=True, capture_output=True, timeout=60,
     )
     git(repository, "checkout", "-b", "m8-evaluation", sha)
-    git(repository, "remote", "set-url", "origin", "https://github.com/Naxy/Agent-Engineering-Platform.git")
+    git(
+        repository, "remote", "set-url", "origin",
+        "https://github.com/Naxy/Agent-Engineering-Platform.git",
+    )
     return repository
 
 
@@ -350,7 +353,9 @@ def main() -> int:
                 str(args.output_price_usd_per_million)
                 if args.output_price_usd_per_million is not None else None
             ),
-            "basis": "provider-reported token usage; cost remains null if usage or price is missing",
+            "basis": (
+                "provider-reported token usage; cost remains null if usage or price is missing"
+            ),
         },
         "tasks": [],
     }
