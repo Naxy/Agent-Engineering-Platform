@@ -7,6 +7,7 @@ import pytest
 from agent_engineering.model_pricing import ModelPrice
 from agent_engineering.models import Message
 from agent_engineering.multi_agent import (
+    _RoleExecutor,
     ModelRoleAgent,
     MultiAgentCoordinator,
     RoleConflictPolicy,
@@ -326,52 +327,65 @@ def test_stale_worker_result_is_rejected_and_side_effect_is_not_replayed(tmp_pat
     store = SQLiteTaskExecutionStore(database)
     traces = SQLiteTraceStore(database)
 
-    class LeaseStealingAgent:
+    class SideEffectAgent:
         def __init__(self):
             self.calls = 0
-            self.replacement_lease = None
 
-        def execute_with_context(self, task, dependencies, context):
+        def execute(self, task, dependencies):
             self.calls += 1
-            _, self.replacement_lease = store.claim_task(
-                context.plan_id,
-                task.task_id,
-                "replacement-worker",
-                30,
-                now=time.time() + 60,
-            )
-            if self.replacement_lease is None:
-                raise RuntimeError("test failed to acquire the successor fencing lease")
             return "stale result must not commit"
 
-    agent = LeaseStealingAgent()
+    agent = SideEffectAgent()
+    policy = RoleRetryPolicy(max_attempts=2, replay_safe=False)
     coordinator = MultiAgentCoordinator(
         store,
         {"engineer": agent},
         owner_id="original-worker",
         trace_store=traces,
-        role_retry_policies={
-            "engineer": RoleRetryPolicy(max_attempts=2, replay_safe=False),
-        },
+        role_retry_policies={"engineer": policy},
     )
     execution_id = coordinator.submit(_plan(), (TaskAssignment("task", "engineer"),))
+    plan, _ = store.load_registered_plan(execution_id)
+    executor = _RoleExecutor(
+        store,
+        {"engineer": agent},
+        {"task": "engineer"},
+        traces,
+        retry_policies={"engineer": policy},
+        worker_id="original-worker",
+    )
 
-    first_report = coordinator.resume(execution_id)
+    guard_calls = 0
 
-    assert first_report.tasks[0].result is None
+    def lose_lease_after_role_execution():
+        nonlocal guard_calls
+        guard_calls += 1
+        if guard_calls == 2:
+            raise TaskLeaseLost("successor fencing token replaced this worker")
+
+    stale_context = TaskExecutionContext(
+        execution_id, "task", f"{execution_id}:task", 7,
+        lose_lease_after_role_execution,
+    )
+    with pytest.raises(TaskLeaseLost):
+        executor.execute(plan.tasks[0], stale_context)
+
     assert agent.calls == 1
-    assert agent.replacement_lease is not None
-    assert store.release(agent.replacement_lease) is True
+    stored = store.load(execution_id)
+    assert stored is not None
+    assert stored.tasks[0].result is None
 
-    report = coordinator.resume(execution_id)
+    replacement_context = TaskExecutionContext(
+        execution_id, "task", f"{execution_id}:task", 8,
+    )
+    with pytest.raises(RuntimeError, match="host policy blocks replay"):
+        executor.execute(plan.tasks[0], replacement_context)
 
-    assert report.status == "failed"
-    assert report.tasks[0].result is None
     assert agent.calls == 1
     conflicts = [
         dict(span.attributes)
         for span in coordinator.load_role_evidence(execution_id)
         if span.name == "multi_agent.role.conflict"
     ]
-    assert conflicts
+    assert len(conflicts) == 2
     assert all(item["decision"] == "reject_stale_result" for item in conflicts)
