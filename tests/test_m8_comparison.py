@@ -1,7 +1,9 @@
 """Deterministic tests for the bounded M8.4 comparison harness."""
 
 import hashlib
+import hashlib
 import importlib.util
+import json
 import json
 import subprocess
 import sys
@@ -185,6 +187,116 @@ def test_comparison_tasks_use_two_files_and_independent_validation_oracles():
         assert "pytest.main" in code
 
 
+def _create_arm_repository(tmp_path, task):
+    arm_dir = tmp_path / "arm"
+    repository = arm_dir / "repository"
+    repository.mkdir(parents=True)
+    for path in task["paths"]:
+        target = repository / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("base source for M8 resume test\\n", encoding="utf-8")
+    subprocess.run(["git", "init", str(repository)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.name", "M8 Resume Test"],
+        check=True, capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.email", "m8-resume@example.invalid"],
+        check=True, capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repository), "add", "-A"], check=True, capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repository), "commit", "-m", "base"],
+        check=True, capture_output=True,
+    )
+    return arm_dir, repository, COMPARISON.git(repository, "rev-parse", "HEAD")
+
+
+def _write_resume_result(arm_dir, repository, task, sha, *, call_status="returned"):
+    goal = COMPARISON.build_goal(task, repository, sha)
+    result = {
+        "status": "succeeded" if call_status == "returned" else "failed",
+        "task_id": task["id"],
+        "base_sha": sha,
+        "goal_sha256": hashlib.sha256(goal.encode("utf-8")).hexdigest(),
+        "model": "test-model",
+        "provider": "test-provider",
+        "permission_profile": COMPARISON.permission_profile(task),
+        "checks": {"validation_passed": call_status == "returned"},
+        "usage": {
+            "calls": [{"status": call_status, "input_tokens": 10, "output_tokens": 5}],
+        },
+    }
+    (arm_dir / "result.json").write_text(json.dumps(result), encoding="utf-8")
+
+
+def test_resume_loader_reuses_completed_arm_without_repeating_provider_calls(tmp_path):
+    task = COMPARISON.TASKS[0]
+    arm_dir, repository, sha = _create_arm_repository(tmp_path, task)
+    _write_resume_result(arm_dir, repository, task, sha)
+
+    result = COMPARISON.load_existing_arm_result(
+        arm_dir, task, sha, "test-model", "test-provider",
+    )
+
+    assert result["status"] == "succeeded"
+    assert "reused" in result["resume_disposition"]
+
+
+def test_resume_loader_marks_started_request_interrupted_without_retry(tmp_path):
+    task = COMPARISON.TASKS[0]
+    arm_dir, repository, sha = _create_arm_repository(tmp_path, task)
+    _write_resume_result(arm_dir, repository, task, sha, call_status="started")
+
+    result = COMPARISON.load_existing_arm_result(
+        arm_dir, task, sha, "test-model", "test-provider",
+    )
+
+    assert result["status"] == "interrupted"
+    assert result["original_status"] == "failed"
+    assert "not automatically retried" in result["resume_disposition"]
+
+
+def test_resume_loader_rejects_model_mismatch(tmp_path):
+    task = COMPARISON.TASKS[0]
+    arm_dir, repository, sha = _create_arm_repository(tmp_path, task)
+    _write_resume_result(arm_dir, repository, task, sha)
+
+    with pytest.raises(ValueError, match="model"):
+        COMPARISON.load_existing_arm_result(
+            arm_dir, task, sha, "different-model", "test-provider",
+        )
+
+
+def test_resume_loader_marks_arm_without_result_artifact_interrupted(tmp_path):
+    task = COMPARISON.TASKS[0]
+    arm_dir = tmp_path / "arm"
+    arm_dir.mkdir()
+
+    result = COMPARISON.load_existing_arm_result(
+        arm_dir, task, "a" * 40, "test-model", "test-provider",
+    )
+
+    assert result["status"] == "interrupted"
+    assert "result.json is missing" in result["resume_disposition"]
+
+
+def test_live_comparison_requires_explicit_provider_call_flag(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "m8_real_repository_comparison.py",
+            "--env-file", str(tmp_path / ".env"),
+            "--output", str(tmp_path / "comparison"),
+        ],
+    )
+    with pytest.raises(SystemExit):
+        COMPARISON.main()
+
+
 def test_live_comparison_requires_both_prices_when_one_is_supplied(monkeypatch, tmp_path):
     monkeypatch.setattr(
         sys,
@@ -193,6 +305,7 @@ def test_live_comparison_requires_both_prices_when_one_is_supplied(monkeypatch, 
             "m8_real_repository_comparison.py",
             "--env-file", str(tmp_path / ".env"),
             "--output", str(tmp_path / "comparison"),
+            "--allow-live-provider-calls",
             "--input-price-usd-per-million", "1.0",
         ],
     )
