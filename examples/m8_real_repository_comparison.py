@@ -11,9 +11,9 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import urlparse
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from dotenv import dotenv_values
