@@ -1,6 +1,7 @@
 """Deterministic tests for the bounded M8.4 comparison harness."""
 
 import importlib.util
+import subprocess
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -79,6 +80,85 @@ def test_metered_provider_records_failed_request_without_inventing_usage():
     assert summary["output_tokens"] is None
     assert summary["cost_usd"] is None
     assert summary["calls"][0]["status"] == "TimeoutError"
+
+
+class _SequenceProvider:
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+
+    def complete(self, messages, tools=()):
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+def test_metered_provider_retains_known_usage_for_interrupted_arm():
+    provider = _SequenceProvider([
+        SimpleNamespace(usage=SimpleNamespace(input_tokens=100, output_tokens=50)),
+        TimeoutError("interrupted provider call"),
+    ])
+    meter = COMPARISON.MeteredProvider(
+        provider,
+        2,
+        input_price_usd_per_million=Decimal("2"),
+        output_price_usd_per_million=Decimal("4"),
+    )
+    meter.complete((), ())
+    with pytest.raises(TimeoutError):
+        meter.complete((), ())
+
+    summary = meter.summary()
+    assert summary["usage_complete"] is False
+    assert summary["input_tokens"] is None
+    assert summary["output_tokens"] is None
+    assert summary["known_input_tokens"] == 100
+    assert summary["known_output_tokens"] == 50
+    assert summary["cost_usd"] is None
+    assert summary["known_cost_usd"] == "0.0004"
+
+
+def test_comparison_change_detection_includes_staged_and_untracked_files(tmp_path):
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    subprocess.run(["git", "init", str(repository)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.name", "M8 Test"],
+        check=True, capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repository), "config", "user.email", "m8@example.invalid"],
+        check=True, capture_output=True,
+    )
+    tracked = repository / "tracked.py"
+    tracked.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(repository), "add", "tracked.py"],
+        check=True, capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repository), "commit", "-m", "base"],
+        check=True, capture_output=True,
+    )
+    tracked.write_text("value = 2\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(repository), "add", "tracked.py"],
+        check=True, capture_output=True,
+    )
+    (repository / "new.py").write_text("value = 3\n", encoding="utf-8")
+
+    assert COMPARISON.changed_paths(repository) == ["new.py", "tracked.py"]
+
+
+def test_comparison_permission_profile_records_host_boundaries():
+    task = COMPARISON.TASKS[0]
+    profile = COMPARISON.permission_profile(task)
+
+    assert profile["workflow_role_tools"] == []
+    assert profile["coding_write_paths"] == list(task["paths"])
+    assert profile["arbitrary_shell"] is False
+    assert profile["max_repair_attempts"] == 1
+    assert len(profile["validation_oracle_sha256"]) == 64
 
 
 def test_comparison_tasks_use_two_files_and_independent_validation_oracles():
