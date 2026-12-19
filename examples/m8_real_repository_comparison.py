@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -184,10 +185,12 @@ def review_workflow(console: AgentConsole, goal: str) -> dict:
     ) == "ready" else {"run": run, "handoff": None}
 
 
-def run_arm(task: dict, sha: str, output: Path, provider, multi: bool) -> dict:
+def run_arm(
+    task: dict, sha: str, output: Path, provider, multi: bool, request_limit: int,
+) -> dict:
     output.mkdir()
     repository = clone(output, sha)
-    meter = MeteredProvider(provider, 8 if multi else 5)
+    meter = MeteredProvider(provider, request_limit)
     started = time.perf_counter()
     goal = task["goal"] + "\nApproved files: " + ", ".join(task["paths"])
     # Both arms see exactly the same bounded source excerpts and original goal.
@@ -250,7 +253,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--base-sha")
+    parser.add_argument("--task", choices=tuple(task["id"] for task in TASKS))
+    parser.add_argument("--arm", choices=("single", "multi"))
+    parser.add_argument("--request-limit", type=int)
     args = parser.parse_args()
+    if args.request_limit is not None and (
+        not args.task or not args.arm
+        or not 1 <= args.request_limit <= (8 if args.arm == "multi" else 5)
+    ):
+        parser.error("request limit requires one selected task and arm, bounded by that arm")
+    if args.base_sha is not None and not re.fullmatch(r"[0-9a-f]{7,40}", args.base_sha):
+        parser.error("base SHA must be a Git commit hash")
     output = args.output.resolve()
     if output.exists() or output.is_relative_to(ROOT):
         parser.error("output must be a new directory outside the original repository")
@@ -264,19 +278,23 @@ def main() -> int:
     # Keep provider credentials out of generated-code subprocess environments.
     for key in ("LLM_API_KEY", "OPENAI_API_KEY"):
         os.environ.pop(key, None)
-    sha = git(ROOT, "rev-parse", "HEAD")
+    sha = git(ROOT, "rev-parse", (args.base_sha or "HEAD") + "^{commit}")
+    tasks = tuple(task for task in TASKS if not args.task or task["id"] == args.task)
+    arms = (args.arm,) if args.arm else ("single", "multi")
+    limits = {arm: args.request_limit or (8 if arm == "multi" else 5) for arm in arms}
     report = {
-        "base_sha": sha, "mode": "live", "request_limit": 26,
+        "base_sha": sha, "host_sha": git(ROOT, "rev-parse", "HEAD"),
+        "mode": "live", "request_limit": len(tasks) * sum(limits.values()),
         "cost_usd": None, "pricing": "not configured; token counts and calls recorded",
         "tasks": [],
     }
-    for task in TASKS:
+    for task in tasks:
         task_root = output / task["id"]
         task_root.mkdir()
         summary = {"id": task["id"]}
-        for arm in ("single", "multi"):
+        for arm in arms:
             print(f"{task['id']}: {arm}", flush=True)
-            result = run_arm(task, sha, task_root / arm, provider, arm == "multi")
+            result = run_arm(task, sha, task_root / arm, provider, arm == "multi", limits[arm])
             summary[arm] = {
                 key: result.get(key) for key in ("status", "checks", "usage", "seconds")
             }
@@ -285,7 +303,7 @@ def main() -> int:
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return int(not all(
         all(arm["checks"].values())
-        for task in report["tasks"] for arm in (task["single"], task["multi"])
+        for task in report["tasks"] for arm in (task[name] for name in arms)
     ))
 
 
