@@ -144,7 +144,12 @@ def test_approval_rejects_repository_revision_change_after_planning(tmp_path):
 
 
 @pytest.mark.parametrize("approved", [False, True])
-def test_validation_command_change_requires_a_new_run(tmp_path, approved):
+@pytest.mark.parametrize("policy_change", [
+    {"validation_args": ("-V",)},
+    {"max_repair_attempts": 2},
+    {"validation_retry_safe": True},
+])
+def test_execution_policy_change_requires_a_new_run(tmp_path, approved, policy_change):
     repository, console = make_console(tmp_path)
     created = console.submit("Change the application value to 2.")
     decision = {
@@ -155,7 +160,7 @@ def test_validation_command_change_requires_a_new_run(tmp_path, approved):
     if approved:
         console.approve(created["id"], **decision)
     reopened = CodingTaskConsole(
-        replace(console.config, validation_args=("-V",)), PlanningProvider(),
+        replace(console.config, **policy_change), PlanningProvider(),
     )
     if approved:
         reopened.run_once()

@@ -462,6 +462,10 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
         page.locator("#coding-approval").get_by_text(label, exact=True).wait_for(timeout=10_000)
     page.locator("#coding-approval").get_by_text("Decision: accepted").wait_for(timeout=10_000)
 
+    page.locator("#coding-approval").get_by_text(
+        "Tasks: 2 · Changed files: 2",
+    ).wait_for(timeout=10_000)
+
     # Checkpoint the accepted first delivery inside the disposable clone so the
     # second task starts from a new clean base revision, as a real user would.
     subprocess.run([
@@ -530,6 +534,9 @@ def _coding_journey(page: Page, base_url: str, repository: Path) -> dict:
     if (second_accepted.get("report") or {}).get("human_review", {}).get("decision") != "accepted":
         raise RuntimeError("Second Coding Agent delivery was not accepted")
     page.locator("#coding-approval").get_by_text("Decision: accepted").wait_for(timeout=10_000)
+    page.locator("#coding-approval").get_by_text(
+        "Tasks: 1 · Changed files: 1",
+    ).wait_for(timeout=10_000)
     return {
         "runs": [
             {"run_id": run_id, "base_sha": proposal["base_sha"], "report": accepted["report"],

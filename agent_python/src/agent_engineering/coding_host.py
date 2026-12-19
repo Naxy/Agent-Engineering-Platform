@@ -260,18 +260,24 @@ class CodingHostService:
             if report_operation is None:
                 raise CodingHostConflict("completed run has no persisted delivery report")
             report = json.loads(report_operation.result_json or "{}")
-            if (
-                decision == "accepted"
-                and report.get("review", {}).get("verdict") == "needs_attention"
-            ):
-                raise CodingHostConflict(
-                    "evidence review has blocking findings; request rework instead"
-                )
             prior = next(
                 (item for item in operations
                  if item.kind is CodingOperationKind.HUMAN_REVIEW),
                 None,
             )
+            if (
+                decision == "accepted"
+                and (prior is None or prior.status is not CodingOperationStatus.SUCCEEDED)
+                and (
+                    report.get("status") != "succeeded"
+                    or (report.get("review") or {}).get("verdict") not in {
+                        "ready_for_human_acceptance", "ready_with_warnings",
+                    }
+                )
+            ):
+                raise CodingHostConflict(
+                    "evidence review is incomplete or has blocking findings; request rework"
+                )
             if prior is not None:
                 if prior.input_fingerprint != fingerprint:
                     raise CodingHostConflict("a different human disposition is already recorded")

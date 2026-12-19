@@ -1113,6 +1113,8 @@ def main() -> None:
     parser.add_argument("--coding-validation-executable")
     parser.add_argument("--coding-validation-arg", action="append", default=[])
     parser.add_argument("--coding-validation-profile", default="project-check")
+    parser.add_argument("--coding-validation-retry-safe", action="store_true")
+    parser.add_argument("--coding-max-repair-attempts", type=int, choices=(0, 1, 2), default=None)
     parser.add_argument(
         "--coding-trusted-local", action="store_true",
         help="Explicitly allow the host-configured validation command to run as this OS user",
@@ -1140,6 +1142,7 @@ def main() -> None:
             args.coding_repo, args.coding_repository_id, args.coding_database,
             args.coding_write_path, args.coding_validation_executable,
             args.coding_validation_arg, args.coding_trusted_local,
+            args.coding_validation_retry_safe, args.coding_max_repair_attempts is not None,
         ))
         if coding_requested and (
             not all(value is not None and value != [] for value in coding_options)
@@ -1160,6 +1163,11 @@ def main() -> None:
                 validation_executable=args.coding_validation_executable,
                 validation_args=tuple(args.coding_validation_arg),
                 validation_profile=args.coding_validation_profile,
+                validation_retry_safe=args.coding_validation_retry_safe,
+                max_repair_attempts=(
+                    1 if args.coding_max_repair_attempts is None
+                    else args.coding_max_repair_attempts
+                ),
                 trusted_local=args.coding_trusted_local,
             )
         console = AgentConsole(
@@ -1175,7 +1183,8 @@ def main() -> None:
     if args.demo and any((
         args.coding_repo, args.coding_repository_id, args.coding_database,
         args.coding_write_path, args.coding_validation_executable, args.coding_validation_arg,
-        args.coding_trusted_local,
+        args.coding_trusted_local, args.coding_validation_retry_safe,
+        args.coding_max_repair_attempts is not None,
     )):
         parser.error("Coding Agent task intake requires real-provider mode")
     stop = threading.Event()

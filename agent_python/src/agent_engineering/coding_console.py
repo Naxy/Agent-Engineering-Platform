@@ -173,6 +173,7 @@ class CodingTaskConsole:
             "checkout": str(self.root),
             "write_paths": sorted(self.config.write_paths),
             "validation": asdict(self.profile),
+            "max_repair_attempts": self.config.max_repair_attempts,
         }
         encoded = json.dumps(policy, sort_keys=True).encode()
         return hashlib.sha256(encoded).hexdigest()

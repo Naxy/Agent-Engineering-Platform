@@ -194,6 +194,16 @@ class DurableCodingRunHandler:
             raise CodingAgentError(f"durable execution cannot continue from {run.status.value}")
 
         await asyncio.to_thread(context.ensure_execution_allowed)
+        if run.phase.startswith("automatic_repair_") or run.phase in {
+            "repair_validation", "repair_failed",
+        }:
+            # A previous repair may already have generated or applied patches.
+            # Its durable phase prevents restarting the attempt counter.
+            await context.save_run(
+                run.transition(CodingRunStatus.NEEDS_REVIEW, phase="interrupted_repair"),
+                expected_version=run.version,
+            )
+            raise CodingAgentError("interrupted repair requires human review")
         if self.execution_check is not None:
             try:
                 await asyncio.to_thread(self.execution_check, run)

@@ -139,9 +139,18 @@ def test_human_review_can_request_rework_and_is_bound_to_completed_run(tmp_path)
     asyncio.run(scenario())
 
 
-def test_blocking_evidence_cannot_be_accepted_but_can_request_rework(tmp_path):
+@pytest.mark.parametrize("omit_review", [False, True])
+def test_blocking_evidence_cannot_be_accepted_but_can_request_rework(
+    tmp_path, monkeypatch, omit_review,
+):
+    if omit_review:
+        monkeypatch.setattr(
+            DurableCodingRunHandler, "_review_assessment",
+            staticmethod(lambda *args: {"version": 1, "omitted_reason": "report_size_limit"}),
+        )
+    exit_code = "0" if omit_review else "1"
     _, proposal, _, _, _, agent = make_harness(
-        tmp_path, validation_args=("-c", "raise SystemExit(1)"),
+        tmp_path, validation_args=("-c", f"raise SystemExit({exit_code})"),
     )
     host = CodingHostService(
         tmp_path / "blocked-review.sqlite", agent, repository_id="repo-1", owner_id="host",
@@ -154,9 +163,12 @@ def test_blocking_evidence_cannot_be_accepted_but_can_request_rework(tmp_path):
             write_scopes=planned.write_scopes, validation_profiles=("pytest",),
         )
         result = await host.dispatcher.run_once()
-        assert result.result["status"] == "failed"
+        assert result.result["status"] == ("succeeded" if omit_review else "failed")
         report = await host.load_report("blocked-run")
-        assert report["review"]["verdict"] == "needs_attention"
+        if omit_review:
+            assert report["review"]["omitted_reason"] == "report_size_limit"
+        else:
+            assert report["review"]["verdict"] == "needs_attention"
         with pytest.raises(ValueError, match="blocking findings"):
             await host.human_review(
                 "blocked-run", decision="accepted", actor="reviewer",

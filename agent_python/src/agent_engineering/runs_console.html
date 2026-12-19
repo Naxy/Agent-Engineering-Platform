@@ -213,8 +213,8 @@ function renderCodingDelivery(item,detail,root){
   "Base SHA: "+(detail.base_sha||"unknown"),
   "Plan fingerprint: "+(report.plan_fingerprint||"unknown"),
   "Result: "+(report.status||detail.status),
-  "Tasks: "+(report.tasks??0),
-  "Changed files: "+(report.changed_files??0)
+  "Tasks: "+(report.task_outcomes?.length??report.tasks??0),
+  "Changed files: "+(report.changed_paths?.length??report.changed_files??0)
  ].join(" · ");
  section.append(metadata);
  const paths=document.createElement("div");
@@ -322,7 +322,8 @@ function renderHumanReview(item,detail,root){
  ];
  for(const [decision,label] of choices){
   const button=document.createElement("button");button.type="button";button.textContent=label;
-  if(decision==="accepted"&&review.verdict==="needs_attention")button.disabled=true;
+  if(decision==="accepted"&&(report.status!=="succeeded"||
+   !["ready_for_human_acceptance","ready_with_warnings"].includes(review.verdict)))button.disabled=true;
   button.addEventListener("click",async()=>{
    button.disabled=true;
    try{

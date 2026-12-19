@@ -385,7 +385,10 @@ def test_review_report_excludes_unapplied_candidates_and_caps_complete_diffs(tmp
     asyncio.run(scenario())
 
 
-def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path):
+@pytest.mark.parametrize("interrupted_phase", [None, "automatic_repair_1", "repair_validation"])
+def test_validation_failure_triggers_one_bounded_approved_scope_repair(
+    tmp_path, monkeypatch, interrupted_phase,
+):
     from agent_engineering.validation import ValidationPolicy, ValidationProfile, ValidationRunner
 
     class RepairGenerator:
@@ -416,11 +419,42 @@ def test_validation_failure_triggers_one_bounded_approved_scope_repair(tmp_path)
     )
     dispatcher = create_sqlite_coding_dispatcher(
         tmp_path / "coding.sqlite", agent, repository_id="repo-1", owner_id="worker",
-        max_repair_attempts=1,
+        max_repair_attempts=1, retry_delay_seconds=0,
     )
 
     async def scenario():
         await dispatcher.submit_approved(_RUN_ID, proposal, approval)
+        if interrupted_phase:
+            save_run = dispatcher.store.save_run_fenced
+
+            def interrupt_after_commit(record, lease, *, expected_version, now=None):
+                saved = save_run(record, lease, expected_version=expected_version, now=now)
+                if saved.phase == interrupted_phase:
+                    raise RuntimeError("interrupted after repair phase commit")
+                return saved
+
+            with monkeypatch.context() as patch:
+                patch.setattr(dispatcher.store, "save_run_fenced", interrupt_after_commit)
+                interrupted = await dispatcher.run_once()
+            assert interrupted.task.status is QueueTaskStatus.PENDING
+            assert dispatcher.store.load_run(_RUN_ID).phase == interrupted_phase
+            operations = dispatcher.store.list_operations(_RUN_ID)
+            calls = list(generator.calls)
+            content = (root / "src/app.py").read_bytes()
+            reopened = create_sqlite_coding_dispatcher(
+                tmp_path / "coding.sqlite", agent, repository_id="repo-1", owner_id="worker",
+                max_repair_attempts=1, retry_delay_seconds=0,
+            )
+            outcome = await reopened.run_once()
+            assert "interrupted repair requires human review" in outcome.error
+            run = reopened.store.load_run(_RUN_ID)
+            assert run.status is CodingRunStatus.NEEDS_REVIEW
+            assert run.phase == "interrupted_repair"
+            assert reopened.store.list_operations(_RUN_ID) == operations
+            assert generator.calls == calls
+            assert (root / "src/app.py").read_bytes() == content
+            return
+
         result = await dispatcher.run_once()
         assert result.task.status is QueueTaskStatus.COMPLETED
         assert result.result["status"] == "succeeded", result.result
