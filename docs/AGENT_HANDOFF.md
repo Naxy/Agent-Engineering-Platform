@@ -8,8 +8,8 @@
 ## 当前交付
 
 V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 天 M1–M6 路线永久保留。
-当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.1_ROADMAP.md](V1.1_ROADMAP.md)。
-当前唯一开发主线为 V1.1 / M7 Autonomous Coding Agent；M7 总任务 #177，M7.1 任务 #179。M8–M11 是顺序长期路线，不并行启动。
+当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.2_ROADMAP.md](V1.2_ROADMAP.md)。
+M7 已按 Jon 授权合并到 main `4aaeadd`；当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering（#185）。M9–M11 按顺序在后续阶段启动。
 
 ## Mandatory startup
 
@@ -25,14 +25,14 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
    ```
 4. Verify active PR state, base/head SHAs, review threads, checks and mergeability.
 5. Preserve local changes, stashes, historical branches and tags. Never reset/clean/delete as a shortcut.
-6. Confirm the task traces to the North Star V3.0 and current V1.1/M7 scope before implementation.
+6. Confirm the task traces to the North Star V3.0 and current V1.2/M8 scope before implementation.
 7. Post one concise verified startup note, then execute authorized work without asking Jon to relay routine details.
 
 ## Governance source of truth
 
 - [Project Charter V3.0](PROJECT_CHARTER.md): North Star, original 180-day M1–M6 strategy, long-term platform boundary and approval constraints.
 - [Overall Roadmap V3.0](ROADMAP_V2.md): original M1–M6 history and sequential V1.1–V1.5 evolution.
-- [V1.1 Execution Roadmap](V1.1_ROADMAP.md): current M7 scope, execution sequence and exit criteria.
+- [V1.2 Execution Roadmap](V1.2_ROADMAP.md): current M8 scope, execution sequence and exit criteria.
 - [Project Governance](PROJECT_GOVERNANCE.md): task gates, P0/P1/P2, dual acceptance and anti-drift controls.
 - [AI Engineering Autonomy](AI_ENGINEERING_AUTONOMY.md): roles, execution loop and approval boundaries.
 - [Project Status](PROJECT_STATUS.md): sole dynamic status snapshot.
@@ -56,7 +56,7 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-M7 final exit fixes and local verification are complete. See [Project Status](PROJECT_STATUS.md) for code SHA `98beab2`, full pytest/Ruff, Docker/Java/MCP and two-task Windows Chrome evidence. Jon explicitly authorized merging [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184) after final acceptance and review pass, then entering M8. Verify the merged main SHA before starting M8 in a separate branch. Keep the original roadmap order and defer M9–M11.
+PR #184 is merged at `4aaeadd` and M7 is closed. Develop M8.1 in the independent branch `codex/m8-multi-agent-engineering`, then continue the approved [M8 roadmap](V1.2_ROADMAP.md) within issue #185. Reuse the durable role coordinator, existing Workflow and M7 execution approval; verify results against the latest tested SHA. M8 merge still requires Jon's explicit approval under existing governance.
 
 ## Autonomous execution rules
 

@@ -115,3 +115,61 @@ def test_workflow_passes_each_step_instruction_and_dependency_output(tmp_path):
     assert calls[0][1] == {}
     assert calls[1][1] == {"collect": "source rows"}
 
+
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_workflow_structured_handoff_uses_saved_version_and_gates_dependency(tmp_path, valid):
+    agent_id = uuid4().hex
+    database = tmp_path / "workflow.sqlite"
+    calls = []
+
+    def lookup(_agent_id, _version):
+        return {"name": "Engineering reviewer"}
+
+    def execute(_agent, goal, dependencies):
+        calls.append((goal, dict(dependencies)))
+        if not dependencies:
+            assert 'Required handoff:' in goal
+            return (
+                '{"summary":"ready","evidence":"source"}' if valid
+                else '{"summary":"ready","unexpected":"untrusted"}'
+            )
+        assert dependencies == {"inspect": '{"evidence":"source","summary":"ready"}'}
+        return "Review complete"
+
+    console = WorkflowConsole(database, lookup, execute)
+    inspect = {
+        "id": "inspect", "title": "Inspect repository", "agent_id": agent_id,
+        "agent_version": 1, "dependencies": [], "result_fields": ["summary", "evidence"],
+    }
+    review = {
+        "id": "review", "title": "Review evidence", "agent_id": agent_id,
+        "agent_version": 1, "dependencies": ["inspect"],
+    }
+    invalid = {**inspect, "result_fields": ["summary", "summary"]}
+    with pytest.raises(ValueError, match="unique"):
+        console.save({"name": "Invalid", "steps": [invalid]})
+    saved = console.save({"name": "Delivery review", "steps": [inspect, review]})
+    run_id = uuid4().hex
+    console.submit(saved["id"], {"goal": "Review repair evidence", "run_id": run_id, "version": 1})
+    console.save({
+        "name": "Delivery review", "base_version": 1,
+        "steps": [{**inspect, "result_fields": ["other"]}, review],
+    }, saved["id"])
+    reopened = WorkflowConsole(database, lookup, execute)
+    assert reopened.resume_next()
+    result = reopened.run(saved["id"], run_id)
+    assert result["version"] == 1
+    assert result["steps"][0]["result_fields"] == ["summary", "evidence"]
+    assert "result_fields" not in result["steps"][1]
+    if valid:
+        assert result["status"] == "succeeded"
+        assert result["results"] == {"review": "Review complete"}
+        assert len(calls) == 2
+    else:
+        assert result["status"] == "failed"
+        assert [step["status"] for step in result["steps"]] == ["failed", "blocked"]
+        assert "required text fields" in result["steps"][0]["failure"]
+        assert result["steps"][0]["output"] is None
+        assert len(calls) == 1

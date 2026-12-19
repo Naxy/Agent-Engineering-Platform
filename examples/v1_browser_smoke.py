@@ -38,12 +38,16 @@ class BrowserSmokeProvider:
                 (item.content or "" for item in reversed(messages) if item.role == "user"),
                 "",
             )
+            content = "Browser smoke verified tool result: " + tool_results[-1]
+            if "Required handoff:" in prompt_context:
+                content = (
+                    "Malformed handoff" if "Exercise malformed handoff" in prompt_context
+                    else json.dumps({"summary": content, "evidence": tool_results[-1]})
+                )
+            else:
+                content += " Context: " + prompt_context
             return Message(
-                role="assistant",
-                content=(
-                    "Browser smoke verified tool result: " + tool_results[-1]
-                    + " Context: " + prompt_context
-                ),
+                role="assistant", content=content,
                 usage=TokenUsage(input_tokens=12, output_tokens=8),
             )
         if not tools:
@@ -331,6 +335,7 @@ def _workflow_journey(
     page.locator(".agent").nth(0).select_option(f"{inventory_agent}:2")
     page.locator(".title").nth(0).fill("Inspect inventory")
     page.locator(".dependencies").nth(0).fill("")
+    page.locator(".result-fields").nth(0).fill("summary, evidence")
     page.locator("#add-step").click()
     page.locator(".agent").nth(1).select_option(f"{knowledge_agent}:1")
     page.locator(".title").nth(1).fill("Verify release policy")
@@ -352,6 +357,23 @@ def _workflow_journey(
     trace = page.locator("#trace-spans").inner_text()
     if not trace.strip() or "No trace spans" in trace:
         raise RuntimeError("Workflow trace was not rendered in the browser")
+    page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").wait_for()
+    page.locator("#history button").filter(has_text="succeeded").wait_for()
+
+    page.locator("#goal").fill("Exercise malformed handoff")
+    page.locator("#start").click()
+    page.wait_for_function(
+        "() => document.querySelector('#run-status').textContent.includes('failed')",
+        timeout=45_000,
+    )
+    page.locator("#outcomes").get_by_text("role result must be valid JSON").wait_for()
+    page.locator("#outcomes").get_by_text("Verify release policy").filter(
+        has_text="blocked",
+    ).wait_for()
+    page.locator("#history button").filter(has_text="failed").wait_for()
+    page.locator("#history button").filter(has_text="succeeded").click()
+    page.locator("#run-status").filter(has_text="succeeded").wait_for()
+    page.locator("#outcomes").get_by_text("Required handoff: summary, evidence").wait_for()
     return final
 
 
@@ -687,6 +709,7 @@ def main() -> int:
                     page, base_url, inventory_agent, knowledge_agent,
                 )
                 report["checks"]["multi_agent_workflow_and_trace"] = True
+                report["checks"]["structured_handoff_and_dependency_blocking"] = True
                 report["workflow_result"] = workflow_result
 
                 _coding_cancellation_journey(page, base_url)

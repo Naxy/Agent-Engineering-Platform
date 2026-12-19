@@ -15,7 +15,13 @@ from pathlib import Path
 from uuid import uuid4
 
 from agent_engineering.budget_store import task_budget_lease
-from agent_engineering.multi_agent import MultiAgentCoordinator, TaskAssignment
+from agent_engineering.multi_agent import (
+    MultiAgentCoordinator,
+    TaskAssignment,
+    role_result_instruction,
+    validate_role_result,
+    validate_role_result_fields,
+)
 from agent_engineering.task_execution_store import SQLiteTaskExecutionStore
 from agent_engineering.task_planning import Task, TaskPlan
 from agent_engineering.tracing import SQLiteTraceStore
@@ -41,6 +47,7 @@ class _StepAgent:
     execute_step: Callable[[dict, str, Mapping[str, str], str], str]
     workflow_run_id: str
     budget_database: Path
+    result_fields: tuple[str, ...] = ()
 
     def _execute(self, task: Task, dependencies: Mapping[str, str]) -> str:
         step_goal = (
@@ -48,6 +55,8 @@ class _StepAgent:
             f"Step: {task.title}\n"
             f"Instructions: {task.description}"
         )
+        if self.result_fields:
+            step_goal += "\n\nRequired handoff: " + role_result_instruction(self.result_fields)
         run_id = hashlib.sha256(
             f"{self.workflow_run_id}:{task.task_id}".encode()
         ).hexdigest()[:32]
@@ -56,8 +65,10 @@ class _StepAgent:
                 self.definition, step_goal, dependencies, run_id,
             )
         except (TypeError, ValueError):
-            return self.execute_step(self.definition, step_goal, dependencies)
-        return self.execute_step(self.definition, step_goal, dependencies, run_id)
+            output = self.execute_step(self.definition, step_goal, dependencies)
+        else:
+            output = self.execute_step(self.definition, step_goal, dependencies, run_id)
+        return validate_role_result(output, self.result_fields)
 
     def execute(self, task: Task, dependencies: Mapping[str, str]) -> str:
         return self._execute(task, dependencies)
@@ -135,10 +146,15 @@ class WorkflowConsole:
             raise ValueError("workflow requires 1–12 steps")
         steps = []
         for raw in raw_steps:
-            if not isinstance(raw, dict) or raw.keys() != {
-                "id", "title", "agent_id", "agent_version", "dependencies",
+            required = {"id", "title", "agent_id", "agent_version", "dependencies"}
+            if not isinstance(raw, dict) or not required <= raw.keys() <= required | {
+                "result_fields",
             }:
                 raise ValueError("invalid step fields")
+            result_fields = raw.get("result_fields", [])
+            if not isinstance(result_fields, list):
+                raise ValueError("result_fields must be an array")
+            validate_role_result_fields(tuple(result_fields))
             step_id = _text(raw["id"], 32)
             if not _STEP_ID.fullmatch(step_id):
                 raise ValueError("step ID must begin with a letter and use letters, digits, - or _")
@@ -156,6 +172,8 @@ class WorkflowConsole:
                 "id": step_id, "title": _text(raw["title"], 80), "agent_id": agent_id,
                 "agent_version": version, "dependencies": dependencies,
             })
+            if result_fields:
+                steps[-1]["result_fields"] = result_fields
         self._plan("validate", name, steps)
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -235,6 +253,8 @@ class WorkflowConsole:
                 "output": outcome.result if outcome else None,
                 "failure": outcome.error if outcome else None,
             })
+            if step.get("result_fields"):
+                steps[-1]["result_fields"] = step["result_fields"]
         prerequisites = {item for step in steps for item in step["dependencies"]}
         return {
             **summary, "goal": row["goal"], "steps": steps,
@@ -270,7 +290,7 @@ class WorkflowConsole:
         agents = {
             step["id"]: _StepAgent(
                 step["agent"], row["goal"], self.execute_step, row["id"],
-                self.execution_database,
+                self.execution_database, tuple(step.get("result_fields", [])),
             ) for step in steps
         }
         coordinator = MultiAgentCoordinator(

@@ -283,6 +283,102 @@ def test_model_role_uses_fresh_tool_free_messages_and_rejects_tool_calls():
         agent.execute(task, {})
 
 
+@pytest.mark.parametrize("malformed", [
+    '{"summary":"finding","evidence":"source","extra":"unauthorized"}',
+    '{"summary":"finding","summary":"override","evidence":"source"}',
+    '{"summary":"finding"}',
+    '{"summary":"finding","evidence":["source"]}',
+    '{"summary":"finding","evidence":""}',
+    'not JSON',
+])
+def test_structured_handoff_blocks_invalid_role_result(tmp_path, malformed):
+    calls = []
+
+    class Provider:
+        def complete(self, messages, tools=()):
+            task_id = json.loads(messages[-1].content)["task_id"]
+            calls.append(task_id)
+            assert tools == ()
+            assert "exactly these keys" in messages[0].content
+            return Message(
+                role="assistant", content=malformed if task_id == "a"
+                else '{"summary":"finding","evidence":"source B"}',
+            )
+
+    agent = ModelRoleAgent(Provider(), "Review the source evidence.",
+                           result_fields=("summary", "evidence"))
+    assert agent.execute(_plan().tasks[1], {}) == (
+        '{"evidence":"source B","summary":"finding"}'
+    )
+    calls.clear()
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(tmp_path / "roles.sqlite"),
+        {"researcher": agent, "reviewer": _Agent(lambda *_: pytest.fail("invalid handoff"))},
+        owner_id="worker",
+    )
+    report = coordinator.run(_plan(), _assignments())
+    assert report.status == "failed"
+    assert {task.task_id for task in report.tasks if task.status is TaskStatus.COMPLETED} == {"b"}
+    assert report.blocked_task_ids == ("summary",)
+    assert report.tasks[0].result is None
+    assert sorted(calls) == ["a", "b"]
+
+
+def test_role_contract_is_bound_to_execution_and_reopened_handoff(tmp_path):
+    calls = []
+
+    class Provider:
+        def complete(self, messages, tools=()):
+            payload = json.loads(messages[-1].content)
+            calls.append(payload["task_id"])
+            if payload["task_id"] == "summary":
+                assert json.loads(payload["dependency_results"]["a"]) == {
+                    "summary": "source a", "evidence": "a",
+                }
+                assert json.loads(payload["dependency_results"]["b"]) == {
+                    "summary": "source b", "evidence": "b",
+                }
+            return Message(
+                role="assistant",
+                content=json.dumps({
+                    "summary": "source " + payload["task_id"], "evidence": payload["task_id"],
+                }),
+            )
+
+    provider = Provider()
+    agent = ModelRoleAgent(provider, "Review the evidence.", result_fields=("summary", "evidence"))
+    database = tmp_path / "roles.sqlite"
+    coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), {"researcher": agent, "reviewer": agent},
+        owner_id="submitter",
+    )
+    execution_id = coordinator.submit(_plan(), _assignments())
+    changed = replace(agent, result_fields=("summary",))
+    changed_coordinator = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), {"researcher": changed, "reviewer": agent},
+        owner_id="changed",
+    )
+    with pytest.raises(TaskPlanConflict, match="role result contracts"):
+        changed_coordinator.resume(execution_id)
+    assert calls == []
+    assert changed_coordinator.submit(_plan(), _assignments()) != execution_id
+
+    replacement = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database), {"researcher": agent, "reviewer": agent},
+        owner_id="replacement",
+    )
+    result = replacement.resume(execution_id)
+    assert result.status == "succeeded"
+    assert calls[-1] == "summary"
+    assert sorted(calls) == ["a", "b", "summary"]
+    observer = MultiAgentCoordinator(
+        SQLiteTaskExecutionStore(database, read_only=True), {}, owner_id="observer",
+    )
+    assert observer.load_report(execution_id) == result
+    assert observer.resume(execution_id) == result
+    assert sorted(calls) == ["a", "b", "summary"]
+
+
 def _hold_claim(database, ready):
     def research(task, dependencies):
         if task.task_id == "b":

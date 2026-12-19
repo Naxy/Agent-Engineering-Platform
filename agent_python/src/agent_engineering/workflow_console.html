@@ -64,6 +64,9 @@
     <label>Step title<input class="title" required maxlength="80"></label>
     <label>Agent version<select class="agent" required></select></label>
     <label>Depends on (comma-separated step IDs)<input class="dependencies"></label>
+    <label>Required handoff fields (optional, comma-separated)
+      <input class="result-fields" placeholder="summary, evidence, risks">
+    </label>
     <button type="button" class="remove">Remove step</button>
   </fieldset>
 </template>
@@ -97,6 +100,7 @@
     field.querySelector("legend").textContent = field.dataset.id;
     field.querySelector(".title").value = data.title || "";
     field.querySelector(".dependencies").value = (data.dependencies || []).join(", ");
+    field.querySelector(".result-fields").value = (data.result_fields || []).join(", ");
     const select = field.querySelector(".agent");
     select.replaceChildren(new Option("Select an Agent", ""), ...agents.map(agent =>
       new Option(agent.name + " · v" + agent.version, agent.id + ":" + agent.version)));
@@ -192,6 +196,11 @@
         " · " + step.status;
       const result = document.createElement("pre");
       result.textContent = step.output || step.failure || "";
+      if (step.result_fields?.length) {
+        const fields = document.createElement("p");
+        fields.textContent = "Required handoff: " + step.result_fields.join(", ");
+        group.append(fields);
+      }
       group.append(title, result);
       return group;
     }));
@@ -219,6 +228,8 @@
         return {id: field.dataset.id, title: field.querySelector(".title").value,
           agent_id: agent, agent_version: Number(revision),
           dependencies: field.querySelector(".dependencies").value.split(",")
+            .map(value => value.trim()).filter(Boolean),
+          result_fields: field.querySelector(".result-fields").value.split(",")
             .map(value => value.trim()).filter(Boolean)};
       });
       const body = {name: byId("name").value, steps};

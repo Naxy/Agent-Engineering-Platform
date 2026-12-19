@@ -1,11 +1,11 @@
 # Agent Engineering Platform 项目状态
 
-> 唯一动态状态入口。北极星见 [项目章程 V3.0](PROJECT_CHARTER.md)，长期路线见 [总体路线图 V3.0](ROADMAP_V2.md)，当前执行计划见 [V1.1_ROADMAP.md](V1.1_ROADMAP.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
+> 唯一动态状态入口。北极星见 [项目章程 V3.0](PROJECT_CHARTER.md)，长期路线见 [总体路线图 V3.0](ROADMAP_V2.md)，当前执行计划见 [V1.2_ROADMAP.md](V1.2_ROADMAP.md)，执行规则见 [项目治理规范](PROJECT_GOVERNANCE.md)。历史记录见 [PROJECT_HISTORY.md](PROJECT_HISTORY.md)。
 
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
-- 当前远端 main：`7d7287f`，已合入项目章程 V3.0、原始 180 天 M1–M6 路线和 V1.1–V1.5 顺序演进路线；V1.0 / M6 目标环境验收已由 Jon 确认完成。
-- 当前目标：V1.1 / M7 Autonomous Coding Agent（[#177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)）。M7.1/M7.2 已完成既定实现与验收；M7.3 有界修复/人工交付决定已实现；M7.4 Unified Runs 交付报告、预算和历史体验已完成实现与 CI。最新受测代码 head `600f882` 的 Python Quality、Spring Host Quality、Windows Coding Agent Acceptance 三项全部通过。Windows Chrome 在隔离的真实仓库克隆中完成两个独立任务，均通过人工接受；本机 Windows/Chrome 目标环境复测及出口审查修复已完成，Jon 已授权在最终验收通过后合并 #184 并进入 M8。
+- 当前远端 main：`4aaeadd6b0f3735dbc3fbccaaa212a13845dff25`，PR #184 已按 Jon 授权合并，文件树与验收后 HEAD `f89d628` 一致。
+- 当前目标：V1.2 / M8 Multi-Agent Engineering（[#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M7 已完成本机最终验收和合并，Issue #177、#179 已关闭。M8.1 聚焦宿主定义、执行绑定、下游阻断及浏览器配置的结构化交接。
 
 ## 当前项目状态（权威快照）
 
@@ -20,12 +20,13 @@
 | M5.3 GitHub Workspace Tools | 已合并 | 四项只读 GitHub 工具、仓库白名单、响应边界与凭据脱敏；用户本地 Ruff 与全量 pytest 验收通过，见 [M5.3 指南](m5-3-github-workspace-tools.md) |
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
 | M6 / V1.0 产品基线 | 已完成（用户确认目标环境验收） | #169–#176 已合并，统一 RC `28e1559` 已通过 CI；Windows/Chrome 与本机部署回滚已完成，M6 总验收和 #168 已关闭。证据见 [M6 验收记录](m6-product-acceptance.md)。 |
-| M7 / V1.1 Coding Agent | M7 最终本机验收通过；待授权合并 | M7.1/M7.2 本地验收通过；M7.3 有界修复与人工交付决定完成；M7.4 Unified Runs 交付报告、预算摘要、历史回看与两项真实仓库任务的 Windows Chrome 验收通过。PR #184 保持 Draft，未合并 main。 |
+| M7 / V1.1 Coding Agent | 已验收并合并 | PR #184 合并到 `4aaeadd`；最终 Windows 验收代码 `98beab2`，994 项全量通过，额外 5 项 MCP 专项通过，Chrome 14 项通过。 |
+| M8 / V1.2 Multi-Agent Engineering | M8.1 开发与验收中 | [#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)，复用现有 DAG、角色执行、Workflow 和 M7 审批边界。 |
 
 
 ## M7.4 统一交付体验（2026-12-19，代码与 CI 验收完成）
 
-- 当前主开发 PR：[Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)。最新受测代码 head：`600f8823638a39bc028d90abd6f729aa22be998d`；main 仍为 `7d7287f`，未合并、未部署。
+- 历史开发 PR：[PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)。最新受测代码 head：`600f8823638a39bc028d90abd6f729aa22be998d`；main 仍为 `7d7287f`，未合并、未部署。
 - Unified Runs 增加结构化 Coding Agent Delivery Report：仓库、分支、Base SHA、Plan fingerprint、变更文件、验证结果、有限修复次数、补丁 diff、证据 Review、人工 disposition 和 run-scoped budget committed/reserved 用量及 USD 成本。
 - 修复只读历史投影在人工作出 accepted / rejected / rework_requested 后丢失执行报告的问题。历史投影保留原有 count-only 隐私约束，不返回文件路径、模型输出或 stdout/stderr；同时保留人工决定。
 - 自动化真实仓库浏览器验收（Windows Chrome）：在 Agent Engineering Platform 的隔离 clone 中完成两个不同 Base SHA 的独立任务。第一项为双文件修改，首次验证失败，单次 bounded repair 应用 2 个已批准补丁，二次验证通过并人工接受；第二项在新基线修改独立 README 文件，无需 repair，历史可重新打开并人工接受。原始 checkout/main 未被修改。
@@ -67,7 +68,7 @@
 
 ## M7.3 验证驱动修复与人工交付审查（PR #184，CI 通过）
 
-- 当前实现：[Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)，核心实现 head `4136bf2d2584cd94ad831d9558380623f2413632`；最新受测代码 head `04e9c4bb0fb43bec3a191a0fb94de3ebab64b011`。
+- 历史实现：[PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)，核心实现 head `4136bf2d2584cd94ad831d9558380623f2413632`；最新受测代码 head `04e9c4bb0fb43bec3a191a0fb94de3ebab64b011`。
 - 最新 head `04e9c4b` 的三个工作流全部成功（2026-12-17）：Python Quality 为 978 passed / 15 skipped，Ruff 全部通过；Spring Host Quality 为 8 项测试通过、BUILD SUCCESS，安装包/预算/备份恢复/Chromium 旅程均通过；Windows Coding Agent Acceptance 通过。Windows 浏览器旅程使用当前 Agent Engineering Platform checkout 的隔离克隆，并在其中新增已跟踪的测试夹具文件；报告确认首次验证 exit code 1，单次 bounded repair 应用 2 个已批准补丁，第二次验证 exit code 0，证据 verdict 为 `ready_for_human_acceptance`，随后 UI 人工决定 `accepted` 已持久化。此前浏览器夹具的换行转义和路径断言问题均已定位修复，当前 head 复验通过。Console host 配置已正式暴露 `validation_retry_safe` 与 `max_repair_attempts`（0–2，默认 1），并增加边界/传递测试。
 - 有界自动修复：仅当所有已批准验证 profile 明确标记 `retry_safe` 时才允许；默认 1 次、host 可配置 0–2 次且硬上限为 2。模型仅接收原始验收标准、已批准路径的当前文件快照和结构化失败元数据，不接收任意 stdout/stderr；不允许扩大路径、命令、工具或权限。
 - 每次生成、补丁应用和重跑验证使用独立持久化操作记录；沿用原审批范围、租户预算、lease fencing、取消和 workspace mutation lock。最终报告保留每次修复的 diff 与验证证据；不宣称自动回滚。
@@ -88,10 +89,11 @@
 
 ## 当前活动 PR 与下一步
 
-- [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184)：M7.2–M7.4 Coding Agent 产品闭环；最新受测代码 head `600f882` 的 Python Quality（980 passed / 15 skipped、Ruff）、Spring Host Quality、Windows Coding Agent Acceptance 三项全部通过。Windows Chrome 已在真实项目仓库隔离克隆中完成两项独立任务，含一次验证失败后的 bounded repair，均已人工接受。最终本机复测与出口审查修复通过，Jon 已授权合并。
+- [PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184) 已合并（`4aaeadd`）；实际远端 main 文件树与已验收的 PR Head `f89d628` 相同。
+- [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)：M8 当前开发入口。M8.1 结构化角色结果和 Workflow 交接索引见 [V1.2 路线](V1.2_ROADMAP.md)。
 - [PR #183](https://github.com/Naxy/Agent-Engineering-Platform/pull/183)：已关闭（superseded by #184）；#184 分支包含其完整提交历史与代码，避免重复合并。
-- [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：V1.1 / M7 Coding Agent 产品闭环总任务；M7 退出验收前不启动 M8。
-- [Issue #179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)：M7.1 任务入口与统一运行生命周期，首个纵向切片已完成并通过 Windows/Chrome 本地验收。
+- [Issue #177](https://github.com/Naxy/Agent-Engineering-Platform/issues/177)：M7 总任务已关闭。
+- [Issue #179](https://github.com/Naxy/Agent-Engineering-Platform/issues/179)：M7.1 已关闭。
 - [PR #180](https://github.com/Naxy/Agent-Engineering-Platform/pull/180) 已合入 main（`61eb5a8`）；[PR #178](https://github.com/Naxy/Agent-Engineering-Platform/pull/178) 已合入 main（`7d7287f`），确立 V3.0 战略基线。
 - M6-E #169–#176 已合并；V1.0 / M6 目标环境验收已由 Jon 确认完成，历史证据见 [M6 验收记录](m6-product-acceptance.md)。
 
