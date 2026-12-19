@@ -56,7 +56,7 @@ M7 已按 Jon 授权合并到 main `4aaeadd`；当前唯一开发主线为 V1.2 
 
 ## Next authorized engineering action
 
-PR #184 is merged at `4aaeadd` and M7 is closed. Develop M8.1 in the independent branch `codex/m8-multi-agent-engineering`, then continue the approved [M8 roadmap](V1.2_ROADMAP.md) within issue #185. Reuse the durable role coordinator, existing Workflow and M7 execution approval; verify results against the latest tested SHA. M8 merge still requires Jon's explicit approval under existing governance.
+PR #184 is merged at `4aaeadd` and M7 is closed. M8.1 structured role and Workflow handoffs passed local acceptance on code `0f713f2`. Continue M8.2 in the independent branch `codex/m8-multi-agent-engineering`, following the approved [M8 roadmap](V1.2_ROADMAP.md) within issue #185. Reuse the durable role coordinator, existing Workflow and M7 execution approval; verify results against the latest tested SHA. M8 merge still requires Jon's explicit approval under existing governance.
 
 ## Autonomous execution rules
 

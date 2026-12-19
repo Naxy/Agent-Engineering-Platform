@@ -5,7 +5,7 @@
 - 仓库：[Naxy/Agent-Engineering-Platform](https://github.com/Naxy/Agent-Engineering-Platform)
 - 最后核对：2026-12-19
 - 当前远端 main：`4aaeadd6b0f3735dbc3fbccaaa212a13845dff25`，PR #184 已按 Jon 授权合并，文件树与验收后 HEAD `f89d628` 一致。
-- 当前目标：V1.2 / M8 Multi-Agent Engineering（[#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M7 已完成本机最终验收和合并，Issue #177、#179 已关闭。M8.1 聚焦宿主定义、执行绑定、下游阻断及浏览器配置的结构化交接。
+- 当前目标：V1.2 / M8 Multi-Agent Engineering（[#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)）。M7 已完成本机最终验收和合并，Issue #177、#179 已关闭。M8.1 结构化角色和 Workflow 交接已实现并通过本机验收，继续 M8.2 复杂研发任务分解与工程角色。
 
 ## 当前项目状态（权威快照）
 
@@ -21,8 +21,16 @@
 | M5.4 Memory + Knowledge Base | 代码已合入；候选分支的实时模型浏览器验收通过 | Memory 由 PR #151 合并；Knowledge Base/RAG 由 PR #149 合并（`10870e7`）。SQLite FTS5、来源检索、显式工具绑定、共享 Workspace 数据库、管理页面与 HTTP API 已进入 main。Windows 本地验收记录：56 项专项通过、Ruff 通过、全量 913 项通过、14 项因环境限制跳过。M6 候选分支已通过实时模型浏览器联调。见 [Memory 指南](m5-4-agent-memory.md) 与 [Knowledge Base 指南](m5-4-agent-knowledge-base.md) |
 | M6 / V1.0 产品基线 | 已完成（用户确认目标环境验收） | #169–#176 已合并，统一 RC `28e1559` 已通过 CI；Windows/Chrome 与本机部署回滚已完成，M6 总验收和 #168 已关闭。证据见 [M6 验收记录](m6-product-acceptance.md)。 |
 | M7 / V1.1 Coding Agent | 已验收并合并 | PR #184 合并到 `4aaeadd`；最终 Windows 验收代码 `98beab2`，994 项全量通过，额外 5 项 MCP 专项通过，Chrome 14 项通过。 |
-| M8 / V1.2 Multi-Agent Engineering | M8.1 开发与验收中 | [#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)，复用现有 DAG、角色执行、Workflow 和 M7 审批边界。 |
+| M8 / V1.2 Multi-Agent Engineering | M8.1 本机验收通过；M8.2 下一切片 | [#185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185)，复用现有 DAG、角色执行、Workflow 和 M7 审批边界。 |
 
+
+## M8.1 结构化角色交接（2026-12-19）
+
+- 基线 main `4aaeadd`、受测代码 `0f713f277566d5ace498a9a5e885fb60eb9c3db0`。宿主 `ModelRoleAgent.result_fields` 支持可选的 1–16 个 JSON 文本字段，随注册计划绑定；更换契约时原执行拒绝恢复，原有无契约角色及执行 ID 保持兼容。Workflow 的 Agent 版本和步骤快照保存交接契约，认证保存入口及浏览器支持配置，已有自由文本工作流保持原行为。
+- 合法 JSON 交接按确定性规范化保存，拒绝重复、缺失、多余、类型错误、空值及非法输出。失败仅阻断相关依赖链；独立角色仍可完成。历史、Trace 和预算继续复用现有协调器；不引入额外 Runtime 或工具权限。
+- Windows 10 19045 / Python 3.14.10 / SQLite 3.50.4 / Chrome 159.0.8154.58 / Playwright 1.66.1 / MCP 1.30.0。专项 Multi-Agent、Host、Trace、Workflow、恢复 39 passed，Ruff 与差异检查通过。安装并补齐 MCP、OpenTelemetry 测试依赖后，JBR 25.0.4.1 的常规全量 998 passed / 13 skipped / 0 failed（262.06 s）；跳过为预加载镜像未配置 10 项及符号链接权限 3 项。真实 Docker 29.9.3 + Alpine 3.20 的全量 1007 passed / 3 skipped / 1 failed，既有容器创建超时用例独立复测 1.93 s 通过，无残留容器；未改动容器实现。
+- 独立安装 wheel SHA-256 `3b7b116c399ea642fa58a909614162968f718aa18ea867d4f5b64fad214938ad` 后执行 `-I examples/v1_browser_smoke.py --browser-channel chrome --output <output>`，报告 `status=passed`、15 项检查通过。合法结构化交接传给后继 Agent，非法输出导致第一步失败、第二步明确 blocked，历史重开显示原契约和结果；M7 两条交付旅程仍通过，9 库备份恢复、20 次已结算模型请求、0 预留。报告 SHA-256 `c040fc6434f666f7574fabfcb475079046631529e3ea52a9d6163a52d7b60344`。使用确定性离线 Provider，不主张已获得实时模型质量优势。
+- M8.1 功能切片已完成本机验收；M8.2、M8.3、M8.4 尚待完成，整体 M8 仍在进行中。
 
 ## M7.4 统一交付体验（2026-12-19，代码与 CI 验收完成）
 
