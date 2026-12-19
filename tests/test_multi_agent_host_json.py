@@ -225,3 +225,22 @@ def test_shared_store_enforces_immutable_tenant_and_role_scope(tmp_path):
         assert asyncio.run(call(method, {"execution_id": legacy_id}, tenant_a))[
             "error"
         ] == "not_found"
+
+
+def test_host_json_caller_cannot_supply_or_override_role_result_contracts(tmp_path):
+    _, adapter, principal = _harness(tmp_path)
+
+    async def exercise():
+        return json.loads(await adapter.handle(_request("submit", {
+            "plan": _plan(),
+            "assignments": [
+                {"task_id": "research", "role": "researcher"},
+                {"task_id": "review", "role": "reviewer"},
+            ],
+            "contracts": {"researcher": {
+                "name": "caller-controlled", "version": 99,
+            }},
+        }), principal))
+
+    response = asyncio.run(exercise())
+    assert response["error"] == "invalid_params"

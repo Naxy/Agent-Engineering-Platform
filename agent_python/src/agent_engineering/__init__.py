@@ -171,6 +171,8 @@ from agent_engineering.multi_agent import (
     MultiAgentReport,
     MultiAgentStatus,
     MultiAgentTaskOutcome,
+    RoleResultContract,
+    RoleResultField,
     TaskAssignment,
 )
 from agent_engineering.multi_agent_host_json import (
@@ -311,6 +313,8 @@ __all__ = [
     "MultiAgentReport",
     "MultiAgentStatus",
     "MultiAgentTaskOutcome",
+    "RoleResultContract",
+    "RoleResultField",
     "TaskAssignment",
     "MultiAgentHostJsonAdapter",
     "MultiAgentHostPrincipal",

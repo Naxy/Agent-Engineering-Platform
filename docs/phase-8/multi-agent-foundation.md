@@ -82,3 +82,18 @@ CLI 以只读方式打开现有数据库。执行 ID 未登记时退出码为 1�
 失败分支阻塞、原子提交回滚、按 ID 查询、旧执行补登，以及任务定义不一致检测。
 进程级测试覆盖活租约竞争、进程终止、过期接管和旧 token 拒绝。CLI 测试覆盖只读打开、
 缺失数据库和诊断输出的数据边界。
+
+
+## Host-owned structured role result contracts (M8.1)
+
+M8.1 adds an optional result contract per registered host role. The contract is supplied when the host constructs `MultiAgentCoordinator`; it is not accepted from the JSON caller. A contract declares a stable name/version, required and optional top-level fields, field types, additional-field policy and a result byte limit.
+
+For a contracted role, the coordinator:
+1. Includes the contract definition in the model role's system instruction.
+2. Parses the returned JSON object, rejects duplicate keys and non-finite numbers, checks required/unknown fields and declared field types, and canonicalizes the JSON.
+3. Fails the role task before committing a result if validation fails. Existing DAG semantics then block dependent tasks from being released.
+4. Persists the exact contract definition in the immutable task-plan registration payload. It participates in the execution ID; a restarted host must provide the same contract to resume. A changed contract creates a new execution identity rather than silently changing an in-flight run.
+
+Roles without a configured contract keep the existing text-result behavior and old registrations without a `contracts` field remain resumable. The initial contract validator intentionally covers bounded top-level object fields; nested JSON Schema, semantic review and automatic role negotiation are not part of M8.1.
+
+See [V1.2 Roadmap](../V1.2_ROADMAP.md) and [M8.1 Role Result Contracts](role-result-contracts.md).

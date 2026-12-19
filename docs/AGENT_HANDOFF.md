@@ -9,7 +9,7 @@
 
 V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 天 M1–M6 路线永久保留。
 当前长期北极星和路线见 [项目章程 V3.0](PROJECT_CHARTER.md) 与 [总体路线图 V3.0](ROADMAP_V2.md)；当前执行计划见 [V1.1_ROADMAP.md](V1.1_ROADMAP.md)。
-当前唯一开发主线为 V1.1 / M7 Autonomous Coding Agent；M7 总任务 #177，M7.1 任务 #179。M8–M11 是顺序长期路线，不并行启动。
+当前唯一开发主线为 V1.2 / M8 Multi-Agent Engineering；M7 / V1.1 已由 PR #184 合并退出。M8 总任务 #185，当前先完成 M8.1 host-owned structured role result contracts，再依次推进 M8.2–M8.4。M9–M11 仍是顺序长期路线，不并行启动。
 
 ## Mandatory startup
 
@@ -56,7 +56,7 @@ V1.0 / M6 已由 Jon 确认目标环境验收完成。原始 2026-11-23 的 180 
 
 ## Next authorized engineering action
 
-M7 final exit fixes and local verification are complete. See [Project Status](PROJECT_STATUS.md) for code SHA `98beab2`, full pytest/Ruff, Docker/Java/MCP and two-task Windows Chrome evidence. Jon explicitly authorized merging [Draft PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184) after final acceptance and review pass, then entering M8. Verify the merged main SHA before starting M8 in a separate branch. Keep the original roadmap order and defer M9–M11.
+M7 exited through [PR #184](https://github.com/Naxy/Agent-Engineering-Platform/pull/184), merged as `4aaeadd`. Jon authorized the sequential M8 start, recorded in [Issue #185](https://github.com/Naxy/Agent-Engineering-Platform/issues/185). M8.1 is underway on `codex/m8-1-role-result-contracts` (host-owned contract implementation, recovery binding, expanded regression tests and V1.2 phase documentation are committed): host-owned structured role result contracts are validated before DAG result commit, persisted with immutable registration inputs and execution ID binding, and omitted for legacy unstructured roles. Regression tests and phase docs are being added. Do not trigger GitHub Actions until authorized by the M8 issue; do not merge main or start M9.
 
 ## Autonomous execution rules
 
