@@ -9,8 +9,8 @@ import re
 import subprocess
 import sys
 import threading
-from decimal import Decimal
 import time
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
