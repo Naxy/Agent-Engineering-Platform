@@ -521,6 +521,41 @@ def test_role_contract_rejects_duplicate_keys_extra_fields_and_wrong_types():
             contract.validate_output(output)
 
 
+def test_role_contract_optional_fields_and_additional_field_policy():
+    contract = RoleResultContract(
+        "extensible-result",
+        1,
+        (
+            RoleResultField("finding", "string"),
+            RoleResultField("confidence", "number", required=False),
+        ),
+        allow_additional_fields=True,
+    )
+    canonical = contract.validate_output(
+        '{"finding":"verified","metadata":{"source":"test"},"confidence":0.8}'
+    )
+    assert json.loads(canonical) == {
+        "confidence": 0.8,
+        "finding": "verified",
+        "metadata": {"source": "test"},
+    }
+    assert json.loads(contract.validate_output('{"finding":"verified"}')) == {
+        "finding": "verified",
+    }
+
+
+def test_role_contract_does_not_accept_boolean_as_integer_or_number():
+    integer_contract = RoleResultContract(
+        "integer-result", 1, (RoleResultField("count", "integer"),),
+    )
+    number_contract = RoleResultContract(
+        "number-result", 1, (RoleResultField("count", "number"),),
+    )
+    for contract in (integer_contract, number_contract):
+        with pytest.raises(ValueError, match="must have type"):
+            contract.validate_output('{"count":true}')
+
+
 def test_role_contract_is_bound_to_execution_and_must_match_after_restart(tmp_path):
     database = tmp_path / "contract-version.sqlite"
     agent = _Agent(lambda *_: '{"confidence":0.9,"finding":"evidence"}')
