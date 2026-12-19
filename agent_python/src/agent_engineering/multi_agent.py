@@ -142,7 +142,10 @@ class RoleResultContract:
             raise ValueError("role result contract name must be non-empty and bounded")
         if type(self.version) is not int or self.version < 1:
             raise ValueError("role result contract version must be a positive integer")
-        if not self.fields or any(not isinstance(item, RoleResultField) for item in self.fields):
+        if (
+            not isinstance(self.fields, tuple) or not self.fields
+            or any(not isinstance(item, RoleResultField) for item in self.fields)
+        ):
             raise ValueError("role result contract requires declared fields")
         names = [item.name for item in self.fields]
         if len(set(names)) != len(names):
@@ -288,6 +291,7 @@ class _RoleExecutor:
     roles: Mapping[str, str]
     trace_store: TraceStore | None = None
     parent_span_id: str | None = None
+    contracts: Mapping[str, RoleResultContract] = field(default_factory=dict)
 
     def _record_attempt(
         self,
@@ -585,7 +589,7 @@ class MultiAgentCoordinator:
             self.store, self.store,
             _RoleExecutor(
                 self.store, self.agents, roles, self.trace_store, parent_span_id,
-                self._contracts_for_roles(roles),
+                self._runtime_contracts_for_roles(roles),
             ),
             lease_seconds=self.lease_seconds,
         )
@@ -709,6 +713,14 @@ class MultiAgentCoordinator:
         self, roles: Mapping[str, str],
     ) -> dict[str, dict[str, object]]:
         return self._serialize_contracts(roles, self.role_contracts)
+
+    def _runtime_contracts_for_roles(
+        self, roles: Mapping[str, str],
+    ) -> dict[str, RoleResultContract]:
+        return {
+            role: self.role_contracts[role]
+            for role in sorted(set(roles.values()) & set(self.role_contracts))
+        }
 
     @staticmethod
     def _validate_registration(
